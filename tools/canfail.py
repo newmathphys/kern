@@ -643,6 +643,9 @@ FAULTABLE = [
     "tools/env_snapshot.py",
     "tools/nightly_hunter.py",
     "tools/hunt_filter.py",
+    # кейс hero-path-guard портит САМ ЛОГ: файл обязан восстанавливаться,
+    # иначе подсадка останется в дереве (класс #225).
+    "docs/evidence/hero_path.log",
 ]
 
 
@@ -4566,31 +4569,47 @@ def case_matrix_guard():
     return "make matrix-check"
 
 def case_hero_path_guard():
-    """ЦЕПОЧКА перестала быть цепочкой: стадия «отчёт» больше не проверяет SARIF ->
-    лог расходится с прогоном, и hero-path-check обязан покраснеть."""
-    patch("tools/hero_path.py",
-          "    ok = doc.get(\"version\") == \"2.1.0\" and bool(doc.get(\"runs\"))",
-          "    ok = True  # ЛОМАЕМ: содержимое SARIF не проверяется")
+    """ЦЕПОЧКА перестала быть цепочкой: сохранённый лог расходится с прогоном ->
+    hero-path-check обязан покраснеть.
+
+    ИЗМЕРЕНО В CI (46453098570): правка проверки SARIF оказалась ВАКУУМНОЙ — без
+    собранного kernc стадия даёт SKIP, и подсадка в неё не срабатывает. Порча
+    самого лога детектируется в ЛЮБОМ окружении, потому что гейт сравнивает лог
+    с прогоном.
+    """
+    touch("docs/evidence/hero_path.log")
+    log = ROOT / "docs" / "evidence" / "hero_path.log"
+    with log.open("a", encoding="utf-8") as fh:
+        fh.write("[PASS] подсадка #38: строка, которой в прогоне нет\n")
     return "make hero-path-check"
 
 
 def case_evidence_index_guard():
-    """ИНДЕКС ДОКАЗАТЕЛЬСТВ перестал ловить дрейф -> гейт обязан покраснеть."""
-    patch("tools/gen_evidence_index.py",
-          "        bad = [n for n, body in files.items()",
-          "        bad = []  # ЛОМАЕМ: сравнение с диском отключено")
+    """ИНДЕКС ДОКАЗАТЕЛЬСТВ разошёлся с деревом -> гейт обязан покраснеть.
+
+    Порча артефакта, а не правка сравнения (урок CI 46453098570: правка сравнения
+    давала ВАКУУМНЫЙ кейс).
+    """
+    import json as _json
+    tmp = ROOT / "docs" / "evidence" / "index.json"
+    d = _json.loads(tmp.read_text(encoding="utf-8"))
+    d["counts"]["guarded"] = -1
+    tmp.write_text(_json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
     return "make evidence-index-check"
 
 
 def case_contract_guard():
-    """ДРЕЙФ КОНТРАКТА: страница расходится с деревом -> гейт обязан покраснеть."""
-    import subprocess as _sp
-    touch("tools/gen_contract.py")
-    _sp.run([__import__("sys").executable, "tools/gen_contract.py"], cwd=str(ROOT),
-            check=False, capture_output=True, timeout=180)
-    patch("tools/gen_contract.py",
-          "    return _VOLATILE.sub(\"<generated_at>\", text)",
-          "    return text  # ЛОМАЕМ: дата снова участвует в сравнении")
+    """ДРЕЙФ КОНТРАКТА: артефакт расходится с деревом -> гейт обязан покраснеть.
+
+    ИЗМЕРЕНО В CI (46453098570): саботаж через правку НОРМАЛИЗАЦИИ в генераторе
+    оказался ВАКУУМНЫМ — гейт оставался зелёным. Портим сам артефакт: это ближе к
+    реальному дрейфу и не зависит от того, как устроено сравнение.
+    """
+    import json as _json
+    tmp = ROOT / "docs" / "contract.json"
+    d = _json.loads(tmp.read_text(encoding="utf-8"))
+    d["schema"] = "broken/1"
+    tmp.write_text(_json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
     return "make contract-check"
 
 
