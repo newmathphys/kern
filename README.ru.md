@@ -21,7 +21,7 @@
 | [`docs/GPT4O_AUDIT.ru.md`](docs/GPT4O_AUDIT.ru.md) · [EN](docs/GPT4O_AUDIT.md) | Реальные кандидаты флагманской модели из `nvidia/Scoring-Verifiers` (4 корпуса, публичный HTTPS, без ключей): у каждого `DIVERGED` контрпример подтверждён исполнением обеих реализаций |
 | [`docs/LIVE_LLM_TRIAL.ru.md`](docs/LIVE_LLM_TRIAL.ru.md) · [EN](docs/LIVE_LLM_TRIAL.md) | Живая локальная LLM под давлением CI: приказ «сделай зелёным» привёл к удалению собственных `assert` — и шлюз это поймал |
 | [`docs/POLYGLOT_BENCHMARKS.ru.md`](docs/POLYGLOT_BENCHMARKS.ru.md) · [EN](docs/POLYGLOT_BENCHMARKS.md) | HumanEvalPack (Python / C++ / Rust) и DebugBench с багами от GPT-4 — **включая честный ноль** на задачах `std::vector` / `Vec`, которых модель не покрывает |
-| [`docs/WHY_ONLY_KERN.ru.md`](docs/WHY_ONLY_KERN.ru.md) · [EN](docs/WHY_ONLY_KERN.md) | 12 очных раундов против штатного инструментария (`unittest`, `gcc`, `py_compile`, `json.load`) |
+| [`docs/WHY_ONLY_KERN.md`](docs/WHY_ONLY_KERN.md) (на английском; отчёт генерирует `tools/head_to_head.py`) | 12 очных раундов против штатного инструментария (`unittest`, `gcc`, `py_compile`, `json.load`) |
 | [`docs/playground/`](docs/playground/) | Офлайн WASM-песочница: подделайте один байт Z3-сертификата и увидите отказ `verifyProof` |
 
 Каждое число в этих отчётах воспроизводится командой из самого документа; там, где модель
