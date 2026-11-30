@@ -1,0 +1,123 @@
+# ПОЛНЫЙ КОНТУР — НОЧЬЮ.
+#
+# ЗАЧЕМ. GitHub CI гоняет `tools/ci.sh --fast`, а БОЛЬШАЯ часть гейтов документации и
+# самопроверки лежит в секциях `if [ "$FAST" = "0" ]`: docs-parity, journal-parity,
+# docs-map, каталог тестов, сверка чисел с фактами, canfail без `--skip`, regressions
+# PROVEN, sabotage_guard, полягон 5. ИЗМЕРЕНО 2026-11-30 на чистом дереве:
+#   * `readme-link-check` был КРАСНЫМ (оба README обещали несуществующий RU-документ),
+#     и этого не видел никто — гейт не вызывался ни в CI, ни в конвейере (сирота);
+#   * журнал дефектов RU/EN разошёлся (#266 жил только в RU) — тот же механизм.
+# То есть «зелёный CI» до сих пор означал «зелёный быстрый срез», а не «зелёный проект».
+#
+# ЧТО ДЕЛАЕТ. Раз в сутки прогоняет `tools/ci.sh` БЕЗ `--fast` на актуальном main:
+# тот же контур, что разработчик гоняет локально перед коммитом. Красный прогон ->
+# Issue с меткой `nightly-full` и списком упавших стадий (лог — артефактом).
+name: nightly-full-contour
+
+on:
+  schedule:
+    - cron: '47 2 * * *'      # до ночного охотника (03:17), чтобы утром читать один отчёт
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  issues: write
+
+concurrency:
+  group: nightly-full-contour
+  cancel-in-progress: false
+
+jobs:
+  full:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 240
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Установка Zig 0.17.0
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.0
+
+      - name: Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: z3-solver и зависимости
+        run: pip install -r requirements.txt numpy scipy
+
+      - name: Кэш Lean 4 (elan)
+        uses: actions/cache@v4
+        with:
+          path: ~/.elan
+          key: elan-${{ runner.os }}-${{ hashFiles('lean-toolchain') }}
+
+      # Тот же установщик, что в `formal-lean`: форсируем IPv4 с фолбэком, потому что
+      # на раннере с битым IPv6 `curl` уходит в AAAA и висит (измерено 2026-11-08).
+      - name: Lean 4 (elan, с повторами)
+        run: |
+          set -euo pipefail
+          if [ -x "$HOME/.elan/bin/lean" ]; then
+            echo "[i] elan из кэша — внешняя сеть не нужна"
+          else
+            ok=0
+            for attempt in 1 2 3 4 5; do
+              echo "[i] установка elan, попытка $attempt/5"
+              if { curl -4 -sSfL --retry 5 --retry-all-errors --retry-delay 10 \
+                     --max-time 300 \
+                     https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+                   || curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 \
+                     --max-time 300 \
+                     https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+                 ; } | sh -s -- -y --default-toolchain "$(cat lean-toolchain)"; then
+                ok=1; break
+              fi
+              echo "[!] попытка $attempt не удалась (сеть/CDN) — пауза 30 с"; sleep 30
+            done
+            [ "$ok" = 1 ] || { echo "[!] elan не установился за 5 попыток — это СЕТЕВОЙ отказ CDN GitHub, а не дефект кода" >&2; exit 1; }
+          fi
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
+      - name: Mathlib (prebuilt cache)
+        run: ./formal/setup_mathlib.sh "$HOME/mathlib_proj"
+
+      # ОДИН шаг: прогнать контур, показать хвост, при красном — открыть Issue.
+      # RC берётся от `ci.sh` (а не от `tee`) — иначе красный контур «зеленел» бы сам.
+      - name: ПОЛНЫЙ контур (ci.sh без --fast)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          KERN_REQUIRE_MATHLIB: "1"
+        run: |
+          set +e
+          bash tools/ci.sh 2>&1 | tee full_contour.log
+          rc=${PIPESTATUS[0]}
+          echo "== ПОЛНЫЙ КОНТУР RC=$rc"
+          echo "FULL_RC=$rc" >> "$GITHUB_ENV"
+          if [ "$rc" != "0" ]; then
+            gh label create nightly-full --color 5319E7 -R "${{ github.repository }}" \
+              --description "Полный контур ночью: стадия не прошла" 2>/dev/null || true
+            {
+              echo "Полный контур (\`tools/ci.sh\` без \`--fast\`) на \`${{ github.sha }}\` вернул **RC=$rc**."
+              echo
+              echo "Упавшие стадии (хвост лога):"
+              echo
+              echo '```'
+              grep -nE '\[FAIL\]|Ошибка|^\s*FAIL|\[!\]' full_contour.log | tail -40
+              echo '```'
+              echo
+              echo "Полный лог — артефакт \`full-contour-log\` этого прогона."
+            } > issue.md
+            gh issue create -R "${{ github.repository }}" \
+              --title "nightly-full: полный контур красный $(date -u +%Y-%m-%d)" \
+              --label nightly-full --body-file issue.md
+          fi
+          exit "$rc"
+
+      - name: Артефакт лога
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: full-contour-log
+          path: full_contour.log
+          retention-days: 30

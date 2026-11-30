@@ -1,0 +1,182 @@
+#!/usr/bin/env python3
+# -*- coding: utf-8 -*-
+# Copyright (c) 2026 Vital Kalinousky. SPDX-License-Identifier: AGPL-3.0-or-later. Commercial use requires a separate license — see LICENSE-COMMERCIAL.md
+"""Утренний дайджест ночных контуров: одна страница вместо четырёх прогонов.
+
+ЗАЧЕМ. Ночью работают четыре независимых контура: полный `tools/ci.sh` (без `--fast`),
+ночной охотник (4 шарда), внешний аудит на чужом Go-корпусе и обычный CI. Утром нужно
+не «почитать четыре прогона», а увидеть ОДНУ таблицу: что шло, чем кончилось, сколько
+находок и каких уровней.
+
+ЧЕСТНОСТЬ. Дайджест НЕ классифицирует находки. Он печатает числа из артефактов ночи
+(сумма `report.json` по шардам) и прямые ссылки на прогоны; триаж остаётся человеческим
+шагом, потому что `CONFIRMED` ещё не значит «репортабельно».
+
+Запуск:  python3 tools/morning_digest.py [--out digest.md] [--repo owner/name]
+         python3 tools/morning_digest.py --selftest
+"""
+from __future__ import annotations
+
+import argparse
+import datetime
+import json
+import os
+import subprocess
+import sys
+
+WORKFLOWS = [
+    ("полный контур (ci.sh, без --fast)", "nightly-full-contour.yml"),
+    ("ночной охотник (4 шарда)", "nightly-hunter.yml"),
+    ("внешний аудит (чужой Go-корпус)", "external-audit.yml"),
+    ("KERN CI (push)", "ci.yml"),
+]
+
+MARK = {"success": "✅ success", "failure": "❌ failure", "cancelled": "◻️ cancelled"}
+
+HONEST = ("`CONFIRMED` — это ещё НЕ трофей: трофей требует публичного API и отсутствия "
+          "предусловия вызывающего. `DEGENERATE_INPUT` — падение физически воспроизведено, "
+          "но параметр-делитель равен нулю и гарда на аргумент в файле нет (репорта не "
+          "будет). `suppressed` — то же, но неподтверждённое, поэтому в список не попадает "
+          "вовсе.")
+
+
+def render(day: str, rows: list, counts: dict) -> str:
+    """Markdown дайджеста. `rows` = [(контур, вердикт, sha, когда-со-ссылкой)]."""
+    def cell(k: str) -> str:
+        return str(int(counts.get(k, 0) or 0))
+
+    out = ["Ночной дайджест **%s** (UTC). Числа — из артефактов прогонов, не из "
+           "пересказа." % day, ""]
+    out += ["| Контур | Вердикт | Коммит | Когда |", "|---|---|---|---|"]
+    for label, verdict, sha, when in rows:
+        out.append("| %s | %s | `%s` | %s |" % (label, MARK.get(verdict, verdict), sha, when))
+    out += ["", "## Ночной охотник: находки по уровням", "",
+            "| CONFIRMED | RUNTIME_CONFIRMED | DEGENERATE_INPUT | SMT_CANDIDATE | suppressed |",
+            "|---|---|---|---|---|",
+            "| %s | %s | %s | %s | %s |" % (cell("CONFIRMED"), cell("RUNTIME_CONFIRMED"),
+                                            cell("DEGENERATE_INPUT"), cell("SMT_CANDIDATE"),
+                                            cell("suppressed (caller contract)")),
+            "", HONEST, "",
+            "Что смотреть утром: Issue с меткой `nightly-trophy` (если ночь дала CONFIRMED), "
+            "Issue с меткой `nightly-full` (если полный контур красный), и ссылки на прогоны "
+            "выше."]
+    return "\n".join(out) + "\n"
+
+
+def _gh(*args: str) -> subprocess.CompletedProcess:
+    return subprocess.run(["gh", *args], capture_output=True, text=True)
+
+
+def _api(path: str) -> dict:
+    r = _gh("api", path)
+    if r.returncode != 0:
+        return {}
+    try:
+        return json.loads(r.stdout)
+    except ValueError:
+        return {}
+
+
+def last_run(repo: str, wf: str):
+    """Последний прогон workflow (None, если его ещё не запускали)."""
+    d = _api("repos/%s/actions/workflows/%s/runs?per_page=1" % (repo, wf))
+    runs = d.get("workflow_runs") or []
+    if not runs:
+        return None
+    r = runs[0]
+    return {"id": r.get("id"), "verdict": r.get("conclusion") or r.get("status") or "?",
+            "when": (r.get("created_at") or "")[:16].replace("T", " "),
+            "sha": (r.get("head_sha") or "")[:8], "url": r.get("html_url") or ""}
+
+
+def hunter_counts(repo: str, run_id: int, workdir: str) -> dict:
+    """Сумма `counts` по всем `report.json` из артефактов шардов.
+
+    ИЗМЕРЕНО (ночь 2026-11-30): шарды пишут НЕЗАВИСИМЫЕ отчёты, поэтому сумма по
+    артефактам — единственный честный источник ночных чисел: из Issue их не восстановить,
+    туда попадают только срочные трофеи.
+    """
+    counts: dict = {}
+    arts = _api("repos/%s/actions/runs/%s/artifacts" % (repo, run_id))
+    for a in arts.get("artifacts") or []:
+        name = a.get("name") or ""
+        if not name.startswith("nightly-hunter"):
+            continue
+        _gh("run", "download", str(run_id), "-n", name, "-R", repo,
+            "-D", os.path.join(workdir, name))
+    for root, _dirs, files in os.walk(workdir):
+        for f in files:
+            if f != "report.json":
+                continue
+            try:
+                d = json.load(open(os.path.join(root, f), encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            for k, v in (d.get("counts") or {}).items():
+                counts[k] = counts.get(k, 0) + int(v or 0)
+            key = "suppressed (caller contract)"
+            counts[key] = counts.get(key, 0) + int(d.get("suppressed_caller_contract") or 0)
+    return counts
+
+
+def build(repo: str, workdir: str, day: str = "") -> str:
+    day = day or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
+    rows, hunter = [], None
+    for label, wf in WORKFLOWS:
+        r = last_run(repo, wf)
+        if r is None:
+            rows.append((label, "нет прогонов", "—", "—"))
+            continue
+        rows.append((label, r["verdict"], r["sha"], "[%s](%s)" % (r["when"], r["url"])))
+        if wf == "nightly-hunter.yml":
+            hunter = r
+    counts = hunter_counts(repo, hunter["id"], workdir) if hunter else {}
+    return render(day, rows, counts)
+
+
+
+
+def selftest() -> int:
+    """Две точки: полный набор полей и «пустая ночь». Форматирование — это контракт
+    артефакта, поэтому оно проверяется, а не полагается на глаза."""
+    bad = 0
+    rows = [("полный контур (ci.sh, без --fast)", "success", "abc12345",
+             "[2026-12-01 02:47](https://x/1)"),
+            ("ночной охотник (4 шарда)", "failure", "abc12345", "[…](https://x/2)"),
+            ("внешний аудит (чужой Go-корпус)", "нет прогонов", "—", "—")]
+    counts = {"CONFIRMED": 2, "DEGENERATE_INPUT": 3, "SMT_CANDIDATE": 7,
+              "suppressed (caller contract)": 4}
+    md = render("2026-12-01", rows, counts)
+    ok = ("✅ success" in md and "❌ failure" in md and "нет прогонов" in md
+          and "| 2 | 0 | 3 | 7 | 4 |" in md and "НЕ трофей" in md)
+    print("[%s] дайджест: вердикты, нули и честная оговорка" % ("OK" if ok else "FAIL"))
+    bad += 0 if ok else 1
+
+    empty = render("2026-12-01", [("x", "нет прогонов", "—", "—")], {})
+    ok = "| 0 | 0 | 0 | 0 | 0 |" in empty
+    print("[%s] дайджест: пустая ночь даёт нули, а не пустоту" % ("OK" if ok else "FAIL"))
+    bad += 0 if ok else 1
+    print("[MORNING-DIGEST-SELFTEST] точек 2 | провалов: %d" % bad)
+    return 0 if bad == 0 else 1
+
+
+def main(argv: list) -> int:
+    ap = argparse.ArgumentParser(description="Утренний дайджест ночных контуров (KERN)")
+    ap.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "newmathphys/kern"))
+    ap.add_argument("--workdir", default="merged")
+    ap.add_argument("--out", default="")
+    ap.add_argument("--selftest", action="store_true")
+    a = ap.parse_args(argv)
+    if a.selftest:
+        return selftest()
+    os.makedirs(a.workdir, exist_ok=True)
+    md = build(a.repo, a.workdir)
+    if a.out:
+        with open(a.out, "w", encoding="utf-8") as fh:
+            fh.write(md)
+    sys.stdout.write(md)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))

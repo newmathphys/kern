@@ -1,0 +1,71 @@
+# УТРЕННИЙ ДАЙДЖЕСТ: что произошло ночью, одной страницей в Issue.
+#
+# ЗАЧЕМ. Ночью работают четыре контура (полный ci.sh, охотник за трофеями, внешний
+# аудит на чужом Go-корпусе, KERN CI). Читать четыре прогона руками — это ровно та
+# работа, из-за которой утренний разбор откладывается. Здесь — ОДНА таблица: что
+# запускалось, чем кончилось, сколько находок и по каким уровням.
+#
+# Логика вынесена в `tools/morning_digest.py` и проверяется локально
+# (`--selftest`), а не пишется heredoc'ом внутри YAML: форматирование артефакта —
+# это контракт, и он должен падать тестом, если сломается.
+name: morning-digest
+
+on:
+  schedule:
+    - cron: '17 6 * * *'      # после полного контура (02:47) и охотника (03:17/05:17)
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  actions: read
+  issues: write
+
+concurrency:
+  group: morning-digest
+  cancel-in-progress: false
+
+jobs:
+  digest:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+
+      - name: Самотест дайджеста
+        run: python3 tools/morning_digest.py --selftest
+
+      - name: Собрать состояние ночи
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: python3 tools/morning_digest.py --out digest.md
+
+      - name: Опубликовать Issue (ровно один открытый за сутки)
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          gh label create morning-digest --color 0E8A16 -R "${{ github.repository }}" \
+            --description "Утренний дайджест ночных прогонов" 2>/dev/null || true
+          # Прошлые дайджесты закрываем: утром нужен ОДИН отчёт, а не лента.
+          for n in $(gh issue list -R "${{ github.repository }}" --label morning-digest \
+                       --state open --limit 20 --json number -q '.[].number'); do
+            gh issue comment "$n" -R "${{ github.repository }}" \
+              --body "Заменён дайджестом $(date -u +%Y-%m-%d)." || true
+            gh issue close "$n" -R "${{ github.repository }}" || true
+          done
+          gh issue create -R "${{ github.repository }}" \
+            --title "morning-digest $(date -u +%Y-%m-%d)" \
+            --label morning-digest --body-file digest.md
+
+      - name: Артефакт дайджеста
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: morning-digest
+          path: digest.md
+          retention-days: 30
