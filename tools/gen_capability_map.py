@@ -94,6 +94,7 @@ OVERRIDES: dict[str, str] = {
                           # окно №38: ворота ночного контура и паспорт переноса —
                           # это самозащита конвейера, поэтому E3, а не новая глава.
                           "hunt-gates", "transfer-check",
+                          "contract", "contract-check",
                           "tools-laws-check", "proven-regressions-check",
                           # #652: тег без релиза / релиз без ассетов — 21 мёртвый тег
                           # подряд прошли молча; теперь это отдельный гейт.

@@ -170,11 +170,11 @@ xray-overflow-check rc=0, xray-precision rc=0 (ловушки 0/1/1, buggy 5/5, 
 - тесты ядра <!-- fact:core_tests -->460
 - тесты next <!-- fact:next_tests -->53
 - каталог <!-- fact:catalog -->502
-- CHECK-цели <!-- fact:check_targets -->223
-- can-fail кейсы <!-- fact:canfail_cases -->270
+- CHECK-цели <!-- fact:check_targets -->224
+- can-fail кейсы <!-- fact:canfail_cases -->271
 - анкоры <!-- fact:anchors -->228
-- цели реестра <!-- fact:registry_targets -->305
-- META-цели <!-- fact:meta_targets -->59
+- цели реестра <!-- fact:registry_targets -->307
+- META-цели <!-- fact:meta_targets -->60
 - теоремы Lean <!-- fact:lean_theorems -->147
 - QuixBugs SMT <!-- fact:quixbugs.smt -->6
 - QuixBugs differential <!-- fact:quixbugs.differential -->40

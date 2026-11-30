@@ -1351,6 +1351,15 @@ docs-map-check:
 # ВОРОТА НОЧНОГО КОНТУРА: три selftest в одном месте, чтобы фильтр не сгнил.
 # Каждый из них проверяет и ПОЛОЖИТЕЛЬНЫЙ, и ОТРИЦАТЕЛЬНЫЙ случай: ворота,
 # которые не умеют отказать, — декорация (урок #475).
+# КОНТРАКТ ПРОЕКТА: одна страница, СОБРАННАЯ из данных (facts.json,
+#     CAPABILITY_STATUS, KNOWN_LIMITATIONS, evidence, реестр целей). Гейт по образцу
+#     scorecard-check: перегенерировать в память и сравнить — дрейф валит сборку.
+.PHONY: contract contract-check
+contract:
+	@"$(PYTHON)" tools/gen_contract.py
+contract-check:
+	@"$(PYTHON)" tools/gen_contract.py --check
+
 .PHONY: hunt-gates
 hunt-gates:
 	@"$(PYTHON)" tools/hunt_filter.py --selftest

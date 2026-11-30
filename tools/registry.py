@@ -165,6 +165,8 @@ CLASS = {
     # пакет — падать ему нечем, поэтому META.
     "hunt-gates": "CHECK",
     "transfer-check": "CHECK",
+    "contract": "META",   # только собирает страницу
+    "contract-check": "CHECK",  # обязана уметь падать (кейс contract-guard)
     "transfer-bundle": "META",
     # Ступень 2 QuixBugs: AST-guided живой прогон. Утверждение — «расхождение
     # ловится, идентичные версии не обвиняются»; негативный контроль внутри
@@ -490,6 +492,7 @@ CASE_TARGET = {
     "metrics-guard": "metrics-guard",
     "hunt-filter-guard": "hunt-gates",
     "transfer-guard": "transfer-check",
+    "contract-guard": "contract-check",
     # хардкор-аудит C-ABI (дефект #103): публичный интерфейс теперь под покрытием
     "c-abi-null": "c-abi-test",
     "c-abi-hash": "c-abi-threads",

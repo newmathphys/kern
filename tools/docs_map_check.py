@@ -75,6 +75,8 @@ EXEMPT = {
     "PILOT_T7.ru.md": "RU-зеркало PILOT_T7.md",
     "ACTION_PR_DELTA.md": "дельта на PR: action, workflow, границы",
     "ACTION_PR_DELTA.ru.md": "RU-зеркало ACTION_PR_DELTA.md",
+    "CONTRACT.md": "ГЕНЕРИРУЕМЫЙ контракт проекта (make contract)",
+    "CONTRACT.ru.md": "RU-зеркало CONTRACT.md (генерируется)",
     "BELNAP_SOURCES.en.md": "EN-зеркало описано в строке BELNAP_SOURCES.md",
     "CORPORA.en.md": "EN-зеркало описано в строке CORPORA.md",
     "SELF_VERIFICATION.ru.md": "RU-зеркало описано в строке SELF_VERIFICATION.md",

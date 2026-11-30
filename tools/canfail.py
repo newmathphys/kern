@@ -4540,6 +4540,18 @@ def case_lia_soundness():
     return "make lia-diff"
 
 
+def case_contract_guard():
+    """ДРЕЙФ КОНТРАКТА: страница расходится с деревом -> гейт обязан покраснеть."""
+    import subprocess as _sp
+    touch("tools/gen_contract.py")
+    _sp.run([__import__("sys").executable, "tools/gen_contract.py"], cwd=str(ROOT),
+            check=False, capture_output=True, timeout=180)
+    patch("tools/gen_contract.py",
+          "    return _VOLATILE.sub(\"<generated_at>\", text)",
+          "    return text  # ЛОМАЕМ: дата снова участвует в сравнении")
+    return "make contract-check"
+
+
 def case_hunt_filter_guard():
     """ОКНО №38: ворота ночного контура обязаны уметь ОТКАЗАТЬ.
 
@@ -4794,6 +4806,7 @@ CASES = [
     ("hunt-filter-guard", "Ворота ночного контура перестали отказывать",
      case_hunt_filter_guard),
     ("transfer-guard", "Пакет переноса перестал ловить дрейф", case_transfer_guard),
+    ("contract-guard", "Контракт проекта перестал ловить дрейф", case_contract_guard),
     ("proof-hole",     "Пруф-чекер: правило hole",          case_proof_checker_hole),
     ("simd8-masking",  "SIMD-8: полосное маскирование",      case_simd8_masking),
     ("mcp-selftest",   "MCP: конфликт T⊔F схлопнут в T",    case_mcp_server),
