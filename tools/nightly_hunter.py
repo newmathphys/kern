@@ -94,6 +94,7 @@ sys.path.insert(0, str(TOOLS))
 import live_replay as LR  # noqa: E402  — запечатанный контур из окна №16
 import hunt_filter as HF  # noqa: E402  — три ворот перед публикацией
 import law_hunter as LH    # noqa: E402  — три проверенных Rust-класса
+import confirm_rust as CR
 import rust_laws_extra as RLX  # noqa: E402  — nan-sort и utf8-nth (их не было)
 
 
@@ -119,6 +120,8 @@ def _rot_page() -> int:
     import datetime as _dt
     return 1 + (_dt.datetime.now(_dt.timezone.utc).timetuple().tm_yday % 4)
 
+
+_PROBES: dict = {}   # owner/repo -> {crate, snippet}; источник — NH_PROBES
 
 _LAST_CALL = [0.0]
 
@@ -266,6 +269,23 @@ def confirm_c(path: Path, finding: dict, work: Path) -> tuple:
     return "SMT_CANDIDATE", "no runtime failure on the counterexample"
 
 
+def _load_probes(path: str) -> dict:
+    """Карта `owner/repo` -> {crate, snippet} из JSON (NH_PROBES).
+
+    `confirm_rust` умеет собрать пробный крейт и запустить его, но ВЫЗОВ
+    публичной функции детектору неизвестен: сигнатуру не угадать, а придумать её
+    значило бы выдумать тест. Сниппет даёт человек, ночь только ИСПОЛНЯЕТ его.
+    Без файла поведение прежнее: находка остаётся LAW_CANDIDATE.
+    """
+    if not path:
+        return {}
+    try:
+        raw = json.loads(Path(path).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    return {k.lower(): v for k, v in raw.items() if isinstance(v, dict)}
+
+
 def hunt_repo(repo: str, work_root: Path, max_files: int = 40) -> dict:
     """Один репозиторий: клон -> рентген -> подтверждение. Возвращает результат."""
     _blocked = HF.is_blocked(repo, HF.load_blocklist())
@@ -368,6 +388,17 @@ def hunt_repo(repo: str, work_root: Path, max_files: int = 40) -> dict:
                             "model": {}})
                 except Exception:
                     errors += 1
+                # СТУПЕНЬ ДОСТИЖИМОСТИ (окно №38): есть сниппет — ОБЯЗАНЫ собрать
+                # и запустить; без этого «кандидат» остаётся обещанием.
+                _probe = _PROBES.get(repo.lower()) if _PROBES else None
+                if _probe:
+                    _lev, _det = CR.confirm_rust(dest, str(_probe.get("crate") or dest.name),
+                                                 str(_probe.get("snippet") or ""))
+                    for _it in items:
+                        if _it.get("level") == "LAW_CANDIDATE" and _it.get("file", "").endswith(".rs"):
+                            _it["level"] = ("CONFIRMED" if _lev == "RUNTIME_CONFIRMED"
+                                            else "LAW_CANDIDATE")
+                            _it["detail"] = str(_it.get("detail", "")) + " | probe: " + _det
             for f in findings:
                 level, detail = confirm_rust(p, f, work_root / repo.replace("/", "__") / "w")
                 items.append({"level": level, "file": str(p.relative_to(dest)),
@@ -650,7 +681,19 @@ def selftest() -> int:
     print("[%s] bin/ не публичный, pkg/ публичный" % ("OK" if ok else "FAIL"))
     bad += 0 if ok else 1
 
-    print("[NIGHTLY-HUNTER-SELFTEST] точек 14 | провалов: %d" % bad)
+    # 15-я точка: карта проб читается, а мусор не ломает ночь.
+    _pd = tempfile.mkdtemp(prefix="kern_probe_")
+    _pf = Path(_pd) / "probes.json"
+    _pf.write_text(json.dumps({"Example/Lib": {"crate": "lib", "snippet": "fn main(){}"},
+                                "bad": "не словарь"}), encoding="utf-8")
+    _got = _load_probes(str(_pf))
+    ok = ("example/lib" in _got and isinstance(_got["example/lib"], dict)
+          and "bad" not in _got and _load_probes("") == {}
+          and _load_probes(str(Path(_pd) / "nope.json")) == {})
+    print("[%s] карта проб: регистр, мусор, отсутствующий файл" % ("OK" if ok else "FAIL"))
+    bad += 0 if ok else 1
+
+    print("[NIGHTLY-HUNTER-SELFTEST] точек 15 | провалов: %d" % bad)
     ok = True
     return 0 if bad == 0 else 1
 
@@ -716,6 +759,10 @@ def main(argv) -> int:
             print(r)
         print("[DRY-RUN] найдено %d, показано %d" % (len(pool), min(len(pool), a.max_repos)))
         return 0
+    global _PROBES
+    _PROBES = _load_probes(os.environ.get("NH_PROBES", ""))
+    if _PROBES:
+        print("[i] проб для подтверждения: %d" % len(_PROBES))
     token = os.environ.get("GITHUB_TOKEN", "")
     repos = [r.strip() for r in (a.repos or "").split(",") if r.strip()]
     # ОКНО №30: NH_MAX_REPOS — это квота на ВСЮ матрицу. Каждый шард уже имеет
