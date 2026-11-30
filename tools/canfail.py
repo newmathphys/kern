@@ -4540,6 +4540,18 @@ def case_lia_soundness():
     return "make lia-diff"
 
 
+def case_evidence_index_guard():
+    """ИНДЕКС ДОКАЗАТЕЛЬСТВ перестал ловить дрейф -> гейт обязан покраснеть."""
+    import subprocess as _sp
+    touch("tools/gen_evidence_index.py")
+    _sp.run([__import__("sys").executable, "tools/gen_evidence_index.py"],
+            cwd=str(ROOT), check=False, capture_output=True, timeout=180)
+    patch("tools/gen_evidence_index.py",
+          "    return _VOLATILE.sub(\"<t>\", (ROOT / n).read_text(encoding=\"utf-8\"))",
+          "    return (ROOT / n).read_text(encoding=\"utf-8\")  # ЛОМАЕМ")
+    return "make evidence-index-check"
+
+
 def case_contract_guard():
     """ДРЕЙФ КОНТРАКТА: страница расходится с деревом -> гейт обязан покраснеть."""
     import subprocess as _sp
@@ -4807,6 +4819,8 @@ CASES = [
      case_hunt_filter_guard),
     ("transfer-guard", "Пакет переноса перестал ловить дрейф", case_transfer_guard),
     ("contract-guard", "Контракт проекта перестал ловить дрейф", case_contract_guard),
+    ("evidence-index-guard", "Индекс доказательств перестал ловить дрейф",
+     case_evidence_index_guard),
     ("proof-hole",     "Пруф-чекер: правило hole",          case_proof_checker_hole),
     ("simd8-masking",  "SIMD-8: полосное маскирование",      case_simd8_masking),
     ("mcp-selftest",   "MCP: конфликт T⊔F схлопнут в T",    case_mcp_server),

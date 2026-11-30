@@ -323,6 +323,7 @@ if [ "$FAST" = "0" ]; then
   stage "ворота ночного контура живы (#38)" make hunt-gates
   stage "паспорт переноса соответствует дереву (#38)" make transfer-check
   stage "контракт проекта соответствует дереву (#38)" make contract-check
+  stage "индекс доказательств соответствует дереву (#38)" make evidence-index-check
   stage "llms.txt генерируется из facts.json (#311)" make llms-check
   stage "снимок состояния собран из facts+реестра+журнала (шаг C)" make status-check
   stage "законы устава доказаны и сверены с ядром (шаг E)" make charter-check

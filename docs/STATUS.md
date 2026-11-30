@@ -10,15 +10,15 @@
 
 | Class | Count | Meaning |
 | --- | --- | --- |
-| Targets, total | <!-- fact:registry_targets -->307 | every goal this repository claims to verify |
-| CHECK | <!-- fact:check_targets -->224 | must be able to fail |
+| Targets, total | <!-- fact:registry_targets -->309 | every goal this repository claims to verify |
+| CHECK | <!-- fact:check_targets -->225 | must be able to fail |
 | MEASURE | 4 | cannot fail — therefore not a proof |
 | BUILD | <!-- fact:build_targets -->14 | L0 only: it compiles |
 | EXTERNAL | 5 | third-party / cross-architecture |
-| META | <!-- fact:meta_targets -->60 | harness, generators, guards |
+| META | <!-- fact:meta_targets -->61 | harness, generators, guards |
 
-Can-fail cases: **<!-- fact:canfail_cases -->271**, of which
-**224/224** CHECK targets have a non-vacuous "can fail" proof.
+Can-fail cases: **<!-- fact:canfail_cases -->272**, of which
+**225/225** CHECK targets have a non-vacuous "can fail" proof.
 
 ## Measured facts
 
@@ -31,7 +31,7 @@ Can-fail cases: **<!-- fact:canfail_cases -->271**, of which
 | Mutations killed | <!-- fact:mutation_sites -->1688 / 1688 across 21 files |
 | Cross-architecture | <!-- fact:cross_arch_passed -->443 passed / <!-- fact:cross_arch_skipped -->8 skipped / 0 failed |
 | QuixBugs | <!-- fact:quixbugs.smt -->6/40 formal SMT · <!-- fact:quixbugs.differential -->40/40 live differential (29 value + 10 crash + 1 hang) · <!-- fact:quixbugs.explored -->0 EXPLORED |
-| Literal anchors | <!-- fact:anchors -->228 |
+| Literal anchors | <!-- fact:anchors -->229 |
 | Version | `v2.8.26` |
 
 ## Defect journal

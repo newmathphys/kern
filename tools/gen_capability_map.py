@@ -95,6 +95,7 @@ OVERRIDES: dict[str, str] = {
                           # это самозащита конвейера, поэтому E3, а не новая глава.
                           "hunt-gates", "transfer-check",
                           "contract", "contract-check",
+                          "evidence-index", "evidence-index-check",
                           "tools-laws-check", "proven-regressions-check",
                           # #652: тег без релиза / релиз без ассетов — 21 мёртвый тег
                           # подряд прошли молча; теперь это отдельный гейт.

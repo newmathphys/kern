@@ -1,0 +1,4034 @@
+{
+ "schema": "kern.evidence-index/1",
+ "generated_at": "2026-11-30T14:48:56Z",
+ "generator": "tools/gen_evidence_index.py",
+ "sources": {
+  "registry": "tools/registry.py",
+  "contract": "docs/contract.json",
+  "facts": "docs/facts.json",
+  "evidence_dir": "docs/evidence/"
+ },
+ "counts": {
+  "targets": 309,
+  "check_targets": 225,
+  "guarded": 225,
+  "unguarded": 0,
+  "with_evidence": 76,
+  "evidence_files": 151,
+  "canfail_cases": 272,
+  "cases_linked": 267,
+  "stale_class_entries": 1
+ },
+ "unguarded_targets": [],
+ "stale_class_entries": [
+  "kern"
+ ],
+ "targets": [
+  {
+   "target": "abi-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "abi-json"
+   ],
+   "witness": [
+    "abi-json"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "abi-selftest",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "absint",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "absint-inv"
+   ],
+   "witness": [
+    "absint-inv"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "action-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "action-doctor"
+   ],
+   "witness": [
+    "action-doctor"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "action-firewall-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "action-firewall-check"
+   ],
+   "witness": [
+    "action-firewall-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "adversarial",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "adversarial-payload"
+   ],
+   "witness": [
+    "adversarial-payload"
+   ],
+   "evidence": [
+    "adversarial.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "advisory-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "advisory-fold"
+   ],
+   "witness": [
+    "advisory-fold"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "ai-demo",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "ai-demo"
+   ],
+   "witness": [
+    "ai-demo"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "ai-traces-check",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "ai-traps-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "ai-traps"
+   ],
+   "witness": [
+    "ai-traps"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "ai-vs-kern",
+   "class": "MEASURE",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [
+    "ai_vs_kern_2026-11-09.log"
+   ],
+   "status": "not_a_check"
+  },
+  {
+   "target": "align",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "align-inv"
+   ],
+   "witness": [
+    "align-inv"
+   ],
+   "evidence": [
+    "test_align.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "anatomy-live",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [
+    "anatomy_live_v2.8.8.log"
+   ],
+   "status": "not_a_check"
+  },
+  {
+   "target": "anti-cheat-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "anti-cheat-check",
+    "vacuous-test"
+   ],
+   "witness": [
+    "anti-cheat-check",
+    "vacuous-test"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "anti-self-deception-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "anti-self-deception-fixture"
+   ],
+   "witness": [
+    "anti-self-deception-fixture"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "api-hunt-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "z3-alloc"
+   ],
+   "witness": [
+    "z3-alloc"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "arbitrage-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "arbitrage-check"
+   ],
+   "witness": [
+    "arbitrage-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "arith-semantics-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "arith-semantics",
+    "arith-unary"
+   ],
+   "witness": [
+    "arith-semantics",
+    "arith-unary"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "arith-zig-ref-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "arith-zig-ref"
+   ],
+   "witness": [
+    "arith-zig-ref"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "arith-zig-ref-selftest",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "arrays",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "grep-arrays"
+   ],
+   "witness": [
+    "grep-arrays"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "artifact-check",
+   "class": "BUILD",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "artifact-check-offline",
+   "class": "BUILD",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "artifact-offline"
+   ],
+   "witness": [
+    "artifact-offline"
+   ],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "attack",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "attack"
+   ],
+   "witness": [
+    "attack"
+   ],
+   "evidence": [
+    "kern_attack.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "attest",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "attest-sign"
+   ],
+   "witness": [
+    "attest-sign"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "attest-key",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "attest-key"
+   ],
+   "witness": [
+    "attest-key"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "audit",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "audit"
+   ],
+   "witness": [
+    "audit"
+   ],
+   "evidence": [
+    "audit_manifest.log",
+    "giants_audit.json",
+    "gpt4o_hf_audit.json",
+    "mcp_servers_audit_2026-11-09.log",
+    "orphan_audit.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "audit-delta",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [
+    "audit_manifest.log",
+    "giants_audit.json",
+    "gpt4o_hf_audit.json",
+    "mcp_servers_audit_2026-11-09.log",
+    "orphan_audit.log"
+   ],
+   "status": "not_a_check"
+  },
+  {
+   "target": "audit-delta-selftest",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [
+    "audit_manifest.log",
+    "giants_audit.json",
+    "gpt4o_hf_audit.json",
+    "mcp_servers_audit_2026-11-09.log",
+    "orphan_audit.log"
+   ],
+   "status": "not_a_check"
+  },
+  {
+   "target": "audit-manifest",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "audit-manifest"
+   ],
+   "witness": [
+    "audit-manifest"
+   ],
+   "evidence": [
+    "audit_manifest.log",
+    "giants_audit.json",
+    "gpt4o_hf_audit.json",
+    "mcp_servers_audit_2026-11-09.log",
+    "orphan_audit.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "audit-repo-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "audit-repo-check"
+   ],
+   "witness": [
+    "audit-repo-check"
+   ],
+   "evidence": [
+    "audit_manifest.log",
+    "giants_audit.json",
+    "gpt4o_hf_audit.json",
+    "mcp_servers_audit_2026-11-09.log",
+    "orphan_audit.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "audits",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "audits"
+   ],
+   "witness": [
+    "audits"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "audits-mem-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "audits-mem-cap"
+   ],
+   "witness": [
+    "audits-mem-cap"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "audits-mem-selftest",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "avalanche",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "avalanche"
+   ],
+   "witness": [
+    "avalanche"
+   ],
+   "evidence": [
+    "avalanche.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "axes-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "axes-law-break"
+   ],
+   "witness": [
+    "axes-law-break"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "belnap-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "belnap-check"
+   ],
+   "witness": [
+    "belnap-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "belnap-swarm-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "belnap-swarm-check"
+   ],
+   "witness": [
+    "belnap-swarm-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "bench",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "bench",
+    "kern-invariant"
+   ],
+   "witness": [
+    "bench",
+    "kern-invariant"
+   ],
+   "evidence": [
+    "bench_baseline.json",
+    "bench_chc.log",
+    "bench_perf.log",
+    "bench_semantic.log",
+    "bench_smt.log",
+    "bench_smt_stress.log",
+    "debugbench.json",
+    "hash_bench.log",
+    "polyglot_benchmarks.json"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "bench-json",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "bench-json"
+   ],
+   "witness": [
+    "bench-json"
+   ],
+   "evidence": [
+    "bench_baseline.json",
+    "bench_chc.log",
+    "bench_perf.log",
+    "bench_semantic.log",
+    "bench_smt.log",
+    "bench_smt_stress.log",
+    "debugbench.json",
+    "hash_bench.log",
+    "polyglot_benchmarks.json"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "bench-simd8",
+   "class": "MEASURE",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [
+    "bench_baseline.json",
+    "bench_chc.log",
+    "bench_perf.log",
+    "bench_semantic.log",
+    "bench_smt.log",
+    "bench_smt_stress.log",
+    "debugbench.json",
+    "hash_bench.log",
+    "polyglot_benchmarks.json"
+   ],
+   "status": "not_a_check"
+  },
+  {
+   "target": "binary-audit",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "binary-audit"
+   ],
+   "witness": [
+    "binary-audit"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "binlevel",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "binlevel"
+   ],
+   "witness": [
+    "binlevel"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "bitrot-chaos",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "bitrot-chaos"
+   ],
+   "witness": [
+    "bitrot-chaos"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "bounds-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "bounds-check"
+   ],
+   "witness": [
+    "bounds-check"
+   ],
+   "evidence": [
+    "fix585_lazy_boolop_bounds_2026-11-09.log",
+    "fix588_comprehension_bounds_2026-11-09.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "bridge",
+   "class": "BUILD",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "bug-hunt-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "bug-hunt-check"
+   ],
+   "witness": [
+    "bug-hunt-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "build",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "build-syntax"
+   ],
+   "witness": [
+    "build-syntax"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "c-abi-test",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "c-abi-null"
+   ],
+   "witness": [
+    "c-abi-null"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "c-abi-threads",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "c-abi-hash"
+   ],
+   "witness": [
+    "c-abi-hash"
+   ],
+   "evidence": [
+    "c_abi_threads.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "c-types-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "c-types"
+   ],
+   "witness": [
+    "c-types"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "canfail",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "meta-verdict",
+    "sanity-control"
+   ],
+   "witness": [
+    "meta-verdict",
+    "sanity-control"
+   ],
+   "evidence": [
+    "canfail.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "canfail-anchors",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [
+    "canfail.log"
+   ],
+   "status": "not_a_check"
+  },
+  {
+   "target": "canfail-selftest",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [
+    "canfail.log"
+   ],
+   "status": "not_a_check"
+  },
+  {
+   "target": "capability-map",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [
+    "kern_capability_matrix_2026-11-09.log"
+   ],
+   "status": "not_a_check"
+  },
+  {
+   "target": "capability-map-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "capability-map"
+   ],
+   "witness": [
+    "capability-map"
+   ],
+   "evidence": [
+    "kern_capability_matrix_2026-11-09.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "capi-demo",
+   "class": "BUILD",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "cegis",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "cegis-theory"
+   ],
+   "witness": [
+    "cegis-theory"
+   ],
+   "evidence": [
+    "ai_cegis_2026-11-09.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "cert",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "cert"
+   ],
+   "witness": [
+    "cert"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "changelog-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "changelog-drift"
+   ],
+   "witness": [
+    "changelog-drift"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "charter-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "charter-law-break"
+   ],
+   "witness": [
+    "charter-law-break"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "charter-selftest",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "charter-text-check",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "charter-text"
+   ],
+   "witness": [
+    "charter-text"
+   ],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "chc",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "chc-theory"
+   ],
+   "witness": [
+    "chc-theory"
+   ],
+   "evidence": [
+    "bench_chc.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "chc-bench",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "chc-bench"
+   ],
+   "witness": [
+    "chc-bench"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "ci",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [
+    "hunt_fibonacci_dp_2026-11-09.log"
+   ],
+   "status": "not_a_check"
+  },
+  {
+   "target": "ci-fast",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "citations-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "citations-unknown-key"
+   ],
+   "witness": [
+    "citations-unknown-key"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "claims-audit",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "claims-audit"
+   ],
+   "witness": [
+    "claims-audit"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "clean",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "clean-cache",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "cli-help-parity-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "cli-help-parity"
+   ],
+   "witness": [
+    "cli-help-parity"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "codecheck",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "allman-style",
+    "codecheck-fp"
+   ],
+   "witness": [
+    "allman-style",
+    "codecheck-fp"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "concolic",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "concolic-victim"
+   ],
+   "witness": [
+    "concolic-victim"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "concolic-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "concolic-check"
+   ],
+   "witness": [
+    "concolic-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "conformance-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "conformance-break"
+   ],
+   "witness": [
+    "conformance-break"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "contract",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "contract-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "contract-guard"
+   ],
+   "witness": [
+    "contract-guard"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "contracts",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "contracts",
+    "contracts-branches",
+    "vacuous-requires"
+   ],
+   "witness": [
+    "contracts",
+    "contracts-branches",
+    "vacuous-requires"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "contracts-json",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "contracts-json"
+   ],
+   "witness": [
+    "contracts-json"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "contracts-lock",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "contracts-lock-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "contract-lock",
+    "contract-lock-coarse"
+   ],
+   "witness": [
+    "contract-lock",
+    "contract-lock-coarse"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "coverage",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "coverage"
+   ],
+   "witness": [
+    "coverage"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "cross-arch",
+   "class": "EXTERNAL",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [
+    "cross_arch.log",
+    "solver_crosscheck.log"
+   ],
+   "status": "not_a_check"
+  },
+  {
+   "target": "cwe-twins-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "cwe-twins"
+   ],
+   "witness": [
+    "cwe-twins"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "deal",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "deal"
+   ],
+   "witness": [
+    "deal"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "demo",
+   "class": "BUILD",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [
+    "demo_all_10.log"
+   ],
+   "status": "not_a_check"
+  },
+  {
+   "target": "demo-all",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [
+    "demo_all_10.log"
+   ],
+   "status": "not_a_check"
+  },
+  {
+   "target": "determinism-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "nondeterministic"
+   ],
+   "witness": [
+    "nondeterministic"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "diff-equiv",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "diff-equiv",
+    "query-kind-leak"
+   ],
+   "witness": [
+    "diff-equiv",
+    "query-kind-leak"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "disasm",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "disasm"
+   ],
+   "witness": [
+    "disasm"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "div-guards-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "div-guards"
+   ],
+   "witness": [
+    "div-guards"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "docker",
+   "class": "EXTERNAL",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "docs-map-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "docs-map-gap"
+   ],
+   "witness": [
+    "docs-map-gap"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "docs-parity",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "double-lock-demo",
+   "class": "MEASURE",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [
+    "double_lock_2026-11-09.log",
+    "double_lock_multi_2026-11-09.log"
+   ],
+   "status": "not_a_check"
+  },
+  {
+   "target": "double-spend-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "double-spend-check"
+   ],
+   "witness": [
+    "double-spend-check"
+   ],
+   "evidence": [
+    "double_lock_2026-11-09.log",
+    "double_lock_multi_2026-11-09.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "dst-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "dst-check"
+   ],
+   "witness": [
+    "dst-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "dtmc",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "dtmc-theory"
+   ],
+   "witness": [
+    "dtmc-theory"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "echelons",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "ecosystem-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "ecosystem-check"
+   ],
+   "witness": [
+    "ecosystem-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "edge-cases",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "edge-cases"
+   ],
+   "witness": [
+    "edge-cases"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "evidence",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "evidence-full"
+   ],
+   "witness": [
+    "evidence-full"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "evidence-fast",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "evidence-propagates"
+   ],
+   "witness": [
+    "evidence-propagates"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "evidence-freshness",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "freshness-stale"
+   ],
+   "witness": [
+    "freshness-stale"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "evidence-freshness-selftest",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "evidence-gate",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "evidence-gate",
+    "evidence-guard",
+    "evidence-untracked"
+   ],
+   "witness": [
+    "evidence-gate",
+    "evidence-guard",
+    "evidence-untracked"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "evidence-index",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "evidence-index-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "evidence-index-guard"
+   ],
+   "witness": [
+    "evidence-index-guard"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "evidence-trust",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "evidence-trust"
+   ],
+   "witness": [
+    "evidence-trust"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "evidence-trust-selftest",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "evm-lang-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "evm-lang"
+   ],
+   "witness": [
+    "evm-lang"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "evm-proof-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "evm-fundef"
+   ],
+   "witness": [
+    "evm-fundef"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "evo-fuzz-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "evo-fuzz-check"
+   ],
+   "witness": [
+    "evo-fuzz-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "explain-hypotheses-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "hypotheses-write"
+   ],
+   "witness": [
+    "hypotheses-write"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "external-accept",
+   "class": "EXTERNAL",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [
+    "external_accept_v2.8.2.log"
+   ],
+   "status": "not_a_check"
+  },
+  {
+   "target": "fd-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "fd-check"
+   ],
+   "witness": [
+    "fd-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "ffi-bridge-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "ffi-bridge-check"
+   ],
+   "witness": [
+    "ffi-bridge-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "flake-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "flake"
+   ],
+   "witness": [
+    "flake"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "flake-selftest",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "float-nan-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "float-nan-check"
+   ],
+   "witness": [
+    "float-nan-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "flood",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "flood"
+   ],
+   "witness": [
+    "flood"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "foreign-verdicts-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "foreign-verdicts"
+   ],
+   "witness": [
+    "foreign-verdicts"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "formal-ci",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "full-spectrum-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "full-spectrum-check"
+   ],
+   "witness": [
+    "full-spectrum-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "fuzz-1m",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "fuzz-1m"
+   ],
+   "witness": [
+    "fuzz-1m"
+   ],
+   "evidence": [
+    "fuzz_1m.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "fuzz-corpus-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "fuzz-corpus-check"
+   ],
+   "witness": [
+    "fuzz-corpus-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "gen-tests-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "gen-tests-check"
+   ],
+   "witness": [
+    "gen-tests-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "golden",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "golden"
+   ],
+   "witness": [
+    "golden"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "graph-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "graph-parity-break"
+   ],
+   "witness": [
+    "graph-parity-break"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "guardrail",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "guardrail-verdict"
+   ],
+   "witness": [
+    "guardrail-verdict"
+   ],
+   "evidence": [
+    "guardrail.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "hadamard-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "hadamard-check"
+   ],
+   "witness": [
+    "hadamard-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "head-to-head-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "head-to-head"
+   ],
+   "witness": [
+    "head-to-head"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "heal-index-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "heal-index"
+   ],
+   "witness": [
+    "heal-index"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "help",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "hermetic",
+   "class": "BUILD",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "homeostatic-heal-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "homeostatic-heal-check"
+   ],
+   "witness": [
+    "homeostatic-heal-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "hook-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "hook-gate"
+   ],
+   "witness": [
+    "hook-gate"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "html-canvas-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "html-canvas-check"
+   ],
+   "witness": [
+    "html-canvas-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "hunt-gates",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "hunt-filter-guard"
+   ],
+   "witness": [
+    "hunt-filter-guard"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "hypotheses-corpus-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "hypotheses-nonproof"
+   ],
+   "witness": [
+    "hypotheses-nonproof"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "inline-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "inline-hygiene"
+   ],
+   "witness": [
+    "inline-hygiene"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "journal-parity-check",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "journal-orphan",
+    "journal-parity"
+   ],
+   "witness": [
+    "journal-orphan",
+    "journal-parity"
+   ],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "junit",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [
+    "junit.xml"
+   ],
+   "status": "not_a_check"
+  },
+  {
+   "target": "junit-selftest",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [
+    "junit.xml"
+   ],
+   "status": "not_a_check"
+  },
+  {
+   "target": "kern-scan-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "kern-scan"
+   ],
+   "witness": [
+    "kern-scan"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "kerna-build",
+   "class": "BUILD",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "kerna-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "kerna"
+   ],
+   "witness": [
+    "kerna"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "kerna-dist",
+   "class": "BUILD",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "kernx-polygon5-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "kernx-polygon5"
+   ],
+   "witness": [
+    "kernx-polygon5"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "kimg-cli-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "kimg-cli"
+   ],
+   "witness": [
+    "kimg-cli"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "kimg-deflate",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "kimg-deflate"
+   ],
+   "witness": [
+    "kimg-deflate"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "kimg-grep-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "kimg-grep-check"
+   ],
+   "witness": [
+    "kimg-grep-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "l5-duel-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "l5-duel"
+   ],
+   "witness": [
+    "l5-duel"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "lang-semantics-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "lang-fields",
+    "lang-semantics"
+   ],
+   "witness": [
+    "lang-fields",
+    "lang-semantics"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "lang-semantics-selftest",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "law-hunter-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "law-hunter"
+   ],
+   "witness": [
+    "law-hunter"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "lean",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "lean-sorry"
+   ],
+   "witness": [
+    "lean-sorry"
+   ],
+   "evidence": [
+    "lean_proofs.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "lean-pin-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "lean-pin-drift"
+   ],
+   "witness": [
+    "lean-pin-drift"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "lean-zig-bridge",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "lean-zig-bridge-blind"
+   ],
+   "witness": [
+    "lean-zig-bridge-blind"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "lean-zig-bridge-selftest",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "ledger-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "ledger-retract-break"
+   ],
+   "witness": [
+    "ledger-retract-break"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "lia-diff",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "lia-soundness"
+   ],
+   "witness": [
+    "lia-soundness"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "lib",
+   "class": "BUILD",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [
+    "fix584_stdlib_postconds_2026-11-09.log",
+    "smtlib_017.log",
+    "smtlib_full.log"
+   ],
+   "status": "not_a_check"
+  },
+  {
+   "target": "license-header-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "license-header"
+   ],
+   "witness": [
+    "license-header"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "license-header-selftest",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "litmus",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "grep-litmus"
+   ],
+   "witness": [
+    "grep-litmus"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "live-replay-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "live-replay"
+   ],
+   "witness": [
+    "live-replay"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "llms-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "llms-drift"
+   ],
+   "witness": [
+    "llms-drift"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "llms-selftest",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "localize",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "localize-core"
+   ],
+   "witness": [
+    "localize-core"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "loop-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "loop-check"
+   ],
+   "witness": [
+    "loop-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "mbpp",
+   "class": "EXTERNAL",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "mbpp-xray-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "mbpp-xray-blindspot"
+   ],
+   "witness": [
+    "mbpp-xray-blindspot"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "mcp-audit-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "mcp-audit-check"
+   ],
+   "witness": [
+    "mcp-audit-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "mcp-selftest",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "kern-guard",
+    "mcp-selftest"
+   ],
+   "witness": [
+    "kern-guard",
+    "mcp-selftest"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "memcheck",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "memcheck"
+   ],
+   "witness": [
+    "memcheck"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "metrics-guard",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "metrics-guard"
+   ],
+   "witness": [
+    "metrics-guard"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "metrics-guard-selftest",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "mutate",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "mutate"
+   ],
+   "witness": [
+    "mutate"
+   ],
+   "evidence": [
+    "mutate.log",
+    "mutate_full.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "mutate-full",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [
+    "mutate.log",
+    "mutate_full.log"
+   ],
+   "status": "not_a_check"
+  },
+  {
+   "target": "mutate-log-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "mutate-log"
+   ],
+   "witness": [
+    "mutate-log"
+   ],
+   "evidence": [
+    "mutate.log",
+    "mutate_full.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "mutate-log-selftest",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [
+    "mutate.log",
+    "mutate_full.log"
+   ],
+   "status": "not_a_check"
+  },
+  {
+   "target": "mutation-lock-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "mutation-lock"
+   ],
+   "witness": [
+    "mutation-lock"
+   ],
+   "evidence": [
+    "mutation_report.txt"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "mutation-lock-selftest",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [
+    "mutation_report.txt"
+   ],
+   "status": "not_a_check"
+  },
+  {
+   "target": "native-theories-file-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "native-theories-file-drop"
+   ],
+   "witness": [
+    "native-theories-file-drop"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "native-zig-ast-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "native-zig-ast-drop"
+   ],
+   "witness": [
+    "native-zig-ast-drop"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "next",
+   "class": "BUILD",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [
+    "kern_next_tests.log"
+   ],
+   "status": "not_a_check"
+  },
+  {
+   "target": "noninterference",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "noninterf"
+   ],
+   "witness": [
+    "noninterf"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "noninterference-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "noninterference-check"
+   ],
+   "witness": [
+    "noninterference-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "nra",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "nra-theory"
+   ],
+   "witness": [
+    "nra-theory"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "opt-diff-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "opt-diff-check"
+   ],
+   "witness": [
+    "opt-diff-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "oracle-absint-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "oracle-absint-unsound"
+   ],
+   "witness": [
+    "oracle-absint-unsound"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "oracle-chc-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "oracle-chc-falseproof"
+   ],
+   "witness": [
+    "oracle-chc-falseproof"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "oracle-dtmc-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "oracle-dtmc-wrong"
+   ],
+   "witness": [
+    "oracle-dtmc-wrong"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "oracle-noninterference-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "oracle-noninterference-missed"
+   ],
+   "witness": [
+    "oracle-noninterference-missed"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "oracle-redos-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "oracle-redos-missed"
+   ],
+   "witness": [
+    "oracle-redos-missed"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "oracle-string-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "oracle-string-falseaccept"
+   ],
+   "witness": [
+    "oracle-string-falseaccept"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "orphan-gates-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "orphan-gates"
+   ],
+   "witness": [
+    "orphan-gates"
+   ],
+   "evidence": [
+    "orphan_audit.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "os-stress",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "os-stress"
+   ],
+   "witness": [
+    "os-stress"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "parser-security-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "parser-security-check"
+   ],
+   "witness": [
+    "parser-security-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "pcc-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "pcc-check"
+   ],
+   "witness": [
+    "pcc-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "pcc-offline-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "pcc-demo"
+   ],
+   "witness": [
+    "pcc-demo"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "perf",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "perf-threshold"
+   ],
+   "witness": [
+    "perf-threshold"
+   ],
+   "evidence": [
+    "bench_perf.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "perf-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "perf-regression"
+   ],
+   "witness": [
+    "perf-regression"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "pilot-e2e-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "pilot-gate-blind"
+   ],
+   "witness": [
+    "pilot-gate-blind"
+   ],
+   "evidence": [
+    "pilot_full_v2.8.2.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "playground",
+   "class": "BUILD",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "playground-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "playground"
+   ],
+   "witness": [
+    "playground"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "polyglot-7-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "polyglot-7-check"
+   ],
+   "witness": [
+    "polyglot-7-check"
+   ],
+   "evidence": [
+    "polyglot_benchmarks.json",
+    "polyglot_cpp.json",
+    "polyglot_rust.json"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "pool",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "pool-limit"
+   ],
+   "witness": [
+    "pool-limit"
+   ],
+   "evidence": [
+    "test_pool.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "portable-bench",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "portable-bench"
+   ],
+   "witness": [
+    "portable-bench"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "presets-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "presets-check"
+   ],
+   "witness": [
+    "presets-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "pricing-matrix-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "pricing-matrix-check"
+   ],
+   "witness": [
+    "pricing-matrix-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "probe",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "probe"
+   ],
+   "witness": [
+    "probe"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "project-spec-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "project-spec-blind"
+   ],
+   "witness": [
+    "project-spec-blind"
+   ],
+   "evidence": [
+    "project_spec_2026-11-09.log",
+    "project_spec_multi_2026-11-09.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "proof-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "proof-check"
+   ],
+   "witness": [
+    "proof-check"
+   ],
+   "evidence": [
+    "lean_proofs.log",
+    "trophy_proof_bank.json",
+    "trophy_proof_bank.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "proof-tamper",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "proof-tamper"
+   ],
+   "witness": [
+    "proof-tamper"
+   ],
+   "evidence": [
+    "lean_proofs.log",
+    "trophy_proof_bank.json",
+    "trophy_proof_bank.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "prove",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "prove-cli"
+   ],
+   "witness": [
+    "prove-cli"
+   ],
+   "evidence": [
+    "fix601_nested_paths_proven_2026-11-09.log",
+    "gate_proven_10_controls_2026-11-09.log",
+    "gate_proven_8_controls_2026-11-09.log",
+    "prove_all_real_2026-11-09.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "prove-all-real",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "prove-all-real-blind"
+   ],
+   "witness": [
+    "prove-all-real-blind"
+   ],
+   "evidence": [
+    "fix601_nested_paths_proven_2026-11-09.log",
+    "gate_proven_10_controls_2026-11-09.log",
+    "gate_proven_8_controls_2026-11-09.log",
+    "prove_all_real_2026-11-09.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "proven-regressions-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "proven-regressions-check"
+   ],
+   "witness": [
+    "proven-regressions-check"
+   ],
+   "evidence": [
+    "fix601_nested_paths_proven_2026-11-09.log",
+    "gate_proven_10_controls_2026-11-09.log",
+    "gate_proven_8_controls_2026-11-09.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "pytest-blind-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "pytest-blind"
+   ],
+   "witness": [
+    "pytest-blind"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "pytest-blind-selftest",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "quixbugs-diff-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "clike-diff-routing",
+    "quixbugs-diff"
+   ],
+   "witness": [
+    "clike-diff-routing",
+    "quixbugs-diff"
+   ],
+   "evidence": [
+    "quixbugs.log",
+    "quixbugs_dataset.log",
+    "quixbugs_full.log",
+    "quixbugs_stage1.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "quixbugs-replay",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "quixbugs-replay-break"
+   ],
+   "witness": [
+    "quixbugs-replay-break"
+   ],
+   "evidence": [
+    "quixbugs.log",
+    "quixbugs_dataset.log",
+    "quixbugs_full.log",
+    "quixbugs_stage1.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "rag-conflict-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "rag-conflict-check"
+   ],
+   "witness": [
+    "rag-conflict-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "readme-link-check",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "readme-link"
+   ],
+   "witness": [
+    "readme-link"
+   ],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "real-cases-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "real-cases"
+   ],
+   "witness": [
+    "real-cases"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "receipts-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "receipts-blind"
+   ],
+   "witness": [
+    "receipts-blind"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "receipts-check-selftest",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "redos",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "redos-vuln"
+   ],
+   "witness": [
+    "redos-vuln"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "registry",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "casetarget-gap",
+    "registry-dup-numbers",
+    "registry-fuse"
+   ],
+   "witness": [
+    "casetarget-gap",
+    "registry-dup-numbers",
+    "registry-fuse"
+   ],
+   "evidence": [
+    "registry.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "release-assets-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "release-assets"
+   ],
+   "witness": [
+    "release-assets"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "release-assets-online",
+   "class": "EXTERNAL",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "research",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "rlvr-oracle-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "rlvr-oracle-check"
+   ],
+   "witness": [
+    "rlvr-oracle-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "run-example",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [
+    "run_example.log"
+   ],
+   "status": "not_a_check"
+  },
+  {
+   "target": "sabotage-guard",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "sabotage-guard"
+   ],
+   "witness": [
+    "sabotage-guard"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "sarif-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "sarif-output"
+   ],
+   "witness": [
+    "sarif-output"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "scorecard-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "scorecard-check"
+   ],
+   "witness": [
+    "scorecard-check"
+   ],
+   "evidence": [
+    "scorecard.json"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "seal",
+   "class": "BUILD",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "secrets-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "secret-in-tree"
+   ],
+   "witness": [
+    "secret-in-tree"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "self-verify",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "self-verify"
+   ],
+   "witness": [
+    "self-verify"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "semantic-gap",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "semantic-gap"
+   ],
+   "witness": [
+    "semantic-gap"
+   ],
+   "evidence": [
+    "bench_semantic.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "showcase",
+   "class": "BUILD",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "showcase-check",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "showcase-live",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "showcase-live-all",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "showcase-live-all-full",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "showcase-live-full",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "sim",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "sim-invariant"
+   ],
+   "witness": [
+    "sim-invariant"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "simplify-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "simplify-check"
+   ],
+   "witness": [
+    "simplify-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "slsa",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "slsa",
+    "slsa-bad-sig"
+   ],
+   "witness": [
+    "slsa",
+    "slsa-bad-sig"
+   ],
+   "evidence": [
+    "slsa_check.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "smt",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "smt-bench"
+   ],
+   "witness": [
+    "smt-bench"
+   ],
+   "evidence": [
+    "bench_smt.log",
+    "bench_smt_stress.log",
+    "smtlib_017.log",
+    "smtlib_full.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "smt-stress",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "smt-stress"
+   ],
+   "witness": [
+    "smt-stress"
+   ],
+   "evidence": [
+    "bench_smt_stress.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "smtlib-bench-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "smtlib-tamper"
+   ],
+   "witness": [
+    "smtlib-tamper"
+   ],
+   "evidence": [
+    "smtlib_017.log",
+    "smtlib_full.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "smtlib-proof-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "smtlib-proof-depth",
+    "smtlib-proof-exit",
+    "smtlib-proof-partial",
+    "smtlib-read-limit"
+   ],
+   "witness": [
+    "smtlib-proof-depth",
+    "smtlib-proof-exit",
+    "smtlib-proof-partial"
+   ],
+   "evidence": [
+    "smtlib_017.log",
+    "smtlib_full.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "spawn-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "spawn-timeout"
+   ],
+   "witness": [
+    "spawn-timeout"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "spawn-selftest",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "sql-policy-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "sql-policy-check"
+   ],
+   "witness": [
+    "sql-policy-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "state-inv-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "state-inv-check"
+   ],
+   "witness": [
+    "state-inv-check"
+   ],
+   "evidence": [
+    "fix596_597_state_inv_2026-11-09.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "status",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "status-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "status-drift"
+   ],
+   "witness": [
+    "status-drift"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "status-doc",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "status-selftest",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "storage-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "cache-key-13",
+    "kernfs-no-mmap",
+    "kernx-shared-fuel",
+    "kimg-endianness",
+    "kimg-flag-policy"
+   ],
+   "witness": [
+    "cache-key-13",
+    "kernfs-no-mmap",
+    "kernx-shared-fuel"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "stress",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "stress"
+   ],
+   "witness": [
+    "stress"
+   ],
+   "evidence": [
+    "bench_smt_stress.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "stress-kimg",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "stress-thresh"
+   ],
+   "witness": [
+    "stress-thresh"
+   ],
+   "evidence": [
+    "bench_smt_stress.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "string-contracts-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "string-contracts-check"
+   ],
+   "witness": [
+    "string-contracts-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "strings",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "strings-theory"
+   ],
+   "witness": [
+    "strings-theory"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "svcomp-witness-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "svcomp-witness-drop"
+   ],
+   "witness": [
+    "svcomp-witness-drop"
+   ],
+   "evidence": [
+    "svcomp_after_495.log",
+    "svcomp_after_498c.log",
+    "svcomp_baseline.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "svg-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "svg-overflow"
+   ],
+   "witness": [
+    "svg-overflow"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "sync",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "sync-check",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "telemetry",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "telemetry-full"
+   ],
+   "witness": [
+    "telemetry-full"
+   ],
+   "evidence": [
+    "telemetry.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "telemetry-quick",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "telemetry-detects"
+   ],
+   "witness": [
+    "telemetry-detects"
+   ],
+   "evidence": [
+    "telemetry.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "temp-isolation-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "temp-isolation"
+   ],
+   "witness": [
+    "temp-isolation"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "temp-isolation-selftest",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "test",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "codec-dispatch",
+    "core-gate",
+    "model-verify",
+    "simd8-masking"
+   ],
+   "witness": [
+    "codec-dispatch",
+    "core-gate",
+    "model-verify"
+   ],
+   "evidence": [
+    "core_tests.log",
+    "core_tests_relsafe.log",
+    "fix584_boolop_if_test_2026-11-09.log",
+    "fix603_gen_tests_unreachable_2026-11-09.log",
+    "kern_next_tests.log",
+    "ps_test.c",
+    "test_align.log",
+    "test_fault.log",
+    "test_pool.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "test-all",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "test-fault",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "test-fault"
+   ],
+   "witness": [
+    "test-fault"
+   ],
+   "evidence": [
+    "test_fault.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "test-next",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "skip-exit-n",
+    "test-next"
+   ],
+   "witness": [
+    "skip-exit-n",
+    "test-next"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "theories",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "theories"
+   ],
+   "witness": [
+    "theories"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "tools-laws-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "tools-laws"
+   ],
+   "witness": [
+    "tools-laws"
+   ],
+   "evidence": [
+    "hunt_moreitertools_2026-11-09.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "tour",
+   "class": "MEASURE",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "trace-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "trace-check"
+   ],
+   "witness": [
+    "trace-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "transfer-bundle",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "transfer-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "transfer-guard"
+   ],
+   "witness": [
+    "transfer-guard"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "translation-val-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "translation-val-check"
+   ],
+   "witness": [
+    "translation-val-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "translator-diff-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "translator-diff"
+   ],
+   "witness": [
+    "translator-diff"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "translator-diff-selftest",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "tree-lock",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "tree-lock"
+   ],
+   "witness": [
+    "tree-lock"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "trophy-bank",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [
+    "trophy_proof_bank.json",
+    "trophy_proof_bank.log"
+   ],
+   "status": "not_a_check"
+  },
+  {
+   "target": "trust-docs-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "trust-docs-missing"
+   ],
+   "witness": [
+    "trust-docs-missing"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "tuple-macros-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "tuple-macros"
+   ],
+   "witness": [
+    "tuple-macros"
+   ],
+   "evidence": [
+    "fix595_tuple_assign_2026-11-09.log",
+    "fix611_tuple_unpack_2026-11-09.log"
+   ],
+   "status": "guarded"
+  },
+  {
+   "target": "ubsafe",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "ubsafe"
+   ],
+   "witness": [
+    "ubsafe"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "unsat-core-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "unsat-core"
+   ],
+   "witness": [
+    "unsat-core"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "venv",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "verify",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "verify-cli"
+   ],
+   "witness": [
+    "verify-cli"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "verify-attestation",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "attest-sig-missing"
+   ],
+   "witness": [
+    "attest-sig-missing"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "version-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "version-consistency"
+   ],
+   "witness": [
+    "version-consistency"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "wasm-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "wasm-check"
+   ],
+   "witness": [
+    "wasm-check"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "xray-asi-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "xray-asi"
+   ],
+   "witness": [
+    "xray-asi"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "xray-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "bound-guards",
+    "xray-assert-guard",
+    "xray-bounds-note",
+    "xray-check",
+    "xray-ext-silent",
+    "xray-float-skip",
+    "xray-guard-else",
+    "xray-nested-branch",
+    "xray-skip-reasons",
+    "xray-while-guard"
+   ],
+   "witness": [
+    "bound-guards",
+    "xray-assert-guard",
+    "xray-bounds-note"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "xray-none-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "xray-none"
+   ],
+   "witness": [
+    "xray-none"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "xray-overflow-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "xray-overflow"
+   ],
+   "witness": [
+    "xray-overflow"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "xray-precision",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "xray-precision"
+   ],
+   "witness": [
+    "xray-precision"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "zig",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "zig-guard",
+   "class": "BUILD",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "zig-guard-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "zig-guard"
+   ],
+   "witness": [
+    "zig-guard"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  }
+ ]
+}

@@ -153,11 +153,11 @@ KERN — не сканер. Он не найдёт баги в репозито�
 | Тесты ядра | <!-- fact:core_tests -->460 |
 | Тесты next | <!-- fact:next_tests -->53 |
 | Каталог тестов | <!-- fact:catalog -->502 |
-| CHECK-целей | <!-- fact:check_targets -->224 |
-| can-fail кейсов | <!-- fact:canfail_cases -->271 |
-| Литеральных якорей | <!-- fact:anchors -->228 |
-| Целей в реестре | <!-- fact:registry_targets -->307 |
+| CHECK-целей | <!-- fact:check_targets -->225 |
+| can-fail кейсов | <!-- fact:canfail_cases -->272 |
+| Литеральных якорей | <!-- fact:anchors -->229 |
+| Целей в реестре | <!-- fact:registry_targets -->309 |
 | Теорем Lean | <!-- fact:lean_theorems -->147 |
 | QuixBugs (SMT) | <!-- fact:quixbugs.smt -->6 |
 | QuixBugs (дифференциальный) | <!-- fact:quixbugs.differential -->40 |
-| META-целей | <!-- fact:meta_targets -->60 |
+| META-целей | <!-- fact:meta_targets -->61 |

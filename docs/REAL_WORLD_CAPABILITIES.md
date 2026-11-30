@@ -79,8 +79,8 @@ python3 tools/real_cases_check.py --selftest
 ## Registry facts this page is consistent with
 
 <!-- fact:core_tests -->460 core tests · <!-- fact:next_tests -->53 next tests ·
-<!-- fact:catalog -->502 catalog · <!-- fact:check_targets -->224 CHECK ·
-<!-- fact:canfail_cases -->271 can-fail cases · <!-- fact:anchors -->228 anchors ·
-<!-- fact:registry_targets -->307 registry targets ·
-<!-- fact:meta_targets -->60 meta · <!-- fact:lean_theorems -->147 Lean theorems ·
+<!-- fact:catalog -->502 catalog · <!-- fact:check_targets -->225 CHECK ·
+<!-- fact:canfail_cases -->272 can-fail cases · <!-- fact:anchors -->229 anchors ·
+<!-- fact:registry_targets -->309 registry targets ·
+<!-- fact:meta_targets -->61 meta · <!-- fact:lean_theorems -->147 Lean theorems ·
 QuixBugs: <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff.

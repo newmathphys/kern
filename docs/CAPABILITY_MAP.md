@@ -80,7 +80,7 @@ Columns: **target** — what runs; **canfail case** — proof the target CAN go 
 | `mcp-selftest` | `kern-guard`, `mcp-selftest` | — | `make mcp-selftest` |
 | `test-next` | `skip-exit-n`, `test-next` | — | `make test-next` |
 
-## E3. Defence against AI sabotage (L5) (49)
+## E3. Defence against AI sabotage (L5) (50)
 
 | Target (CHECK) | canfail case | Protects | Command |
 |:--|:--|:--|:--|
@@ -99,6 +99,7 @@ Columns: **target** — what runs; **canfail case** — proof the target CAN go 
 | `contracts-lock-check` | `contract-lock`, `contract-lock-coarse` | — | `make contracts-lock-check` |
 | `double-spend-check` | `double-spend-check` | — | `make double-spend-check` |
 | `dst-check` | `dst-check` | — | `make dst-check` |
+| `evidence-index-check` | `evidence-index-guard` | — | `make evidence-index-check` |
 | `explain-hypotheses-check` | `hypotheses-write` | — | `make explain-hypotheses-check` |
 | `flood` | `flood` | — | `make flood` |
 | `guardrail` | `guardrail-verdict` | — | `make guardrail` |
@@ -268,11 +269,11 @@ Columns: **target** — what runs; **canfail case** — proof the target CAN go 
 
 ## Registry parity
 
-Targets in the map: **225**; class CHECK in `registry.py`: **225**;
-`CASE_TARGET` records: **271** (make-executable **267**); without a case outside `NO_CASE_OK`: **0**.
+Targets in the map: **226**; class CHECK in `registry.py`: **226**;
+`CASE_TARGET` records: **272** (make-executable **268**); without a case outside `NO_CASE_OK`: **0**.
 
 
 core <!-- fact:core_tests -->460 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->502 ·
-CHECK targets <!-- fact:check_targets -->224 · can-fail cases <!-- fact:canfail_cases -->271 ·
-anchors <!-- fact:anchors -->228 · registry targets <!-- fact:registry_targets -->307 · META <!-- fact:meta_targets -->60 ·
+CHECK targets <!-- fact:check_targets -->225 · can-fail cases <!-- fact:canfail_cases -->272 ·
+anchors <!-- fact:anchors -->229 · registry targets <!-- fact:registry_targets -->309 · META <!-- fact:meta_targets -->61 ·
 Lean theorems <!-- fact:lean_theorems -->147 · QuixBugs SMT <!-- fact:quixbugs.smt -->6 · QuixBugs differential <!-- fact:quixbugs.differential -->40

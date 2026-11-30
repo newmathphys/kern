@@ -1354,6 +1354,15 @@ docs-map-check:
 # КОНТРАКТ ПРОЕКТА: одна страница, СОБРАННАЯ из данных (facts.json,
 #     CAPABILITY_STATUS, KNOWN_LIMITATIONS, evidence, реестр целей). Гейт по образцу
 #     scorecard-check: перегенерировать в память и сравнить — дрейф валит сборку.
+# ИНДЕКС ДОКАЗАТЕЛЬСТВ: для каждой цели — spec -> can-fail case -> witness ->
+#     evidence -> status. Статус ВЫЧИСЛЯЕТСЯ из данных. --strict требует, чтобы ни
+#     одна проверочная цель не осталась без кейса (сейчас 224/224).
+.PHONY: evidence-index evidence-index-check
+evidence-index:
+	@"$(PYTHON)" tools/gen_evidence_index.py
+evidence-index-check:
+	@"$(PYTHON)" tools/gen_evidence_index.py --check --strict
+
 .PHONY: contract contract-check
 contract:
 	@"$(PYTHON)" tools/gen_contract.py
