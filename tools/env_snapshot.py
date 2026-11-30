@@ -60,7 +60,7 @@ def _num(txt: str):
     return (int(m.group(1)), int(m.group(2))) if m else None
 
 
-def _out_of_policy(versions: dict, missing: list) -> list:
+def _out_of_policy(versions: dict, missing: list, have: dict | None = None) -> list:
     """Какие инструменты ВНЕ политики совместимости (пусто = всё в диапазоне)."""
     bad = []
     for tool, (maj, mi, kind) in SUPPORTED.items():
@@ -76,6 +76,14 @@ def _out_of_policy(versions: dict, missing: list) -> list:
         else:
             got = _num(txt)
         if got is None:
+            # ЧИСТЫЙ КЛОН (нашёл клон из GitHub): kernc не собран — это «здесь не
+            # собрано», а НЕ «вне политики». Политику нарушает ПРИСУТСТВУЮЩИЙ
+            # инструмент неверной версии; отсутствие — названный SKIP.
+            if have is not None and not have.get({"zig": "git", "python": "git",
+                                                "gcc": "gcc", "rustc": "rustc"}.get(tool, tool), True):
+                continue
+            if tool in ("zig",) and have is not None and not (ROOT / "zig-out" / "bin" / "kernc").is_file():
+                continue
             bad.append("%s: версия не определена (SKIP стадий, зависящих от неё)" % tool)
             continue
         ok = (got == (maj, mi)) if kind == "exact" else (got >= (maj, mi))
@@ -104,7 +112,7 @@ def collect() -> dict:
         "cargo": _ver(["cargo", "--version"]),
     }
     missing = [k for k, v in have.items() if not v]
-    out_of_policy = _out_of_policy(versions, missing)
+    out_of_policy = _out_of_policy(versions, missing, have)
 
     facts = json.loads((ROOT / "docs" / "facts.json").read_text(encoding="utf-8"))
     present = {k.split(" (")[0] for k, v in have.items() if v}
