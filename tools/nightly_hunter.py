@@ -17,6 +17,10 @@ issue в чужих репозиториях запрещены правилам
                     заголовков), компилируется вместе с main() на значениях
                     контрпримера; краш компилятора/санитайзера — доказательство;
   SMT_CANDIDATE     всё остальное: контрпример Z3 есть, физического прогона нет.
+  DEGENERATE_INPUT  Python: падение физически воспроизведено, НО параметр-делитель равен
+                    нулю, а в файле нет НИ ОДНОГО гарда на аргумент (`div0_verdict`).
+                    Тогда это предусловие вызывающего, а не противоречие внутри
+                    библиотеки: краш настоящий, домен значения — нет. Трофеем не бывает.
 
 БЕЗОПАСНОСТЬ. Всё в tempfile.TemporaryDirectory(); клоны удаляются; в чужой
 репозиторий не пишем ни одного байта; нужен только GITHUB_TOKEN для отчёта.
@@ -190,6 +194,27 @@ def is_public(fn: str) -> bool:
     return fn.startswith("__") and fn.endswith("__")
 
 
+def confirmed_level(kind: str, source: str, fn: str) -> tuple:
+    """Уровень для ФИЗИЧЕСКИ подтверждённого падения. Возврат: (уровень, причина).
+
+    ИЗМЕРЕНО (ночь на baseline `e7d5925c`, Issue #62): `astroML` `redshift_distribution`
+    действительно падает `ZeroDivisionError` на реплее `z=0, z0=0`, но `z0` — МАСШТАБ
+    распределения (`p(z) ~ (z/z0)^2 exp[-1.5 z/z0]`), и единственный вызывающий строит
+    его как `xmin=0.1 * z0, xmax=10 * z0`. Краш настоящий, домен значения — нет.
+
+    Политика «в файле нет ни одного гарда на аргумент => это предусловие вызывающего»
+    в проекте УЖЕ была (`hunt_filter.div0_verdict`, урок tradingview-mcp #46), но
+    применялась ТОЛЬКО к неподтверждённым строкам. Живой прогон стоял в коде ВЫШЕ этой
+    ветки и обходил её: физическое подтверждение превращало дефект предусловия в трофей.
+    Здесь порядок восстановлен — один вердикт для обеих дорог, чтобы они не расходились.
+    """
+    if kind == "div0":
+        why = HF.div0_verdict(source or "")
+        if why:
+            return "DEGENERATE_INPUT", "ZeroDivisionError :: " + why
+    return ("CONFIRMED" if is_public(fn) else "PRIVATE_HELPER"), ""
+
+
 def _scan_file(path: Path) -> list:
     """Полиглотный рентген: `--xray` (+ `--xray-none` для Python)."""
     try:
@@ -351,6 +376,9 @@ def hunt_repo(repo: str, work_root: Path, max_files: int = 40) -> dict:
         if not findings:
             continue
         if p.suffix == ".py":
+            # Текст файла читается ОДИН раз: раньше он читался внутри ветки div0,
+            # теперь нужен и для ПОДТВЕРЖДЁННЫХ строк (`confirmed_level`).
+            _src = p.read_text(encoding="utf-8", errors="replace")
             for row in LR.run_all(findings):
                 if row["verdict"] == "TYPE_ARTIFACT":
                     artifacts += 1
@@ -364,12 +392,16 @@ def hunt_repo(repo: str, work_root: Path, max_files: int = 40) -> dict:
                     misattributed += 1
                     continue
                 if row["verdict"] == "CONFIRMED":
-                    level = "CONFIRMED" if is_public(row["fn"]) else "PRIVATE_HELPER"
+                    # Раньше здесь стояло безусловное `CONFIRMED`: живой прогон шёл ВЫШЕ
+                    # политики `div0_verdict` и обходил её — так `astroML` и попал в
+                    # трофеи (Issue #62). Теперь обе дороги судит один вердикт.
+                    level, _why = confirmed_level(row.get("kind", ""), _src, row["fn"])
                     items.append({"level": level, "file": str(p.relative_to(dest)),
                                   "line": row["line"], "fn": row["fn"],
-                                  "detail": row["detail"], "model": row.get("model") or {}})
-                elif row["kind"] == "div0" and HF.div0_verdict(
-                        p.read_text(encoding="utf-8", errors="replace")):
+                                  "detail": (row["detail"] + " | " + _why) if _why
+                                            else row["detail"],
+                                  "model": row.get("model") or {}})
+                elif row["kind"] == "div0" and HF.div0_verdict(_src):
                     # ОКНО №38. ИЗМЕРЕНО (#46, tradingview-mcp): 4 «CONFIRMED»
                     # были ZeroDivisionError при period=0, и проверки period в
                     # файле НЕТ НИ ОДНОЙ — это контракт вызывающего, а не
@@ -564,14 +596,25 @@ def render(results: list, outdir: Path) -> dict:
     flat = [dict(it, repo=r["repo"], sha=r["sha"]) for r in results for it in r["items"]]
     cnt = Counter(it["level"] for it in flat)
     outdir.mkdir(parents=True, exist_ok=True)
+    supp = sum(r.get("suppressed", 0) for r in results)
+    mis = sum(r.get("misattributed", 0) for r in results)
+    errs = sum(r.get("errors", 0) for r in results)
     (outdir / "report.json").write_text(json.dumps(
         {"targets": len(results), "counts": dict(cnt),
-         "type_artifacts": sum(r.get("artifacts", 0) for r in results), "items": flat},
+         "type_artifacts": sum(r.get("artifacts", 0) for r in results),
+         # ИЗМЕРЕНО на разборе ночи 2026-11-30: `suppressed` считался, но НЕ попадал
+         # ни в JSON, ни в markdown — число было, причины не было. «Не нашли» и «нашли,
+         # но не понесли людям» обязаны различаться В АРТЕФАКТЕ, а не в голове читателя.
+         "suppressed_caller_contract": supp, "misattributed": mis, "errors": errs,
+         "items": flat},
         ensure_ascii=False, indent=1), encoding="utf-8")
     lines = ["# Nightly hunt report", "",
-             "targets: %d | findings: %d | CONFIRMED: %d | RUNTIME_CONFIRMED: %d | SMT_CANDIDATE: %d"
+             "targets: %d | findings: %d | CONFIRMED: %d | RUNTIME_CONFIRMED: %d | "
+             "DEGENERATE_INPUT: %d | SMT_CANDIDATE: %d | suppressed (caller contract): %d | "
+             "misattributed: %d | errors: %d"
              % (len(results), len(flat), cnt.get("CONFIRMED", 0),
-                cnt.get("RUNTIME_CONFIRMED", 0), cnt.get("SMT_CANDIDATE", 0)), ""]
+                cnt.get("RUNTIME_CONFIRMED", 0), cnt.get("DEGENERATE_INPUT", 0),
+                cnt.get("SMT_CANDIDATE", 0), supp, mis, errs), ""]
     for r in results:
         if r["error"]:
             lines.append(f"## {r['repo']} — {r['error']}")
@@ -769,7 +812,25 @@ def selftest() -> int:
     print("[%s] NH_PIP по умолчанию выключен" % ("OK" if ok else "FAIL"))
     bad += 0 if ok else 1
 
-    print("[NIGHTLY-HUNTER-SELFTEST] точек 16 | провалов: %d" % bad)
+    # 17-я точка (Issue #62, ночь на baseline `e7d5925c`): физически подтверждённое
+    # деление БЕЗ единого гарда — это контракт вызывающего (DEGENERATE_INPUT), а не
+    # трофей; при наличии гарда тот же краш обязан остаться CONFIRMED, иначе мы
+    # «закрыли дыру» ценой потери настоящего класса находок.
+    _ung = "def f(z, z0):" + chr(10) + "    return (z / z0) ** 2" + chr(10)
+    _grd = ("def f(period):" + chr(10) + "    if period < 1:" + chr(10) +
+            "        raise ValueError('period')" + chr(10) +
+            "    return 100 / period" + chr(10))
+    _a = confirmed_level("div0", _ung, "f")
+    _b = confirmed_level("div0", _grd, "f")
+    _c = confirmed_level("div0", _grd, "_f")
+    _d = confirmed_level("bounds", _ung, "f")
+    ok = (_a[0] == "DEGENERATE_INPUT" and "PY_DIV0_NO_CONTRADICTION" in _a[1]
+          and _b[0] == "CONFIRMED" and _c[0] == "PRIVATE_HELPER" and _d[0] == "CONFIRMED")
+    print("[%s] div0 без гарда -> %s · с гардом -> %s · приватный -> %s · bounds -> %s"
+          % ("OK" if ok else "FAIL", _a[0], _b[0], _c[0], _d[0]))
+    bad += 0 if ok else 1
+
+    print("[NIGHTLY-HUNTER-SELFTEST] точек 17 | провалов: %d" % bad)
     ok = True
     return 0 if bad == 0 else 1
 

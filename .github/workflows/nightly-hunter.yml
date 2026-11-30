@@ -126,9 +126,11 @@ jobs:
           for f in sorted(root.rglob("report.md")):
               parts.append(f.read_text(encoding="utf-8"))
           head = "# Nightly hunt report (merged %d shards)" % shards
-          stats = "CONFIRMED: %d | RUNTIME_CONFIRMED: %d | SMT_CANDIDATE: %d | type_artifacts: %d" % (
-              totals.get("CONFIRMED", 0), totals.get("RUNTIME_CONFIRMED", 0),
-              totals.get("SMT_CANDIDATE", 0), artifacts)
+          stats = ("CONFIRMED: %d | RUNTIME_CONFIRMED: %d | DEGENERATE_INPUT: %d | "
+                   "SMT_CANDIDATE: %d | type_artifacts: %d" % (
+                       totals.get("CONFIRMED", 0), totals.get("RUNTIME_CONFIRMED", 0),
+                       totals.get("DEGENERATE_INPUT", 0), totals.get("SMT_CANDIDATE", 0),
+                       artifacts))
           pathlib.Path("merged/report.md").write_text(
               head + "\n\n" + stats + "\n\n" + "\n".join(parts), encoding="utf-8")
           pathlib.Path("merged/counts.json").write_text(json.dumps(totals), encoding="utf-8")

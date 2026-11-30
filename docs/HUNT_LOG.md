@@ -229,7 +229,21 @@ result about TRIAGE, not about a stranger's code:
 **Lesson:** the `bin/` hole (#60) was a *path* class; this one is a *value* class — a parameter that
 serves as a DIVISOR in the body was set to 0. The crash is real and physically replayed, but the input
 is outside the contract of that parameter, so `CONFIRMED` here means only "the call raised inside the
-target frame" and nothing more. That difference has to be printed by the trophy itself
-(`domain_check: z0=0 (divisor)`), not remembered by a human. Until it is, the announcement line stays
-closed: on the new baseline there is still **zero** finding fit to report.
+target frame" and nothing more. That difference has to be printed by the tool itself, not remembered
+by a human — and the announcement line stays closed while a night can turn a precondition into a
+trophy: on the new baseline there is still **zero** finding fit to report.
+
+
+**Closed the same day — and in code, not in a habit (`DEGENERATE_INPUT`).** The gap named above is
+now enforced: `confirmed_level()` in `tools/nightly_hunter.py` sends a *physically replayed* `div0`
+crash through the SAME `hunt_filter.div0_verdict()` that the unconfirmed rows already went through.
+A zero divisor with no guard anywhere in the file therefore comes out as `DEGENERATE_INPUT` — named
+reason `PY_DIV0_NO_CONTRADICTION`, no trophy file, no Issue. Guarded division still yields
+`CONFIRMED`; `bounds` and other kinds are untouched; private helpers keep `PRIVATE_HELPER`. Regression
+is selftest point 17: fixture `def f(z, z0): return (z / z0) ** 2` must be `DEGENERATE_INPUT`, while
+`if period < 1: raise ValueError(...)` must stay `CONFIRMED` — closing the hole must not cost the
+class the hunter exists for. The second defect found on the way is closed too: `suppressed` was
+counted and never written, so `report.json` / `report.md` now carry `suppressed (caller contract)`,
+`misattributed` and `errors` — "found nothing" and "found it and did not carry it" stop looking the
+same in the artefact.
 
