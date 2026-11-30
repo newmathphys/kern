@@ -31,6 +31,9 @@ import re
 import sys
 from pathlib import Path
 
+# ЕДИНЫЙ инвариант с `law_hunter`: тестовые модули — не публичный код.
+from law_hunter import strip_test_mods
+
 # `partial_cmp(...)` с `.unwrap()`/`.expect(` в той же цепочке, но НЕ `unwrap_or`.
 _NAN_SORT = re.compile(
     r"partial_cmp\s*\([^)]*\)\s*\.\s*(?:unwrap\s*\(\s*\)|expect\s*\()")
@@ -48,13 +51,73 @@ _UTF8_OK = re.compile(
     r"is_char_boundary|char_indices|starts_with|ends_with|\.len\s*\(\s*\)\s*[<>]="
     r"|\.get\s*\(|\.chars\s*\(\s*\)\s*\.count|chars\.count|nth_or")
 _PUB_FN = re.compile(r"\bpub(?:\([^)]*\))?\s+(?:async\s+)?fn\s+([A-Za-z_]\w*)")
+_FN_ANY = re.compile(
+    r"\b(?P<pub>pub(?:\s*\([^)]*\))?\s+)?(?:const\s+)?(?:async\s+)?(?:unsafe\s+)?fn\s+"
+    r"(?P<name>[A-Za-z_]\w*)")
+_IMPL_DECL = re.compile(r"impl(?:<[^>]*>)?\s+(?:[\w:<>,&'\s]*?\s+for\s+)?([A-Za-z_]\w*)[^{]*\{")
 
 
-def _enclosing_pub_fn(src: str, pos: int) -> str:
-    """Имя ближайшей функции выше `pos`, если она публичная; иначе пусто."""
+def _block_end(src: str, brace: int) -> int:
+    """Индекс закрывающей скобки для `{` в позиции `brace` (баланс)."""
+    depth, j = 0, brace
+    while j < len(src):
+        if src[j] == "{":
+            depth += 1
+        elif src[j] == "}":
+            depth -= 1
+            if depth == 0:
+                return j
+        j += 1
+    return len(src) - 1
+
+
+def _fn_spans(src: str) -> list:
+    """Интервалы тел функций: [(start, end, name, is_pub)]."""
+    spans = []
+    for m in _FN_ANY.finditer(src):
+        brace = src.find("{", m.end())
+        if brace < 0:
+            continue
+        spans.append((m.start(), _block_end(src, brace), m.group("name"),
+                      bool(m.group("pub"))))
+    return spans
+
+
+def _impl_type_at(src: str, pos: int) -> str:
+    """Тип из ближайшего `impl ... {`, ВНУТРИ тела которого лежит `pos`."""
     best = ""
-    for m in _PUB_FN.finditer(src, 0, pos):
-        best = m.group(1)
+    for m in _IMPL_DECL.finditer(src):
+        brace = src.find("{", m.start())
+        if brace < 0 or brace > pos:
+            continue
+        if pos <= _block_end(src, brace):
+            best = m.group(1)
+    return best
+
+
+def _enclosing_fn(src: str, pos: int) -> tuple:
+    """Ближайшая ОБЪЕМЛЮЩАЯ функция: (имя, публична ли) или ("", False).
+
+    ДЕФЕКТ, НАЙДЕННЫЙ НА ЖИВОМ ФАЙЛЕ (kurbo/src/cubicbez.rs:974): прежняя версия
+    брала ЛЮБУЮ `pub fn` ВЫШЕ по файлу и подписывала находку ЧУЖИМ именем —
+    `solve_monotonic_for_y` вместо реально объемлющей `CubicBez::extrema`. Человек
+    шёл читать не ту функцию (класс `BRANCH_MISMATCH` из ночного контура).
+    Второе: метод трейта (`impl Curves for Bez { fn extrema(..) }`) не помечен
+    `pub`, хотя путь публичный — публичность берём из типа в заголовке `impl`.
+    """
+    best, best_span = ("", False), None
+    for start, end, name, is_pub in _fn_spans(src):
+        if start <= pos <= end:
+            span = end - start
+            if best_span is None or span < best_span:
+                if is_pub:
+                    public = True
+                else:
+                    ty = _impl_type_at(src, start)
+                    public = bool(ty) and re.search(
+                        r"pub\s+(?:struct|enum|trait|type)\s+" + re.escape(ty) + r"\b",
+                        src) is not None
+                best, best_span = (name, public), span
     return best
 
 
@@ -71,10 +134,11 @@ def _window(src: str, pos: int, before: int = 4, after: int = 1) -> str:
 
 def nan_sort(src: str) -> list:
     out = []
+    src = strip_test_mods(src)     # тестовые хелперы — не публичный API (kurbo: mod tests)
     for m in _NAN_SORT.finditer(src):
         line = src.count("\n", 0, m.start()) + 1
-        fn = _enclosing_pub_fn(src, m.start())
-        if not fn:
+        fn, public = _enclosing_fn(src, m.start())
+        if not (fn and public):
             continue                      # приватный путь — не наш отчёт
         ctx = _window(src, m.start(), before=4, after=1)
         if _NAN_OK.search(m.group(0)) or _NAN_OK.search(ctx):
@@ -89,10 +153,11 @@ def nan_sort(src: str) -> list:
 
 def utf8_nth(src: str) -> list:
     out = []
+    src = strip_test_mods(src)     # тот же инвариант, что у nan_sort
     for m in _UTF8_NTH.finditer(src):
         line = src.count("\n", 0, m.start()) + 1
-        fn = _enclosing_pub_fn(src, m.start())
-        if not fn:
+        fn, public = _enclosing_fn(src, m.start())
+        if not (fn and public):
             continue
         ctx = _window(src, m.start(), before=5, after=0)
         if _UTF8_OK.search(ctx):
@@ -160,6 +225,39 @@ _VGER_FIXED = _VGER.replace("let c = text.chars().nth(i).unwrap();",
                             "        let c = text.chars().nth(i).unwrap();")
 
 
+# КАЛИБРОВКА (kurbo, ночь 2026-11-30): два дефекта САМОГО детектора, оба из живого файла.
+# 1) Тестовый хелпер внутри `#[cfg(test)] mod tests` — не публичный код, но старая
+#    версия его резала и приносила находку `common.rs:970`.
+_TEST_MOD_TAIL = """pub fn sort_me(v: &mut Vec<f64>) {
+    v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+    let _ = v;
+}
+#[cfg(test)]
+mod tests {
+    fn verify(mut v: Vec<f64>) {
+        v.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        let _ = v;
+    }
+}
+"""
+# 2) Находка внутри метода трейта: старая версия подписывала её ЧУЖИМ именем
+#    (`solve_monotonic_for_y`), потому что брала любую `pub fn` выше по файлу.
+_ATTR = """pub struct Bez;
+
+pub fn earlier_helper(x: f64) -> f64 {
+    x
+}
+
+impl Curves for Bez {
+    fn extrema(&self) -> Vec<f64> {
+        let mut xs = vec![1.0];
+        xs.sort_by(|a, b| a.partial_cmp(b).unwrap());
+        xs
+    }
+}
+"""
+
+
 def _selftest() -> int:
     """Каждый детектор — ПОЛОЖИТЕЛЬНЫЙ и ОТРИЦАТЕЛЬНЫЙ случай, иначе он
     декорация (урок #475: гейт, который не умеет отказать, ничего не сторожит)."""
@@ -181,7 +279,15 @@ def _selftest() -> int:
     ok(len(utf8_nth(_VGER)) == 1, "utf8-nth: форма из vger найдена (1)")
     ok(len(utf8_nth(_VGER_FIXED)) == 0, "utf8-nth: проверка длины рядом — не находка")
     ok(len(utf8_nth(_FVS_PREFIX)) == 0, "utf8-nth: чужой класс не срабатывает")
-    print(f"[RUST-LAWS-SELFTEST] точек 9 | провалов: {bad}")
+
+    # 10-11-я точки (kurbo, 2026-11-30): дефекты САМОГО детектора, найденные на живом
+    # файле. Без них «находка» уходила человеку с чужим именем функции и из тестов.
+    ok(len(nan_sort(_TEST_MOD_TAIL)) == 1,
+       "nan-sort: #[cfg(test)] mod tests не считается (kurbo common.rs:970)")
+    _attr = nan_sort(_ATTR)
+    ok(len(_attr) == 1 and _attr[0]["symbol"] == "extrema",
+       "nan-sort: символ — объемлющая extrema, а не earlier_helper (kurbo cubicbez.rs:974)")
+    print(f"[RUST-LAWS-SELFTEST] точек 11 | провалов: {bad}")
     return 0 if bad == 0 else 1
 
 

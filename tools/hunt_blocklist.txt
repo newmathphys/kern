@@ -18,3 +18,4 @@ boa-dev/boa                       # два внешних исполнителя
 lance-format/lance                # фикс влит через #11345
 atilaahmettaner/tradingview-mcp   # #46: period=0 — контракт вызывающего, не противоречие
 kernc/backtesting.py              # #46: только NOT_REPLAYABLE (import_failed)
+plotters-rs/plotters              # #749 (nan-sort в Quartiles::new) отправлен

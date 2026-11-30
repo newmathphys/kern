@@ -247,3 +247,16 @@ counted and never written, so `report.json` / `report.md` now carry `suppressed 
 `misattributed` and `errors` — "found nothing" and "found it and did not carry it" stop looking the
 same in the artefact.
 
+
+**A quick pass the same evening (tar.gz + pure-Python laws: no solver, no zig).** Five Rust
+repositories, 837 `.rs` files, four raw hits, one survivor: `plotters-rs/plotters` `Quartiles::new`
+(`src/data/quartiles.rs:48`) sorts with `partial_cmp(..).unwrap()` in an API the prelude re-exports, so
+a `NaN` in the data panics the caller's process — proven standalone with `rustc` (rc=101,
+`Option::unwrap()` on `None`). Filed as
+[#749](https://github.com/plotters-rs/plotters/issues/749) and added to the block list. The other three
+were dead: `kurbo` filters `t > 0.0 && t < 1.0` before it sorts, and two were OUR defects — a hit inside
+`#[cfg(test)] mod tests`, and a hit signed with a foreign function name (`solve_monotonic_for_y` for a
+line that lives in `CubicBez::extrema`). Both are fixed in `rust_laws_extra` (one shared
+`strip_test_mods`, and the symbol now comes from the interval that really contains the position, with
+publicness inferred from the `impl ... for <Type>` header), each with a selftest point — so a future
+night cannot repeat them.
