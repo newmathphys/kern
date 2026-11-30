@@ -4579,10 +4579,11 @@ def case_hero_path_guard():
     """
     rel = "docs/evidence/hero_path.log"
     touch(rel)
-    p = Path(rel)
-    p.write_text(p.read_text(encoding="utf-8") + "[PASS] подсадка #38: строки нет в прогоне\n",
-                 encoding="utf-8")
-    return "make hero-path-check"
+    # Подсадка и гейт — ОДНОЙ командой: тогда запись гарантированно попадает в то
+    # дерево, где исполняется проверка (измерено: запись из Python уходила в другое
+    # дерево, и кейс оставался вакуумным).
+    return ("echo '[PASS] подсадка #38: строки нет в прогоне' >> %s && make hero-path-check"
+            % rel)
 
 
 def case_evidence_index_guard():
