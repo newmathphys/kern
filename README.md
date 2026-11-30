@@ -14,6 +14,11 @@ re-checked by the Zig kernel (`trusted: 0 | holes: 0`) in production.
 
 ## Field evidence: KERN judged against code it did not write
 
+> **First run in 5 minutes** (no clone, no internals): [`docs/FIRST_RUN.md`](docs/FIRST_RUN.md) —
+> download the appliance, point it at a folder, read six lines. Не по-английски:
+> [`docs/FIRST_RUN.ru.md`](docs/FIRST_RUN.ru.md).
+
+
 | Evidence | What it shows |
 |:--|:--|
 | [`docs/SHOWCASE_100.md`](docs/SHOWCASE_100.md) · [RU](docs/SHOWCASE_100.ru.md) | 100 tasks across 10 verification classes, each confirmed twice: KERN verdict + independent oracle (`unittest`, `gcc -fsanitize`, Node + `kernc.wasm`, real Python) |

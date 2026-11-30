@@ -77,6 +77,8 @@ EXEMPT = {
     "ACTION_PR_DELTA.ru.md": "RU-зеркало ACTION_PR_DELTA.md",
     "CONTRACT.md": "ГЕНЕРИРУЕМЫЙ контракт проекта (make contract)",
     "CONTRACT.ru.md": "RU-зеркало CONTRACT.md (генерируется)",
+    "FIRST_RUN.md": "минимальный внешний путь: установка -> запуск -> отчёт",
+    "FIRST_RUN.ru.md": "RU-зеркало FIRST_RUN.md",
     "BELNAP_SOURCES.en.md": "EN-зеркало описано в строке BELNAP_SOURCES.md",
     "CORPORA.en.md": "EN-зеркало описано в строке CORPORA.md",
     "SELF_VERIFICATION.ru.md": "RU-зеркало описано в строке SELF_VERIFICATION.md",
