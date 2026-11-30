@@ -15,7 +15,7 @@ re-checked by the Zig kernel (`trusted: 0 | holes: 0`) in production.
 ## Field evidence: KERN judged against code it did not write
 
 > **First run in 5 minutes** (no clone, no internals): [`docs/FIRST_RUN.md`](docs/FIRST_RUN.md) —
-> download the appliance, point it at a folder, read six lines. Не по-английски:
+> download the appliance, point it at a folder, read six lines. Russian version:
 > [`docs/FIRST_RUN.ru.md`](docs/FIRST_RUN.ru.md).
 
 

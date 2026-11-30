@@ -125,7 +125,26 @@ _STAGES = (("1. находка (xray)", stage1_find),
 _PATH_RE = re.compile(r"(?:/[\w.\-]+){2,}")
 
 
+def _ready() -> str:
+    """Чего не хватает окружению (пусто = всё есть). ИЗМЕРЕНО на чистом клоне из
+    GitHub: без собранного kernc дельта не запускается, и стадии падали как будто
+    контур сломан. Это отсутствие инструмента, а не дефект контура."""
+    missing = []
+    if shutil.which("gcc") is None:
+        missing.append("gcc")
+    if not (ROOT / "zig-out" / "bin" / "kernc").is_file():
+        missing.append("kernc (make build)")
+    try:
+        import z3  # noqa: F401
+    except Exception:  # noqa: BLE001
+        missing.append("z3")
+    return ", ".join(missing)
+
+
 def run() -> tuple:
+    _miss = _ready()
+    if _miss:
+        return ("[SKIP] hero path не проверен: окружение не готово (%s)" % _miss) + chr(10), 0
     lines = ["HERO PATH — одна цепочка, исполняемая целиком",
              "(сгенерировано tools/hero_path.py; без времён и путей, чтобы лог был стабилен)",
              ""]
