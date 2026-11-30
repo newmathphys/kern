@@ -59,7 +59,7 @@ python3 tools/ai_traps_check.py --selftest
 
 <!-- fact:core_tests -->460 тестов ядра · <!-- fact:next_tests -->53 тестов next ·
 <!-- fact:catalog -->502 каталог · <!-- fact:check_targets -->223 CHECK ·
-<!-- fact:canfail_cases -->270 кейса can-fail · <!-- fact:anchors -->226 якорей ·
+<!-- fact:canfail_cases -->270 кейса can-fail · <!-- fact:anchors -->228 якорей ·
 <!-- fact:registry_targets -->305 целей реестра ·
 <!-- fact:meta_targets -->59 мета · <!-- fact:lean_theorems -->147 теоремы Lean ·
 QuixBugs: <!-- fact:quixbugs.smt -->6 доказуемых SMT ·

@@ -79,7 +79,7 @@
 | `mcp-selftest` | `kern-guard`, `mcp-selftest` | — | `make mcp-selftest` |
 | `test-next` | `skip-exit-n`, `test-next` | — | `make test-next` |
 
-## E3. Защита от саботажа ИИ (L5) (46)
+## E3. Защита от саботажа ИИ (L5) (48)
 
 | Цель (CHECK) | Кейс canfail | Защищает | Команда |
 |:--|:--|:--|:--|
@@ -102,6 +102,7 @@
 | `guardrail` | `guardrail-verdict` | — | `make guardrail` |
 | `head-to-head-check` | `head-to-head` | — | `make head-to-head-check` |
 | `hook-check` | `hook-gate` | — | `make hook-check` |
+| `hunt-gates` | `hunt-filter-guard` | — | `make hunt-gates` |
 | `hypotheses-corpus-check` | `hypotheses-nonproof` | — | `make hypotheses-corpus-check` |
 | `l5-duel-check` | `l5-duel` | — | `make l5-duel-check` |
 | `ledger-check` | `ledger-retract-break` | — | `make ledger-check` |
@@ -128,6 +129,7 @@
 | `state-inv-check` | `state-inv-check` | — | `make state-inv-check` |
 | `storage-check` | `cache-key-13`, `kernfs-no-mmap`, `kernx-shared-fuel`, `kimg-endianness`, `kimg-flag-policy` | — | `make storage-check` |
 | `tools-laws-check` | `tools-laws` | — | `make tools-laws-check` |
+| `transfer-check` | `transfer-guard` | — | `make transfer-check` |
 | `tuple-macros-check` | `tuple-macros` | #705 | `make tuple-macros-check` |
 
 ## E4. Рентген кода, CWE, точность и PR-дельта (38)
@@ -264,11 +266,11 @@
 
 ## Паритет с реестром
 
-Целей в карте: **222**; класс CHECK в `registry.py`: **222**;
-записей `CASE_TARGET`: **268** (make-исполнимых **264**); без кейса вне `NO_CASE_OK`: **0**.
+Целей в карте: **224**; класс CHECK в `registry.py`: **224**;
+записей `CASE_TARGET`: **270** (make-исполнимых **266**); без кейса вне `NO_CASE_OK`: **0**.
 
 
 ядро <!-- fact:core_tests -->460 · next <!-- fact:next_tests -->53 · каталог <!-- fact:catalog -->502 ·
 CHECK-цели <!-- fact:check_targets -->223 · can-fail кейсы <!-- fact:canfail_cases -->270 ·
-якоря <!-- fact:anchors -->226 · цели реестра <!-- fact:registry_targets -->305 · META <!-- fact:meta_targets -->59 ·
+якоря <!-- fact:anchors -->228 · цели реестра <!-- fact:registry_targets -->305 · META <!-- fact:meta_targets -->59 ·
 теоремы Lean <!-- fact:lean_theorems -->147 · QuixBugs SMT <!-- fact:quixbugs.smt -->6 · QuixBugs differential <!-- fact:quixbugs.differential -->40

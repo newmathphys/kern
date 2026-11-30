@@ -161,7 +161,7 @@ $ make diff-equiv
 
 <!-- fact:core_tests -->460 теста ядра · <!-- fact:next_tests -->53 next ·
 <!-- fact:catalog -->502 каталог · <!-- fact:check_targets -->223 CHECK ·
-<!-- fact:canfail_cases -->270 can-fail кейсов · <!-- fact:anchors -->226 якорей ·
+<!-- fact:canfail_cases -->270 can-fail кейсов · <!-- fact:anchors -->228 якорей ·
 <!-- fact:registry_targets -->305 цели · <!-- fact:meta_targets -->59 META ·
 <!-- fact:lean_theorems -->147 теоремы Lean ·
 QuixBugs <!-- fact:quixbugs.smt -->6/40 формально SMT ·

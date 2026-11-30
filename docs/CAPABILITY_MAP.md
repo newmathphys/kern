@@ -80,7 +80,7 @@ Columns: **target** — what runs; **canfail case** — proof the target CAN go 
 | `mcp-selftest` | `kern-guard`, `mcp-selftest` | — | `make mcp-selftest` |
 | `test-next` | `skip-exit-n`, `test-next` | — | `make test-next` |
 
-## E3. Defence against AI sabotage (L5) (46)
+## E3. Defence against AI sabotage (L5) (48)
 
 | Target (CHECK) | canfail case | Protects | Command |
 |:--|:--|:--|:--|
@@ -103,6 +103,7 @@ Columns: **target** — what runs; **canfail case** — proof the target CAN go 
 | `guardrail` | `guardrail-verdict` | — | `make guardrail` |
 | `head-to-head-check` | `head-to-head` | — | `make head-to-head-check` |
 | `hook-check` | `hook-gate` | — | `make hook-check` |
+| `hunt-gates` | `hunt-filter-guard` | — | `make hunt-gates` |
 | `hypotheses-corpus-check` | `hypotheses-nonproof` | — | `make hypotheses-corpus-check` |
 | `l5-duel-check` | `l5-duel` | — | `make l5-duel-check` |
 | `ledger-check` | `ledger-retract-break` | — | `make ledger-check` |
@@ -129,6 +130,7 @@ Columns: **target** — what runs; **canfail case** — proof the target CAN go 
 | `state-inv-check` | `state-inv-check` | — | `make state-inv-check` |
 | `storage-check` | `cache-key-13`, `kernfs-no-mmap`, `kernx-shared-fuel`, `kimg-endianness`, `kimg-flag-policy` | — | `make storage-check` |
 | `tools-laws-check` | `tools-laws` | — | `make tools-laws-check` |
+| `transfer-check` | `transfer-guard` | — | `make transfer-check` |
 | `tuple-macros-check` | `tuple-macros` | #705 | `make tuple-macros-check` |
 
 ## E4. Code X-ray, CWE, precision and the PR delta (38)
@@ -265,11 +267,11 @@ Columns: **target** — what runs; **canfail case** — proof the target CAN go 
 
 ## Registry parity
 
-Targets in the map: **222**; class CHECK in `registry.py`: **222**;
-`CASE_TARGET` records: **268** (make-executable **264**); without a case outside `NO_CASE_OK`: **0**.
+Targets in the map: **224**; class CHECK in `registry.py`: **224**;
+`CASE_TARGET` records: **270** (make-executable **266**); without a case outside `NO_CASE_OK`: **0**.
 
 
 core <!-- fact:core_tests -->460 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->502 ·
 CHECK targets <!-- fact:check_targets -->223 · can-fail cases <!-- fact:canfail_cases -->270 ·
-anchors <!-- fact:anchors -->226 · registry targets <!-- fact:registry_targets -->305 · META <!-- fact:meta_targets -->59 ·
+anchors <!-- fact:anchors -->228 · registry targets <!-- fact:registry_targets -->305 · META <!-- fact:meta_targets -->59 ·
 Lean theorems <!-- fact:lean_theorems -->147 · QuixBugs SMT <!-- fact:quixbugs.smt -->6 · QuixBugs differential <!-- fact:quixbugs.differential -->40
