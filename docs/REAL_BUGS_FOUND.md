@@ -613,6 +613,43 @@ Observed on commit `39bd390226`.
 
 Upstream: [#3521](https://github.com/ghdl/ghdl/issues/3521).
 
+## Case Y - `plotters-rs/plotters` (`0.3.7`, HEAD `c63248e0cf7c`): `Quartiles::new` panics on `NaN` (`#749`)
+
+`plotters/src/data/quartiles.rs:46-48`:
+
+```rust
+pub fn new<T: Into<f64> + Copy + PartialOrd>(s: &[T]) -> Self {
+    let mut s = s.to_owned();
+    s.sort_unstable_by(|a, b| a.partial_cmp(b).unwrap());   // NaN => None => panic
+```
+
+`Quartiles` is re-exported by the prelude (`plotters/src/lib.rs:894`), so the panic is reachable from
+user code: one `NaN` in the data makes `partial_cmp` return `None`, and `unwrap()` aborts the caller's
+process. `NaN` is a legal `f64` and appears in real data (missing measurements, `0.0 / 0.0`,
+deserialised `null`), while the doc comment on `new` names no NaN precondition.
+
+Physically confirmed by compiling the same closure standalone (`rustc`, no harness and no KERN at run
+time):
+
+```text
+thread 'main' panicked at nan_panic.rs:4:48: called `Option::unwrap()` on a `None` value
+exit code 101
+```
+
+**Honest framing:** this is a *data* class, not a *parameter* class. Contrast with the `astroML`
+finding of the same night: there `z0 = 0` lies outside the parameter's domain (it is the scale of the
+distribution, and the only caller builds `xmin = 0.1 * z0`), so `CONFIRMED` was downgraded to
+`DEGENERATE_INPUT` and **no** report was sent. Here the library consumes arbitrary measured data, and a
+legal value panics it — the same `nan-sort` class that produced the `fast_vector_similarity` fix
+(Case W).
+
+Found statically by `rust_laws_extra` (`partial_cmp(..).unwrap()` over floats in public Rust API),
+then read by hand. Two defects of that detector were found on the same pass and fixed in `33e428cc`:
+a hit inside `#[cfg(test)] mod tests`, and a hit signed with a foreign function name
+(`solve_monotonic_for_y` for a line that lives in `CubicBez::extrema`).
+
+Upstream: [#749](https://github.com/plotters-rs/plotters/issues/749).
+
 ## Upstream outcomes
 
 Latest verified state of the reports above:
@@ -631,6 +668,7 @@ Latest verified state of the reports above:
 | Closed (policy) | `swc` | static-analysis findings are routed to a separate repository by their `AGENTS.md` |
 | Closed (no path) | `gleam` | the report showed a trait-level mismatch without an end-to-end user-visible path; that gap is now a rule for new reports |
 | Closed (by design) | `typst` | the maintainer replied that the behaviour is intentional; the live `cargo test` reproduced the trait-level split, but intentional semantics are not a defect |
+| Sent, awaiting reply | `plotters` | [#749](https://github.com/plotters-rs/plotters/issues/749) — `Quartiles::new` panics on `NaN`; rustc reproducer, one-line fix proposed |
 
 ## Summary
 
@@ -658,6 +696,7 @@ Latest verified state of the reports above:
 | K | `surrealdb` (28k ★) | **EQ/HASH SPLIT** on `Value::Geometry` | `cargo test -p surrealdb-types` → FAILED; `#7715` |
 | I | `boa-dev/boa` (5.8k ★) | **EQ/HASH SPLIT** on `-0.0` | `JsValue::new(0.0) == JsValue::new(-0.0)`, `HashSet::contains` → `false`; `cargo test -p boa_engine`; `#5678` |
 | H | `ad-si/Woxi` `c42f615822` | **ORD derives** (proved by rustc) | `Rational{numerator: BigInt, …}` lexicographic; `E0277` at `affine.rs:36,37`, `E0599` at `presburger.rs:353`; `#2704` |
+| Y | `plotters` `c63248e0cf7c` (0.3.7) | **NAN-SORT** in public prelude API | `Quartiles::new(&[1.0, f64::NAN, 2.0])` — standalone `rustc` run: `Option::unwrap()` on `None`, rc=101; `#749` |
 
 Honest framing: three of the four are detected by KERN, one is outside the subset and is named as
 such. None of them is a new CVE — these are **real** defects (historical in A–C, live in D), and the
