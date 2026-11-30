@@ -206,3 +206,30 @@ night, while the shard topics were literally `backtesting`, `financial-analysis`
 `technical-indicators`. Wired now, together with the fourth Rust law (`check_rust_eq_ord`, also
 missing). Calibrated by a positive control that must fire: a `Money.allocate` that drops the
 remainder gives `100.00 / [1,1,1] -> 99.99 != 100.00 (потеря/размазывание)`.
+## 2026-11-30 (night 2) — first night on a green baseline: the trophy was read, and it is not a report
+
+`e7d5925c` is the first commit where `KERN CI` finished fully green (run 46461567121, 19m01s), and
+the nightly hunter ran on that same commit (run 46467321599, 4 shards, six targets per shard). The night is a
+result about TRIAGE, not about a stranger's code:
+
+* **1 CONFIRMED** — `astroML/astroML @ d7485a8acd8d`, `astroML/datasets/generated.py:9`
+  `redshift_distribution`, replay `kwargs=z=0, z0=0`. Opened and read: the body is
+  `(z / z0) ** 2 * exp(-1.5 * (z / z0))`, so `z0` is the SCALE of the distribution
+  (`p(z) ~ (z/z0)^2 exp[-1.5 z/z0]`), and `z0 = 0` is outside its domain — the only caller builds
+  `FunctionDistribution(redshift_distribution, func_args=dict(z0=z0), xmin=0.1 * z0, xmax=10 * z0)`,
+  so with `z0 = 0` the call is meaningless before it ever divides. The function is not exported
+  either: `astroML/datasets/__init__.py` re-exports `generate_mu_z` only. **Not a report.**
+* **24 SMT_CANDIDATE, none replayable** — 21 on `rootSunc/CNEquity/EigenLedger`
+  (`import_failed: No module named 'modules'`, and `foreign:<fn>@73 != 78` — the resolver refused to
+  replay a same-named function taken from another line), 2 on `graspologic-org/graspologic`
+  (`ImportError: scipy._cyutility does not export expected C function` — the target's wheels collide
+  with the sandbox's scipy), 1 `NameError` on astroML's own `linear_regression_errors.fit`.
+* A candidate is a Z3 counterexample, not a trophy: 24 candidates bought exactly **0** reports.
+
+**Lesson:** the `bin/` hole (#60) was a *path* class; this one is a *value* class — a parameter that
+serves as a DIVISOR in the body was set to 0. The crash is real and physically replayed, but the input
+is outside the contract of that parameter, so `CONFIRMED` here means only "the call raised inside the
+target frame" and nothing more. That difference has to be printed by the trophy itself
+(`domain_check: z0=0 (divisor)`), not remembered by a human. Until it is, the announcement line stays
+closed: on the new baseline there is still **zero** finding fit to report.
+
