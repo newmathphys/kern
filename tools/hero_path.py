@@ -167,6 +167,13 @@ def run() -> tuple:
 def main(argv):
     log, bad = run()
     if "--check" in argv:
+        # ГЕЙТ НЕ СУДИТ БЕЗ ИНСТРУМЕНТОВ (нашёл чистый клон: в нём нет kernc).
+        # Сравнивать лог с прогоном, которому нечем работать, значило бы выдавать
+        # отсутствие gcc/kernc/z3 за дефект контура.
+        _miss = _ready()
+        if _miss:
+            print("[SKIP] hero-path-check не может судить: окружение не готово (%s)" % _miss)
+            return 0
         cur = LOG.read_text(encoding="utf-8") if LOG.is_file() else ""
         if cur != log:
             print("[FAIL] hero_path.log разошёлся с фактическим прогоном — "
