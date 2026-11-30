@@ -75,6 +75,9 @@ jobs:
       - name: Охота (шард ${{ matrix.shard }}/4)
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          # СТУПЕНЬ ДОСТИЖИМОСТИ (окно №38): без этого переменная в бою не задана,
+          # и confirm_rust не вызывается — механизм был бы мёртвым звеном.
+          NH_PROBES: tools/hunt_probes.json
           NH_REPOS: ${{ inputs.custom_repos }}
           NH_MAX_REPOS: ${{ inputs.max_repos || '24' }}
           NH_SHARD: "${{ matrix.shard }}/4"
