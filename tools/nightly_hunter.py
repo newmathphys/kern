@@ -662,8 +662,11 @@ SHARD_TOPICS = {
     # ВЛИТЫЕ фиксы (nan-sort в fast_vector_similarity, eq-hash в Zed, eq-ord в
     # Woxi), живут в Rust и находятся детерминированно; Python-деление давало
     # шум (4 из 4 «CONFIRMED» в #46 — контракт вызывающего).
-    "2": ("rust", "numerical", "geometry", "audio", "graphics"),
-    "3": ("rust", "parser", "compiler", "finance", "physics"),
+    # ОКНО №38 (ИЗМЕРЕНО в бою #60): темы шарда 2 были RUST, а квалификатор выше —
+    # `language:C`. Противоречие давало шарду 2 почти пустой пул. Теперь тема и
+    # язык совпадают: шард 2 — C (там же два проверенных C-класса), шард 3 — Rust.
+    "2": ("c", "embedded", "algorithms", "parser", "compression"),
+    "3": ("rust", "parser", "compiler", "audio", "graphics"),
 }
 TOPICS = ("numerical", "statistics", "rust", "geometry", "audio")
 
