@@ -24,7 +24,7 @@ on:
         default: "internal"
       version:
         description: "версия релиза с архивом kerna-dist"
-        default: "v2.8.3"
+        default: "v2.8.26"
   push:
     paths:
       - ".github/workflows/external-audit.yml"
@@ -37,7 +37,7 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 180
     env:
-      VER: ${{ github.event.inputs.version || 'v2.8.3' }}
+      VER: ${{ github.event.inputs.version || 'v2.8.26' }}
       REPO: ${{ github.event.inputs.repo || 'https://github.com/zzet/gortex.git' }}
       SHA: ${{ github.event.inputs.sha || 'eb3237d1acaf3938d68ce2d42417ddd9f2ab91b4' }}
       SUB: ${{ github.event.inputs.subdir || 'internal' }}
@@ -109,9 +109,19 @@ jobs:
               }
               END { printf "  файлов %d | функций проверено %d | находок %d\n", f, c, d }'
             echo
-            echo "## ВСЕ находки (тип, файл, суть)"
+            # ОТСЕВ (ИЗМЕРЕНО на прогоне 46449208485): 11 из 18 «находок» были в
+            # *__test.go — тестовый код вне публичного API. Считаем их отдельно, а не
+            # выкидываем молча: число должно оставаться проверяемым.
+            echo "- исключено тестовых путей: $(grep -hE \"\\[(OVERFLOW PATH|BOUNDS PATH|DEAD BRANCH|CRASH PATH)\\]\" logs/*.log 2>/dev/null | grep -cE \"_test\\.go:|/tests?/|/examples?/|/benchmarks?/\" || true)"
+            echo
+            echo "## ВСЕ находки в ПУБЛИЧНОМ коде (тестовые исключены)"
+            echo
+            echo "## Пометка: без confirm_go находки в Go остаются КАНДИДАТАМИ"
             grep -hE "\[(OVERFLOW PATH|BOUNDS PATH|DEAD BRANCH|CRASH PATH)\]" logs/*.log \
-              | sed 's|corpus/||' | sort -u | head -200
+              | grep -vE "_test\.go:|/tests?/|/examples?/|/benchmarks?/|/bin/" \
+              | sed "s|corpus/||" \
+              | sed -E "s|^(.*\.go:)|[CANDIDATE] \1|" \
+              | sort -u | head -200
             echo
             echo "## Пакеты с находками"
             grep -lE "\[(OVERFLOW PATH|BOUNDS PATH|DEAD BRANCH|CRASH PATH)\]" logs/*.log \
