@@ -1360,6 +1360,14 @@ docs-map-check:
 # HERO PATH: сквозной интеграционный тест контура (находка -> физическое
 #     воспроизведение -> SARIF -> блокировка merge). Лог в docs/evidence/hero_path.log
 #     стабилен (без времён и путей), поэтому --check сравнивает его с прогоном.
+# МАТРИЦА СОВМЕСТИМОСТИ: с чем именно измерены числа (версии инструментов, наличие
+#     и зависимость стадий контура). Генерируется и сравнивается гейтом.
+.PHONY: matrix matrix-check
+matrix:
+	@"$(PYTHON)" tools/env_snapshot.py
+matrix-check:
+	@"$(PYTHON)" tools/env_snapshot.py --check
+
 .PHONY: hero-path hero-path-check
 hero-path:
 	@"$(PYTHON)" tools/hero_path.py

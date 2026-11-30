@@ -1,15 +1,15 @@
 {
  "schema": "kern.contract/1",
- "generated_at": "2026-11-30T15:02:49Z",
+ "generated_at": "2026-11-30T15:10:40Z",
  "generator": "tools/gen_contract.py",
  "sources": [
   {
    "path": "docs/facts.json",
-   "sha256": "94762d18f1c3eff13c7471f2de78f8af6506e89cecd447b57dcfc788d7e42b06"
+   "sha256": "857f6be00bd1df8ab20625d956f6f98c03d5689af4aa226fb6144af224073e27"
   },
   {
    "path": "docs/CAPABILITY_STATUS.md",
-   "sha256": "89a1832700e5e2856fc985dddb01c3041f64ec2f5fc1cf560b91fc0a1db1cafb"
+   "sha256": "c7ad679d9bad7da9f8f833c3ddebcc6e45cef42dcec7472cab85910502125327"
   },
   {
    "path": "formal/certification/KNOWN_LIMITATIONS.md",
@@ -47,12 +47,12 @@
   "core_tests": 460,
   "next_tests": 53,
   "catalog": 502,
-  "check_targets": 226,
-  "canfail_cases": 273,
+  "check_targets": 227,
+  "canfail_cases": 274,
   "mutation_sites": 1688,
   "mutation_files": 21,
-  "registry_targets": 311,
-  "meta_targets": 62,
+  "registry_targets": 313,
+  "meta_targets": 63,
   "build_targets": 14,
   "cross_arch_passed": 443,
   "cross_arch_skipped": 8,
@@ -77,9 +77,9 @@
   "8.5 Что НЕ утверждается"
  ],
  "registry": {
-  "CHECK": 227,
+  "CHECK": 228,
   "BUILD": 14,
-  "META": 62,
+  "META": 63,
   "MEASURE": 4,
   "EXTERNAL": 5
  },
@@ -373,6 +373,10 @@
    "bytes": 2545
   },
   {
+   "file": "foreign_run_cjson.log",
+   "bytes": 1608
+  },
+  {
    "file": "frontier_llm_raw.json",
    "bytes": 7115
   },
@@ -482,11 +486,11 @@
   },
   {
    "file": "index.json",
-   "bytes": 80592
+   "bytes": 81161
   },
   {
    "file": "index.md",
-   "bytes": 27142
+   "bytes": 27370
   },
   {
    "file": "juliet_real_cwe190.log",

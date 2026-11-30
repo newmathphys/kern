@@ -1,6 +1,6 @@
 {
  "schema": "kern.evidence-index/1",
- "generated_at": "2026-11-30T15:02:49Z",
+ "generated_at": "2026-11-30T15:10:40Z",
  "generator": "tools/gen_evidence_index.py",
  "sources": {
   "registry": "tools/registry.py",
@@ -9,14 +9,14 @@
   "evidence_dir": "docs/evidence/"
  },
  "counts": {
-  "targets": 311,
-  "check_targets": 226,
-  "guarded": 226,
+  "targets": 313,
+  "check_targets": 227,
+  "guarded": 227,
   "unguarded": 0,
-  "with_evidence": 77,
-  "evidence_files": 152,
-  "canfail_cases": 273,
-  "cases_linked": 268,
+  "with_evidence": 80,
+  "evidence_files": 153,
+  "canfail_cases": 274,
+  "cases_linked": 269,
   "stale_class_entries": 1
  },
  "unguarded_targets": [],
@@ -1614,7 +1614,9 @@
    "witness": [
     "foreign-verdicts"
    ],
-   "evidence": [],
+   "evidence": [
+    "foreign_run_cjson.log"
+   ],
    "status": "guarded"
   },
   {
@@ -2246,6 +2248,32 @@
     "loop-check"
    ],
    "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "matrix",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [
+    "kern_capability_matrix_2026-11-09.log"
+   ],
+   "status": "not_a_check"
+  },
+  {
+   "target": "matrix-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "matrix-guard"
+   ],
+   "witness": [
+    "matrix-guard"
+   ],
+   "evidence": [
+    "kern_capability_matrix_2026-11-09.log"
+   ],
    "status": "guarded"
   },
   {

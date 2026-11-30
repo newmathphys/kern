@@ -97,6 +97,7 @@ OVERRIDES: dict[str, str] = {
                           "contract", "contract-check",
                           "evidence-index", "evidence-index-check",
                           "hero-path", "hero-path-check",
+                          "matrix", "matrix-check",
                           "tools-laws-check", "proven-regressions-check",
                           # #652: тег без релиза / релиз без ассетов — 21 мёртвый тег
                           # подряд прошли молча; теперь это отдельный гейт.

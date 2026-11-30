@@ -4540,6 +4540,14 @@ def case_lia_soundness():
     return "make lia-diff"
 
 
+def case_matrix_guard():
+    """МАТРИЦА перестала замечать дрейф окружения -> гейт обязан покраснеть."""
+    patch("tools/env_snapshot.py",
+          "               or _VOLATILE.sub(\"<t>\", (ROOT / n).read_text(encoding=\"utf-8\"))",
+          "               or False  # ЛОМАЕМ: содержимое не сравнивается")
+    return "make matrix-check"
+
+
 def case_hero_path_guard():
     """ЦЕПОЧКА перестала быть цепочкой: стадия «отчёт» больше не проверяет SARIF ->
     лог расходится с прогоном, и hero-path-check обязан покраснеть."""
@@ -4824,6 +4832,7 @@ CASES = [
      case_hunt_filter_guard),
     ("transfer-guard", "Пакет переноса перестал ловить дрейф", case_transfer_guard),
     ("contract-guard", "Контракт проекта перестал ловить дрейф", case_contract_guard),
+    ("matrix-guard", "Матрица совместимости перестала ловить дрейф", case_matrix_guard),
     ("hero-path-guard", "Сквозная цепочка перестала проверять отчёт", case_hero_path_guard),
     ("evidence-index-guard", "Индекс доказательств перестал ловить дрейф",
      case_evidence_index_guard),

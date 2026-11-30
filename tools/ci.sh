@@ -325,6 +325,7 @@ if [ "$FAST" = "0" ]; then
   stage "контракт проекта соответствует дереву (#38)" make contract-check
   stage "индекс доказательств соответствует дереву (#38)" make evidence-index-check
   stage "сквозная цепочка: находка -> падение -> SARIF -> блокировка (#38)" make hero-path-check
+  stage "матрица совместимости соответствует окружению (#38)" make matrix-check
   stage "llms.txt генерируется из facts.json (#311)" make llms-check
   stage "снимок состояния собран из facts+реестра+журнала (шаг C)" make status-check
   stage "законы устава доказаны и сверены с ядром (шаг E)" make charter-check

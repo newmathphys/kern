@@ -79,6 +79,8 @@ EXEMPT = {
     "CONTRACT.ru.md": "RU-зеркало CONTRACT.md (генерируется)",
     "FIRST_RUN.md": "минимальный внешний путь: установка -> запуск -> отчёт",
     "FIRST_RUN.ru.md": "RU-зеркало FIRST_RUN.md",
+    "COMPATIBILITY.md": "ГЕНЕРИРУЕМАЯ матрица совместимости (make matrix)",
+    "PROOF.md": "короткая внешняя proof story: что, почему, как воспроизвести, как увидеть отказ",
     "BELNAP_SOURCES.en.md": "EN-зеркало описано в строке BELNAP_SOURCES.md",
     "CORPORA.en.md": "EN-зеркало описано в строке CORPORA.md",
     "SELF_VERIFICATION.ru.md": "RU-зеркало описано в строке SELF_VERIFICATION.md",
