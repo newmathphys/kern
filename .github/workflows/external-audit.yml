@@ -112,8 +112,8 @@ jobs:
             # ОТСЕВ (ИЗМЕРЕНО на прогоне 46449208485): 11 из 18 «находок» были в
             # *__test.go — тестовый код вне публичного API. Считаем их отдельно, а не
             # выкидываем молча: число должно оставаться проверяемым.
-            echo "- исключено тестовых путей: $(grep -hE \"\\[(OVERFLOW PATH|BOUNDS PATH|DEAD BRANCH|CRASH PATH)\\]\" logs/*.log 2>/dev/null | grep -cE \"_test\\.go:|/tests?/|/examples?/|/benchmarks?/\" || true)"
-            echo
+            excl=$(grep -hE "\[(OVERFLOW PATH|BOUNDS PATH|DEAD BRANCH|CRASH PATH)\]" logs/*.log 2>/dev/null | grep -cE '_test\.go:|/tests?/|/examples?/|/benchmarks?/' || true)
+            echo "- исключено тестовых путей: ${excl:-0}"
             echo "## ВСЕ находки в ПУБЛИЧНОМ коде (тестовые исключены)"
             echo
             echo "## Пометка: без confirm_go находки в Go остаются КАНДИДАТАМИ"
