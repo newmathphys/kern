@@ -269,6 +269,41 @@ def confirm_c(path: Path, finding: dict, work: Path) -> tuple:
     return "SMT_CANDIDATE", "no runtime failure on the counterexample"
 
 
+def _install_deps(dest: Path) -> str:
+    """Поставить зависимости мишени, чтобы Live Replay мог её импортировать.
+
+    ЗАЧЕМ (ИЗМЕРЕНО в бою #60): 21 из 21 кандидатов были NOT_REPLAYABLE из-за
+    `import_failed` — то есть отчёт приносил «не могу проверить» по причине,
+    которую можно устранить одной командой. Без этого ночь структурно не может
+    выдать готовое к отправке по Python-целям.
+
+    ВЫКЛЮЧЕНО ПО УМОЛЧАНИЮ: установка пакетов из чужого репозитория — это
+    цепочка поставок, пусть и на одноразовом раннере. Включается NH_PIP=1.
+    Ограничение по времени обязательно: requirements бывают с тяжёлыми колёсами.
+    """
+    if os.environ.get("NH_PIP") != "1":
+        return "off"
+    py = sys.executable
+    # ЧЕСТНАЯ ПРИЧИНА (ИЗМЕРЕНО локально): у python может не быть pip вообще.
+    # Тогда «failed: pip rc!=0» вводит в заблуждение — нужен отдельный вердикт.
+    probe = subprocess.run([py, "-m", "pip", "--version"], capture_output=True,
+                          text=True, timeout=120)
+    if probe.returncode != 0:
+        return "unavailable: pip"
+    tries = []
+    if (dest / "requirements.txt").is_file():
+        tries.append([py, "-m", "pip", "install", "-q", "--no-input", "-r", "requirements.txt"])
+    tries.append([py, "-m", "pip", "install", "-q", "--no-input", "-e", "."])
+    for cmd in tries:
+        try:
+            r = subprocess.run(cmd, cwd=dest, capture_output=True, text=True, timeout=240)
+        except Exception as exc:  # noqa: BLE001 — таймаут/OSError назовём, а не угадаем
+            return "failed: %s" % type(exc).__name__
+        if r.returncode == 0:
+            return "installed: " + " ".join(cmd[3:6])
+    return "failed: pip rc!=0"
+
+
 def _load_probes(path: str) -> dict:
     """Карта `owner/repo` -> {crate, snippet} из JSON (NH_PROBES).
 
@@ -298,6 +333,7 @@ def hunt_repo(repo: str, work_root: Path, max_files: int = 40) -> dict:
     sha = clone(repo, dest)
     if not sha:
         return {"repo": repo, "sha": "", "error": "clone_failed", "items": []}
+    deps = _install_deps(dest)   # NH_PIP=1: иначе Live Replay упрётся в import_failed
     if not is_library(dest):
         return {"repo": repo, "sha": sha, "error": "not_a_library",
                 "items": [], "errors": 0, "artifacts": 0}
@@ -412,7 +448,7 @@ def hunt_repo(repo: str, work_root: Path, max_files: int = 40) -> dict:
     (work_root / repo.replace("/", "__") / "w").mkdir(parents=True, exist_ok=True)
     return {"repo": repo, "sha": sha, "error": "", "items": items,
             "errors": errors, "artifacts": artifacts, "suppressed": suppressed,
-            "misattributed": misattributed}
+            "misattributed": misattributed, "deps": deps}
 
 
 def _fetch_policy(repo: str) -> str:
@@ -693,7 +729,13 @@ def selftest() -> int:
     print("[%s] карта проб: регистр, мусор, отсутствующий файл" % ("OK" if ok else "FAIL"))
     bad += 0 if ok else 1
 
-    print("[NIGHTLY-HUNTER-SELFTEST] точек 15 | провалов: %d" % bad)
+    # 16-я точка: установка зависимостей ВЫКЛЮЧЕНА по умолчанию и причина названа.
+    _off = _install_deps(Path("/tmp"))
+    ok = (_off == "off")
+    print("[%s] NH_PIP по умолчанию выключен" % ("OK" if ok else "FAIL"))
+    bad += 0 if ok else 1
+
+    print("[NIGHTLY-HUNTER-SELFTEST] точек 16 | провалов: %d" % bad)
     ok = True
     return 0 if bad == 0 else 1
 
