@@ -43,6 +43,12 @@ MIN_SRC_BYTES = 25_000      # Окно №32: хобби-репозитории 
 # ЗАМОК 1 (Окно №28): тестовые/служебные деревья — не публичный API библиотеки.
 SKIP_SEGMENTS = {"tests", "test", "testing", "scripts", "examples", "benchmarks",
                  "bench", "docs", "skills", "tools", "migrations", ".github"}
+# ОКНО №38 (ИЗМЕРЕНО в первом боевом выпуске #60): единственная «CONFIRMED» за ночь
+# была QuipNetwork/hashsigs-rs `bin/check-wheel.py:36` — СБОРОЧНЫЙ хелпер, который наш
+# же харнесс позвал как main(argv=""), и os.path.basename(argv[0]) дал IndexError.
+# Публичного API это не касается, значит каталоги сборки/инструментов надо отсеивать:
+# каталог `bin` в списке отсутствовал, остальные присутствовали.
+SKIP_SEGMENTS |= {"bin", "ci", "dev", "hack", "contrib", "vendor", "third_party"}
 SKIP_NAMES = ("conftest.py",)
 LIB_MANIFESTS = ("pyproject.toml", "setup.py", "setup.cfg", "Cargo.toml",
                  "build.zig", "CMakeLists.txt", "Makefile", "meson.build")
@@ -634,7 +640,13 @@ def selftest() -> int:
     print("[%s] политика репозитория -> SUPPRESSED_POLICY" % ("OK" if ok else "FAIL"))
     bad += 0 if ok else 1
 
-    print("[NIGHTLY-HUNTER-SELFTEST] точек 13 | провалов: %d" % bad)
+    # 14-я точка (окно №38): сборочный хелпер НЕ считается публичным API.
+    ok = (not is_public_path(Path("bin/check-wheel.py"))) and is_public_path(Path("pkg/lib.py"))
+    print("[%s] bin/ не публичный, pkg/ публичный" % ("OK" if ok else "FAIL"))
+    bad += 0 if ok else 1
+
+    print("[NIGHTLY-HUNTER-SELFTEST] точек 14 | провалов: %d" % bad)
+    ok = True
     return 0 if bad == 0 else 1
 
 

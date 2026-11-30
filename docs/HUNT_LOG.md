@@ -169,3 +169,23 @@ Measured on a crate created inside the test: unguarded `partial_cmp().unwrap()` 
 reproduced; the same code behind `is_finite` -> `SURVIVED`. A `LAW_CANDIDATE` can therefore
 become a proven crash — but only with a probe snippet, since the detector does not know the
 public signature. Without one the honest answer stays `needs_probe`.
+## 2026-11-30 — first live release after the rebuild: what the night actually brought
+
+Six scheduled runs since the filter landed, all `success`; the first release with findings is
+#60 (2026-11-30). Read honestly, it is a result about the contour, not about a stranger's code:
+
+* **1 CONFIRMED** — `QuipNetwork/hashsigs-rs`, `bin/check-wheel.py:36 main`, counterexample
+  `argv=''`. Opened and read: it is a **build helper**, and our own harness called
+  `main(argv="")` where the annotation is `list[str]`, so `os.path.basename(argv[0])` raised.
+  Not a public API contract, therefore **not a report**. The `bin/` directory was missing from
+  the exclusion list; `tools/`, `docs/`, `scripts/` were already there. Fixed, with a
+  self-test point: `bin/check-wheel.py` is no longer a public path, `pkg/lib.py` still is.
+* **21 SMT_CANDIDATE, all `NOT_REPLAYABLE :: import_failed`** — those repositories cannot even
+  be imported in the sandbox, so the harness honestly refuses to claim anything.
+* **0 `LAW_CANDIDATE`** from the Rust shards in this release. That is a signal about the arcs,
+  not about the code: either the discovered Rust repositories had no matching shape, or the
+  shards did not reach `.rs` files. Worth measuring before calling the Rust switch a success.
+
+**Lesson of the release:** the filter works (nothing was published that policy or duplicates
+would block, and the blacklist held), but a *class* gate is still missing — helper scripts are
+not library API. The `bin/` hole is exactly that, and it is now closed.
