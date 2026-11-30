@@ -125,6 +125,8 @@ FILL = {"str": "abc", "int": 3, "float": 1.5, "bool": True,
 OHLC = ("open", "high", "low", "close", "volume")
 
 
+_LAST_IMPORT_ERROR = [""]   # причина отказа импорта, НЕ теряется
+
 def load_target(path):
     """Импорт мишени как части её пакета (относительные импорты иначе падают)."""
     p = Path(path).resolve()
@@ -144,7 +146,11 @@ def load_target(path):
     sys.stdout = io.StringIO()
     try:
         return importlib.import_module(dotted)
-    except Exception:
+    except Exception as exc:  # noqa: BLE001 — причина нужна вызывающему
+        # ИЗМЕРЕНО (#60, 21 из 21 NOT_REPLAYABLE): причина была «import_failed» без
+        # подробностей, и потолок был НЕ ДЕЙСТВУЕМ: нельзя отличить отсутствующий
+        # пакет (ставится за минуту) от синтаксической ошибки (не ставится вообще).
+        _LAST_IMPORT_ERROR[0] = "%s: %s" % (type(exc).__name__, exc)
         return None
     finally:
         sys.stdout = old
@@ -447,7 +453,7 @@ def replay_one(finding, mod, sig):
     """(verdict, detail) с ТОЧНЫМ репродьюсером для каждой CONFIRMED."""
     want = WANT.get(finding["kind"], "")
     if mod is None:
-        return "NOT_REPLAYABLE", "import_failed"
+        return "NOT_REPLAYABLE", "import_failed: " + (_LAST_IMPORT_ERROR[0][:130] or "unknown")
     if sig is None:
         return "NOT_REPLAYABLE", "no_body_on_line"
     obj, err = resolve(mod, sig)
