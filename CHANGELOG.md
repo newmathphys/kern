@@ -2644,6 +2644,12 @@ not as the current state.
   harmless but is **not** claimed as an optimisation.
 
 
+> **LICENSE NOTE (added 2026-11-30).** The `PolyForm Noncommercial 1.0.0` line above
+> describes **v2.5.x only**. Since v2.8.x KERN is licensed under
+> **AGPL-3.0-or-later OR a commercial licence** — see `LICENSE` and
+> `LICENSE-COMMERCIAL.md`. Reading an old release note together with the current
+> files looks like a contradiction; it is history, not a second licence.
+
 ## [2.4.0] — 2026-10-17
 
 ### Added
