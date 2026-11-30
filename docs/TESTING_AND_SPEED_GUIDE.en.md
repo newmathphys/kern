@@ -1,6 +1,6 @@
 # KERN — Testing & Speed Guide (v2.5)
 
-> **Facts (EN/RU, synced by `make sync`):** core <!-- fact:core_tests -->460 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->502 · CHECK <!-- fact:check_targets -->225 · cases <!-- fact:canfail_cases -->272 · anchors <!-- fact:anchors -->229 · registry <!-- fact:registry_targets -->309 · META <!-- fact:meta_targets -->61 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff.
+> **Facts (EN/RU, synced by `make sync`):** core <!-- fact:core_tests -->460 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->502 · CHECK <!-- fact:check_targets -->226 · cases <!-- fact:canfail_cases -->273 · anchors <!-- fact:anchors -->229 · registry <!-- fact:registry_targets -->311 · META <!-- fact:meta_targets -->61 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff.
 
 > Canonical document: **what** we test, **how** we measure it, and **what** makes it fast.
 > Every number here comes from a run; where a gain was NOT measured, it says so.
@@ -40,7 +40,7 @@
 ### Section 4 — Self-verification & evolution
 | Method | Fact |
 |:--|:--|
-| Can-fail discipline | **225 CHECK targets / 126 proven able to fail**, **272 cases, 0 vacuous** |
+| Can-fail discipline | **226 CHECK targets / 126 proven able to fail**, **273 cases, 0 vacuous** |
 | Mutation testing | **1688 sites killed = 100.0 %** (21 files, no sampling); gate 40/40 |
 | SBST | `--gen-tests`: 100 % of reachable branches (dead ones marked) |
 | Genetic improvement | `--simplify` + equivalence proof via `--diff-equiv` |
@@ -174,4 +174,4 @@ make zig test test-next formal-ci proof-tamper evo-fuzz-check lia-diff \
      binary-audit tree-lock mutate canfail-anchors registry evidence-gate svg-check
 ```
 
-Full `canfail` sweep: **272 non-vacuous / 0 vacuous / 0 case errors**.
+Full `canfail` sweep: **273 non-vacuous / 0 vacuous / 0 case errors**.

@@ -4540,15 +4540,20 @@ def case_lia_soundness():
     return "make lia-diff"
 
 
+def case_hero_path_guard():
+    """ЦЕПОЧКА перестала быть цепочкой: стадия «отчёт» больше не проверяет SARIF ->
+    лог расходится с прогоном, и hero-path-check обязан покраснеть."""
+    patch("tools/hero_path.py",
+          "    ok = doc.get(\"version\") == \"2.1.0\" and bool(doc.get(\"runs\"))",
+          "    ok = True  # ЛОМАЕМ: содержимое SARIF не проверяется")
+    return "make hero-path-check"
+
+
 def case_evidence_index_guard():
     """ИНДЕКС ДОКАЗАТЕЛЬСТВ перестал ловить дрейф -> гейт обязан покраснеть."""
-    import subprocess as _sp
-    touch("tools/gen_evidence_index.py")
-    _sp.run([__import__("sys").executable, "tools/gen_evidence_index.py"],
-            cwd=str(ROOT), check=False, capture_output=True, timeout=180)
     patch("tools/gen_evidence_index.py",
-          "    return _VOLATILE.sub(\"<t>\", (ROOT / n).read_text(encoding=\"utf-8\"))",
-          "    return (ROOT / n).read_text(encoding=\"utf-8\")  # ЛОМАЕМ")
+          "        bad = [n for n, body in files.items()",
+          "        bad = []  # ЛОМАЕМ: сравнение с диском отключено")
     return "make evidence-index-check"
 
 
@@ -4819,6 +4824,7 @@ CASES = [
      case_hunt_filter_guard),
     ("transfer-guard", "Пакет переноса перестал ловить дрейф", case_transfer_guard),
     ("contract-guard", "Контракт проекта перестал ловить дрейф", case_contract_guard),
+    ("hero-path-guard", "Сквозная цепочка перестала проверять отчёт", case_hero_path_guard),
     ("evidence-index-guard", "Индекс доказательств перестал ловить дрейф",
      case_evidence_index_guard),
     ("proof-hole",     "Пруф-чекер: правило hole",          case_proof_checker_hole),

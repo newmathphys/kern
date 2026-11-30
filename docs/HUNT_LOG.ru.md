@@ -21,7 +21,7 @@
 
 ```c
 if ((pgmWidth > 0) && (pgmHeight > 0) && (pgmWidth <= 0xffffu) && (pgmHeight <= 0xffffu)) {
-    const unsigned long pgmSize = pgmWidth * pgmHeight;   // ≤ 65535² = 4 294 836 225 < 2³²
+    const unsigned long pgmSize = pgmWidth * pgmHeight;   // ≤ 65535² = 4 294 836 226 < 2³²
     Uint8 *pgmData = new Uint8[pgmSize];
 ```
 

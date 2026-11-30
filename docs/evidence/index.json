@@ -1,6 +1,6 @@
 {
  "schema": "kern.evidence-index/1",
- "generated_at": "2026-11-30T14:48:56Z",
+ "generated_at": "2026-11-30T14:55:40Z",
  "generator": "tools/gen_evidence_index.py",
  "sources": {
   "registry": "tools/registry.py",
@@ -9,14 +9,14 @@
   "evidence_dir": "docs/evidence/"
  },
  "counts": {
-  "targets": 309,
-  "check_targets": 225,
-  "guarded": 225,
+  "targets": 311,
+  "check_targets": 226,
+  "guarded": 226,
   "unguarded": 0,
-  "with_evidence": 76,
-  "evidence_files": 151,
-  "canfail_cases": 272,
-  "cases_linked": 267,
+  "with_evidence": 77,
+  "evidence_files": 152,
+  "canfail_cases": 273,
+  "cases_linked": 268,
   "stale_class_entries": 1
  },
  "unguarded_targets": [],
@@ -1777,6 +1777,30 @@
    "witness": [],
    "evidence": [],
    "status": "not_a_check"
+  },
+  {
+   "target": "hero-path",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [
+    "hero_path.log"
+   ],
+   "status": "not_a_check"
+  },
+  {
+   "target": "hero-path-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "hero-path-guard"
+   ],
+   "witness": [
+    "hero-path-guard"
+   ],
+   "evidence": [],
+   "status": "guarded"
   },
   {
    "target": "homeostatic-heal-check",

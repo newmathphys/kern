@@ -281,7 +281,7 @@ python3 tools/kern_contracts.py explain --hypotheses FILE [--fn NAME] [--json]
 | `niki2026firstorder` | *Logic J. of the IGPL*, DOI 10.1093/jigpal/jzag024 | verified |
 | `petrukhin2026essence` | *Studia Logica*, DOI 10.1007/s11225-026-10250-z | verified |
 | `rivieccio2010residuated` | *Soft Computing* 14(5): 493–504 | verified (DOI требует сверки) |
-| `casari2025abelian` | *Logic and Logical Philosophy* 34(2): 225–252 | verified |
+| `casari2025abelian` | *Logic and Logical Philosophy* 34(2): 226–252 | verified |
 | `middelburg2025interdefinability` | arXiv:2403.04641 v4 (16 Sep 2025) | verified (препринт) |
 | `karpenko2010` | «Логики Белнапа и ДМ4: расширения», ЛИ Вып. 16 | **unverified** (в содержании выпуска другая статья) |
 | `belikov2017` | Рацио.ru № 18(1), с. 36–48 | **unverified** |

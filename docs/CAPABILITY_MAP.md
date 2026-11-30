@@ -80,7 +80,7 @@ Columns: **target** — what runs; **canfail case** — proof the target CAN go 
 | `mcp-selftest` | `kern-guard`, `mcp-selftest` | — | `make mcp-selftest` |
 | `test-next` | `skip-exit-n`, `test-next` | — | `make test-next` |
 
-## E3. Defence against AI sabotage (L5) (50)
+## E3. Defence against AI sabotage (L5) (51)
 
 | Target (CHECK) | canfail case | Protects | Command |
 |:--|:--|:--|:--|
@@ -104,6 +104,7 @@ Columns: **target** — what runs; **canfail case** — proof the target CAN go 
 | `flood` | `flood` | — | `make flood` |
 | `guardrail` | `guardrail-verdict` | — | `make guardrail` |
 | `head-to-head-check` | `head-to-head` | — | `make head-to-head-check` |
+| `hero-path-check` | `hero-path-guard` | — | `make hero-path-check` |
 | `hook-check` | `hook-gate` | — | `make hook-check` |
 | `hunt-gates` | `hunt-filter-guard` | — | `make hunt-gates` |
 | `hypotheses-corpus-check` | `hypotheses-nonproof` | — | `make hypotheses-corpus-check` |
@@ -269,11 +270,11 @@ Columns: **target** — what runs; **canfail case** — proof the target CAN go 
 
 ## Registry parity
 
-Targets in the map: **226**; class CHECK in `registry.py`: **226**;
-`CASE_TARGET` records: **272** (make-executable **268**); without a case outside `NO_CASE_OK`: **0**.
+Targets in the map: **227**; class CHECK in `registry.py`: **227**;
+`CASE_TARGET` records: **273** (make-executable **269**); without a case outside `NO_CASE_OK`: **0**.
 
 
 core <!-- fact:core_tests -->460 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->502 ·
-CHECK targets <!-- fact:check_targets -->225 · can-fail cases <!-- fact:canfail_cases -->272 ·
-anchors <!-- fact:anchors -->229 · registry targets <!-- fact:registry_targets -->309 · META <!-- fact:meta_targets -->61 ·
+CHECK targets <!-- fact:check_targets -->226 · can-fail cases <!-- fact:canfail_cases -->273 ·
+anchors <!-- fact:anchors -->229 · registry targets <!-- fact:registry_targets -->311 · META <!-- fact:meta_targets -->61 ·
 Lean theorems <!-- fact:lean_theorems -->147 · QuixBugs SMT <!-- fact:quixbugs.smt -->6 · QuixBugs differential <!-- fact:quixbugs.differential -->40

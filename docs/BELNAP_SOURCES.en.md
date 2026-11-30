@@ -96,7 +96,7 @@ by `citations-check` (the line exists; the theorem is declared).
 | “Aoyama, H. (2026)” | §REF:niki2026firstorder — the author is **Satoru Niki** |
 | “Badura, J. et al. (2026)” | §REF:bienvenu2026abductive — Bienvenu, Inoue, Kozhemiachenko |
 | “Rivieccio & Jansana (2024), Soft Computing 14(5)” | §REF:rivieccio2011residuated — **2011**, volume **16**(3), 493–504 |
-| “Casari, Meyer, Slaney (2025), LLP 34(2): 225–252” | §REF:casari2025abelian — **Studia Logica**, DOI 10.1007/s11225-025-10208-7 |
+| “Casari, Meyer, Slaney (2025), LLP 34(2): 226–252” | §REF:casari2025abelian — **Studia Logica**, DOI 10.1007/s11225-025-10208-7 |
 | “Belnap 1977: Contemporary Research in Philosophical Logic, pp. 305–324” | DOI `10.1007/978-94-010-1161-7_2` is right but points to Modern Uses of Multiple-Valued Logic, pp. **5–37** |
 | “Belnap 1977, pp. 30–56” (How a Computer Should Think) | catalogues say **30–55**; and it is a different work |
 | “Omori & Wansing 2017, DOI …9747-2” | the real DOI is **…9748-6** |

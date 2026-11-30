@@ -79,7 +79,7 @@
 | `mcp-selftest` | `kern-guard`, `mcp-selftest` | — | `make mcp-selftest` |
 | `test-next` | `skip-exit-n`, `test-next` | — | `make test-next` |
 
-## E3. Защита от саботажа ИИ (L5) (50)
+## E3. Защита от саботажа ИИ (L5) (51)
 
 | Цель (CHECK) | Кейс canfail | Защищает | Команда |
 |:--|:--|:--|:--|
@@ -103,6 +103,7 @@
 | `flood` | `flood` | — | `make flood` |
 | `guardrail` | `guardrail-verdict` | — | `make guardrail` |
 | `head-to-head-check` | `head-to-head` | — | `make head-to-head-check` |
+| `hero-path-check` | `hero-path-guard` | — | `make hero-path-check` |
 | `hook-check` | `hook-gate` | — | `make hook-check` |
 | `hunt-gates` | `hunt-filter-guard` | — | `make hunt-gates` |
 | `hypotheses-corpus-check` | `hypotheses-nonproof` | — | `make hypotheses-corpus-check` |
@@ -268,11 +269,11 @@
 
 ## Паритет с реестром
 
-Целей в карте: **226**; класс CHECK в `registry.py`: **226**;
-записей `CASE_TARGET`: **272** (make-исполнимых **268**); без кейса вне `NO_CASE_OK`: **0**.
+Целей в карте: **227**; класс CHECK в `registry.py`: **227**;
+записей `CASE_TARGET`: **273** (make-исполнимых **269**); без кейса вне `NO_CASE_OK`: **0**.
 
 
 ядро <!-- fact:core_tests -->460 · next <!-- fact:next_tests -->53 · каталог <!-- fact:catalog -->502 ·
-CHECK-цели <!-- fact:check_targets -->225 · can-fail кейсы <!-- fact:canfail_cases -->272 ·
-якоря <!-- fact:anchors -->229 · цели реестра <!-- fact:registry_targets -->309 · META <!-- fact:meta_targets -->61 ·
+CHECK-цели <!-- fact:check_targets -->226 · can-fail кейсы <!-- fact:canfail_cases -->273 ·
+якоря <!-- fact:anchors -->229 · цели реестра <!-- fact:registry_targets -->311 · META <!-- fact:meta_targets -->61 ·
 теоремы Lean <!-- fact:lean_theorems -->147 · QuixBugs SMT <!-- fact:quixbugs.smt -->6 · QuixBugs differential <!-- fact:quixbugs.differential -->40

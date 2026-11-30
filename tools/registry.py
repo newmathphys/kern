@@ -169,6 +169,8 @@ CLASS = {
     "contract-check": "CHECK",  # обязана уметь падать (кейс contract-guard)
     "evidence-index": "META",
     "evidence-index-check": "CHECK",  # кейс evidence-index-guard
+    "hero-path": "META",
+    "hero-path-check": "CHECK",  # кейс hero-path-guard
     "transfer-bundle": "META",
     # Ступень 2 QuixBugs: AST-guided живой прогон. Утверждение — «расхождение
     # ловится, идентичные версии не обвиняются»; негативный контроль внутри
@@ -496,6 +498,7 @@ CASE_TARGET = {
     "transfer-guard": "transfer-check",
     "contract-guard": "contract-check",
     "evidence-index-guard": "evidence-index-check",
+    "hero-path-guard": "hero-path-check",
     # хардкор-аудит C-ABI (дефект #103): публичный интерфейс теперь под покрытием
     "c-abi-null": "c-abi-test",
     "c-abi-hash": "c-abi-threads",

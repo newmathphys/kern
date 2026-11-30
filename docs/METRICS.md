@@ -1,11 +1,11 @@
 # KERN — ЖУРНАЛ ПОКАЗАТЕЛЕЙ (METRICS)
 
-> **Факты (EN/RU, синхронизируются `make sync`):** core <!-- fact:core_tests -->460 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->502 · CHECK <!-- fact:check_targets -->225 · cases <!-- fact:canfail_cases -->272 · anchors <!-- fact:anchors -->229 · registry <!-- fact:registry_targets -->309 · META <!-- fact:meta_targets -->61 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff.
+> **Факты (EN/RU, синхронизируются `make sync`):** core <!-- fact:core_tests -->460 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->502 · CHECK <!-- fact:check_targets -->226 · cases <!-- fact:canfail_cases -->273 · anchors <!-- fact:anchors -->229 · registry <!-- fact:registry_targets -->311 · META <!-- fact:meta_targets -->61 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff.
 
 > Каждая цифра получена ПРОГОНОМ. Ничего не «по памяти». Обновляется по итерациям.
 >
 > **CURRENT STATE (2026-10-20):** v2.5.1 · core <!-- fact:core_tests -->460 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->502 ·
-> CHECK <!-- fact:check_targets -->225/<!-- fact:check_targets -->225 · cases <!-- fact:canfail_cases -->272 · anchors <!-- fact:anchors -->229 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 differential.
+> CHECK <!-- fact:check_targets -->226/<!-- fact:check_targets -->226 · cases <!-- fact:canfail_cases -->273 · anchors <!-- fact:anchors -->229 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 differential.
 > **Журнал ниже — append-only история.** Заголовок «v1.3» относится к 2026-10-10 и
 > НЕ описывает текущее состояние.
 
@@ -5179,7 +5179,7 @@ except subprocess.TimeoutExpired:
 | `z3_bridge.zig:486` `!=->==` | `countZombieChildren` пропускал каталоги `/proc` | **УБИТ** тестом «видит РЕАЛЬНОГО зомби» (спавн `/bin/true` без `wait`) |
 | `proof_check.zig:978` `false->true` | нелинейный операнд литерала принимался | **УБИТ** |
 | `proof_check.zig:1053` `false->true` | обрубок `(mp x)` принимался | **УБИТ** |
-| `proof_check.zig:309` `and->or` | `ruleOf` падал на голове-пустом-списке | **УБИТ** |
+| `proof_check.zig:311` `and->or` | `ruleOf` падал на голове-пустом-списке | **УБИТ** |
 | `proof_check.zig:798` `false->true` | `(symm x)` без пары равенств принимался | **УБИТ** |
 | `proof_check.zig:478` `!=->==` | ОДИНАКОВЫЕ сравнения считались комплементарными | **УБИТ** |
 | `proof_check.zig:1060` `false->true` | посылка с чужой головой принималась | **УБИТ** |
@@ -7341,7 +7341,7 @@ def fp_geq (x y : IeeeFloat) : Bool := (!x.is_nan) && (!y.is_nan) && decide (x.v
 trans* :: (trans* (symm @x273 (= false $x43)) (monotonicity @x270 (= $x43 $x74)) (iff-true @x78 (= $x74 true)) $x224)
 symm   :: (symm @x273 (= false $x43))
 rewrite :: (rewrite (= $x59 $x98))
-unit-resolution :: (unit-resolution (mp @x92 @x226 $x101) (lemma (mp @x225 (rewrite (= $x224 false)) false) $x97) $x93)
+unit-resolution :: (unit-resolution (mp @x92 @x226 $x101) (lemma (mp @x226 (rewrite (= $x224 false)) false) $x97) $x93)
 ```
 
 **Статус:** Пункты 22 и 23 НЕ закрыты. Прогресс: IEEE-754 `213 -> 1`,
@@ -9718,7 +9718,7 @@ ratchet `bare_except_baseline.json` (записано 27).
 
 ---
 
-## §146. АУДИТ ВИТРИНЫ: #224 (счётчики) + #225 (откат вне FAULTABLE)
+## §146. АУДИТ ВИТРИНЫ: #224 (счётчики) + #226 (откат вне FAULTABLE)
 
 **Запрос:** «всё проверяй! ищи проблемы и их решай!»
 
@@ -9755,7 +9755,7 @@ ratchet `bare_except_baseline.json` (записано 27).
 3. **Невакуумность доказана подсадкой:** `999 proven non-vacuous` → `rc=1`;
    `999 объявлений` → `rc=1`. Кейс в харнессе: `не-вакуумных 1 | ВАКУУМНЫХ 0`.
 
-### §146.4 Найдено попутно (дефект #225) — ложное «дерево чистое»
+### §146.4 Найдено попутно (дефект #226) — ложное «дерево чистое»
 
 Кейс `metrics-guard` правит `docs/PROJECT.md`. Файла **не было в `FAULTABLE`**,
 поэтому снимок не снимался и откат не срабатывал — подсадка `**999 объявлений**`
@@ -9775,7 +9775,7 @@ ratchet `bare_except_baseline.json` (записано 27).
 ```
 ядро 401 · KERN-Next 53 · каталог 425 · CHECK 127/127 · кейсов 143
 QEMU 393 passed + 8 skipped = 401 (лог покрывает весь набор)
-entries: #1–#225 · целей 151
+entries: #1–#226 · целей 151
 ```
 
 ### §146.6 Почему #220/#223 проскочили ИМЕННО в CI
@@ -10859,7 +10859,7 @@ Horn-системы. Сверяется СОГЛАСОВАНИЕ вердикт�
 
 **Предохранитель сработал:** первый прогон кейса упал с
 `docs/README.md отсутствует в FAULTABLE — правка НЕ будет откачена!`
-(класс #48/#225) — файл добавлен в `FAULTABLE` с комментарием.
+(класс #48/#226) — файл добавлен в `FAULTABLE` с комментарием.
 
 ---
 
@@ -11405,7 +11405,7 @@ nullish-оператор, а НЕ тернарники. `convert_ternary` счи
 (`throw new` — ДВА слова, поэтому сравнение целой строки не работает).
 
 **Оракул приёмки выполнен:** `cmark-gfm/src` 308 -> **308** (K = 0, C-путь не тронут);
-`toolkit/packages` 458 -> **150** (458 − 309); `lost_real_functions == 0` — удалённые записи
+`toolkit/packages` 458 -> **150** (458 − 311); `lost_real_functions == 0` — удалённые записи
 имеют ШЕСТЬ уникальных имён и все артефакты: `'await '` x195, `'throw new '` x101, `'new '` x6,
 `'throw '` x5, `'await new '` x1, `'private '` x1 (последняя — ПЕРЕИМЕНОВАНИЕ: метод
 `private foo(...)` вернул настоящее имя и настоящие параметры). `io-util.ts` 8 -> 6.

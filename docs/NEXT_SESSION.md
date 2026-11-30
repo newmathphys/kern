@@ -23,7 +23,7 @@ set looked green, because it was the wrong set.
 > attestation verifies with the external key. **`KERN CI` is GREEN** (`verify` success, CAN-FAIL
 > `ВАКУУМНЫХ 0` — both blind cases closed as `#514`). Open technical defects: **0** (`#555` CLOSED: the cause was the GLOBAL limit uplift from `#536`, not the watchdog; after `#554` made it explicit, `kernc prove cwe22_good.smt2` takes 74-77 ms and `make cwe-twins-check` gives J = 1.00, 36/36 in 27 s).
 > `docs/PLAN_NEXT.md`. Numbers below that
-> mention `67a8d43`, `225/225` cases or `68/68` stages are HISTORICAL — the live facts are
+> mention `67a8d43`, `226/226` cases or `68/68` stages are HISTORICAL — the live facts are
 > `docs/facts.json`: core **460**, CHECK **201**, can-fail cases **246**, registry targets **273**,
 > mutation **1597/1597**, Lean theorems **147**. Blind measurement on unfamiliar code: precision
 > **1.00** on 2160 functions of `curl`/`redis`/`tigerbeetle` (`docs/evidence/blind_p1_2026-11-07.log`).
@@ -49,16 +49,16 @@ set looked green, because it was the wrong set.
 > stale in the very commit that adds it (this line was corrected twice already). The
 > authority is `git log -1` and `docs/STATUS.md`, never this line.
 
-> **Facts (EN/RU, kept in sync by `make sync`):** core <!-- fact:core_tests -->460 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->502 · CHECK <!-- fact:check_targets -->225 · cases <!-- fact:canfail_cases -->272 · anchors <!-- fact:anchors -->229 · registry <!-- fact:registry_targets -->309 · META <!-- fact:meta_targets -->61 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff
+> **Facts (EN/RU, kept in sync by `make sync`):** core <!-- fact:core_tests -->460 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->502 · CHECK <!-- fact:check_targets -->226 · cases <!-- fact:canfail_cases -->273 · anchors <!-- fact:anchors -->229 · registry <!-- fact:registry_targets -->311 · META <!-- fact:meta_targets -->61 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff
 
 ## Where we are
 
 | Check | Value |
 |:--|:--|
 | Branch / tree | `main` = `d98953c`, clean |
-| Registry | <!-- fact:registry_targets -->309 targets · **<!-- fact:check_targets -->225/<!-- fact:check_targets -->225 CHECK** · <!-- fact:canfail_cases -->272 non-vacuous cases |
+| Registry | <!-- fact:registry_targets -->311 targets · **<!-- fact:check_targets -->226/<!-- fact:check_targets -->226 CHECK** · <!-- fact:canfail_cases -->273 non-vacuous cases |
 | Release | `v2.8.0` published (4 assets, `artifact-check` chained, `seal` valid) |
-| Open technical defects | **0** (`#555` closed, see above) — queue item 1 (a size filter in `defNormEq`/`bitTautology`) was MEASURED AND REVERTED: `midpoint.rs` 70 s -> 65 s (about 7%) but trusted steps on the official bank went 645 -> 646, i.e. the filter disabled a rule that verified one step on `add_three.4_bit`; the acceptance criterion (`645` unchanged) failed, so the tree is byte-identical to the sealed `67a8d43`. MEASURED CONCLUSION: the dominant cost is the SOLVER, not the checker normalizations. Reference state: `HEAD = 67a8d43`, 68/68 ci-fast stages green, 225/225 non-vacuous cases, attestation verified with the external key |
+| Open technical defects | **0** (`#555` closed, see above) — queue item 1 (a size filter in `defNormEq`/`bitTautology`) was MEASURED AND REVERTED: `midpoint.rs` 70 s -> 65 s (about 7%) but trusted steps on the official bank went 645 -> 646, i.e. the filter disabled a rule that verified one step on `add_three.4_bit`; the acceptance criterion (`645` unchanged) failed, so the tree is byte-identical to the sealed `67a8d43`. MEASURED CONCLUSION: the dominant cost is the SOLVER, not the checker normalizations. Reference state: `HEAD = 67a8d43`, 68/68 ci-fast stages green, 226/226 non-vacuous cases, attestation verified with the external key |
 
 ## MILESTONE 2026-11-24 — closed, circuit waits on external replies
 
@@ -296,7 +296,7 @@ was corrected wherever it disagreed with the code:
    `actions/toolkit` were **CALLS**: in a `.ts` file the groups were taken BY FILE SUFFIX (not by
    the regex that matched) and the fallback `RE_FN_C` matched `await stat(p)` / `throw new Error(...)`.
    The body was cut from the middle of the file → a false `[DEAD BRANCH]` (`io-util.ts: readlink`).
-   Measured: `cmark 308 → 308` (K = 0), `toolkit 458 → 150` (458 − 309), `lost_real_functions == 0`.
+   Measured: `cmark 308 → 308` (K = 0), `toolkit 458 → 150` (458 − 311), `lost_real_functions == 0`.
    **Honest boundary: all past percentages are void** — `58 / 458 = 12.6 %` divided by calls. True:
    `55 / 150 = 36.7 %` of all functions and **`55 / 77 = 71.4 %`** of those WITH branches; on C
    `147 / 182 = 80.8 %`.

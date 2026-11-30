@@ -1,6 +1,6 @@
 # KERN — METRICS JOURNAL
 
-> **Facts (EN/RU, synced by `make sync`):** core <!-- fact:core_tests -->460 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->502 · CHECK <!-- fact:check_targets -->225 · cases <!-- fact:canfail_cases -->272 · anchors <!-- fact:anchors -->229 · registry <!-- fact:registry_targets -->309 · META <!-- fact:meta_targets -->61 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff.
+> **Facts (EN/RU, synced by `make sync`):** core <!-- fact:core_tests -->460 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->502 · CHECK <!-- fact:check_targets -->226 · cases <!-- fact:canfail_cases -->273 · anchors <!-- fact:anchors -->229 · registry <!-- fact:registry_targets -->311 · META <!-- fact:meta_targets -->61 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff.
 
 > **Note on quoted tool output.** KERN's tools print their verdicts in Russian; lines quoted verbatim (e.g. `[dbg-ur] посылок: …`, `0 паник`) are kept byte-for-byte, because the can-fail gates match those exact strings. Everything else in this file is English.
 
@@ -10,7 +10,7 @@
 > original remains the source of truth for historical sections.
 >
 > **CURRENT STATE (2026-10-20):** v2.5.1 · core <!-- fact:core_tests -->460 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->502 ·
-> CHECK <!-- fact:check_targets -->225/<!-- fact:check_targets -->225 · cases <!-- fact:canfail_cases -->272 · anchors <!-- fact:anchors -->229 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 differential.
+> CHECK <!-- fact:check_targets -->226/<!-- fact:check_targets -->226 · cases <!-- fact:canfail_cases -->273 · anchors <!-- fact:anchors -->229 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 differential.
 > **The journal below is append-only history.** The `v1.3` heading refers to 2026-10-10
 > and does NOT describe the current state.
 
@@ -2400,7 +2400,7 @@ correct returns **2**.
 
 ---
 
-### 69. Showcase audit: #224 (counters) + #225 (rollback outside FAULTABLE)
+### 69. Showcase audit: #224 (counters) + #226 (rollback outside FAULTABLE)
 
 Every public surface was compared against a **measurable** source:
 `docs/evidence/core_tests.log`, `kern_next_tests.log`, `cross_arch.log`, the
@@ -2420,7 +2420,7 @@ new guard **`tools/check_metrics_consistency.py`** (`make metrics-guard`, case
 (`passed + skipped == core`). Non-vacuity proven by injection: `999 proven
 non-vacuous` -> `rc=1`, `999 объявлений` -> `rc=1`.
 
-**#225 — false "tree clean":** the `metrics-guard` case edits `docs/PROJECT.md`,
+**#226 — false "tree clean":** the `metrics-guard` case edits `docs/PROJECT.md`,
 which was **not in `FAULTABLE`**: no snapshot, no rollback, injection stayed in
 the tree while `verify_restored()` (FAULTABLE-only) reported "[OK] tree clean".
 Root cause: `patch()` refuses files outside `FAULTABLE`, `touch()` accepted them
@@ -3454,7 +3454,7 @@ keeping the file) - **PASS, non-vacuous, rc=2 in 0 s**.
 of the description - a description is prose and cannot be checked by machine.
 
 **A guard fired:** the first case run failed with `docs/README.md missing from
-FAULTABLE - the edit will NOT be reverted!` (class #48/#225) - the file was added
+FAULTABLE - the edit will NOT be reverted!` (class #48/#226) - the file was added
 to `FAULTABLE` with a comment.
 
 ---
@@ -4008,7 +4008,7 @@ The "function" body was cut from the middle of the file - hence the FALSE ACCUSA
 SLOT** (`throw new` is TWO words, so a whole-string comparison does not work).
 
 **The acceptance oracle is met:** `cmark-gfm/src` 308 -> **308** (K = 0, the C path is untouched);
-`toolkit/packages` 458 -> **150** (458 - 309); `lost_real_functions == 0` - the removed entries carry
+`toolkit/packages` 458 -> **150** (458 - 311); `lost_real_functions == 0` - the removed entries carry
 SIX unique names and all are artefacts: `'await '` x195, `'throw new '` x101, `'new '` x6,
 `'throw '` x5, `'await new '` x1, `'private '` x1 (the last is a RENAME: `private foo(...)` got its
 real name and real parameters back). `io-util.ts` 8 -> 6.

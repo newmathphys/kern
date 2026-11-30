@@ -1357,6 +1357,15 @@ docs-map-check:
 # ИНДЕКС ДОКАЗАТЕЛЬСТВ: для каждой цели — spec -> can-fail case -> witness ->
 #     evidence -> status. Статус ВЫЧИСЛЯЕТСЯ из данных. --strict требует, чтобы ни
 #     одна проверочная цель не осталась без кейса (сейчас 224/224).
+# HERO PATH: сквозной интеграционный тест контура (находка -> физическое
+#     воспроизведение -> SARIF -> блокировка merge). Лог в docs/evidence/hero_path.log
+#     стабилен (без времён и путей), поэтому --check сравнивает его с прогоном.
+.PHONY: hero-path hero-path-check
+hero-path:
+	@"$(PYTHON)" tools/hero_path.py
+hero-path-check:
+	@"$(PYTHON)" tools/hero_path.py --check
+
 .PHONY: evidence-index evidence-index-check
 evidence-index:
 	@"$(PYTHON)" tools/gen_evidence_index.py

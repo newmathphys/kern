@@ -1,8 +1,8 @@
 {
   "schema": "kern-trust-scorecard/1",
   "repo": "kern",
-  "commit": "e84746d5",
-  "code_hash": "sha256:6c5c7feaf68e4c91a02be5f716b2b79e9e68e88fc23f383b69f886d37e99dc1e",
+  "commit": "52c84f78",
+  "code_hash": "sha256:94252fbfc5a7d9bc3e8c8c26fb8ec1781c0905ca4f79fed9d76206bf6600e15e",
   "score": 99,
   "grade": "A+",
   "breakdown": {
@@ -27,7 +27,7 @@
     "by_category": {
       "zig": 123,
       "lean": 9,
-      "python": 333,
+      "python": 334,
       "c11": 61,
       "rust": 22,
       "go": 1,
@@ -35,7 +35,7 @@
       "wasm": 2
     },
     "skipped": 4,
-    "total": 556,
+    "total": 557,
     "blind_spot_native_formal": 134
   },
   "mcp": {
@@ -55,9 +55,9 @@
     "attestation": true
   },
   "metrics": {
-    "check_targets": 225,
-    "check_covered": 225,
-    "canfail_cases": 272,
+    "check_targets": 226,
+    "check_covered": 226,
+    "canfail_cases": 273,
     "mutation": "100.0% (40/40) (канонический стратифицированный срез)",
     "qemu": "443 passed / 8 skipped / 0 failed"
   },

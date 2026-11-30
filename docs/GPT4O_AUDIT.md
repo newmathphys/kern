@@ -478,7 +478,7 @@ reference with `tools/kern_contracts.py --diff-equiv` (alpha-normalisation #715)
 | `Mbpp/269` | 0.78 | SKIP | [UNKNOWN] ascii_value: тело содержит абстракцию (_havoc_k) — расхождение НЕДОКАЗУЕМО в этой модели ( |
 | `Mbpp/270` | 0.85 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
 | `Mbpp/271` | 0.97 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
-| `Mbpp/272` | 0.86 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
+| `Mbpp/273` | 0.86 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
 | `Mbpp/273` | 0.62 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
 | `Mbpp/274` | 0.51 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
 | `Mbpp/276` | 0.76 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
@@ -505,7 +505,7 @@ reference with `tools/kern_contracts.py --diff-equiv` (alpha-normalisation #715)
 | `Mbpp/305` | 0.94 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
 | `Mbpp/306` | 0.75 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
 | `Mbpp/308` | 0.76 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
-| `Mbpp/309` | 0.72 | DIVERGED | [КОНТРПРИМЕР] _arg0 = 1, res_new = -4611686018427387904, res_old = 2, _arg1 = 2 |
+| `Mbpp/311` | 0.72 | DIVERGED | [КОНТРПРИМЕР] _arg0 = 1, res_new = -4611686018427387904, res_old = 2, _arg1 = 2 |
 | `Mbpp/310` | 0.77 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
 | `Mbpp/311` | 0.91 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
 | `Mbpp/312` | 0.96 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
@@ -917,7 +917,7 @@ reference with `tools/kern_contracts.py --diff-equiv` (alpha-normalisation #715)
 | `Mbpp/222` | 0.67 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
 | `Mbpp/223` | 0.67 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
 | `Mbpp/224` | 0.33 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
-| `Mbpp/225` | 0.67 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
+| `Mbpp/226` | 0.67 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
 | `Mbpp/226` | 0.67 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
 | `Mbpp/227` | 0.67 | SKIP | [!] нет одноимённых функций в подмножестве — сравнивать нечего |
 | `Mbpp/228` | 0.67 | SKIP |       - all_Bits_Set_In_The_Given_Range: бинарный оператор (только + - * / // %) |
@@ -951,7 +951,7 @@ reference with `tools/kern_contracts.py --diff-equiv` (alpha-normalisation #715)
 | `Mbpp/265` | 0.33 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
 | `Mbpp/266` | 0.33 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
 | `Mbpp/268` | 0.67 | DIVERGED | [КОНТРПРИМЕР] _arg0 = 0, res_old = 1, res_new = 0 |
-| `Mbpp/272` | 0.33 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
+| `Mbpp/273` | 0.33 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
 | `Mbpp/275` | 0.67 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
 | `Mbpp/277` | 0.33 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
 | `Mbpp/278` | 0.67 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
@@ -983,7 +983,7 @@ reference with `tools/kern_contracts.py --diff-equiv` (alpha-normalisation #715)
 | `Mbpp/305` | 0.67 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
 | `Mbpp/306` | 0.67 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
 | `Mbpp/308` | 0.67 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
-| `Mbpp/309` | 0.67 | DIVERGED | [КОНТРПРИМЕР] res_new = -1, _arg0 = -1, _arg1 = 0, res_old = 0 |
+| `Mbpp/311` | 0.67 | DIVERGED | [КОНТРПРИМЕР] res_new = -1, _arg0 = -1, _arg1 = 0, res_old = 0 |
 | `Mbpp/310` | 0.67 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
 | `Mbpp/311` | 0.67 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |
 | `Mbpp/312` | 0.67 | OUT_OF_DOMAIN | списки/строки/циклы — вне модели KERN |

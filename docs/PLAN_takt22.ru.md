@@ -11,7 +11,7 @@
 > `docs/NEXT_SESSION.ru.md` (передача дел) → **этот файл** (работа) →
 > `docs/CAPABILITY_MATRIX.ru.md` (что доказано и чего каждое доказательство НЕ показывает).
 
-> **Факты (EN/RU, синхронизируются `make sync`):** core <!-- fact:core_tests -->460 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->502 · CHECK <!-- fact:check_targets -->225 · cases <!-- fact:canfail_cases -->272 · anchors <!-- fact:anchors -->229 · registry <!-- fact:registry_targets -->309 · META <!-- fact:meta_targets -->61 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff
+> **Факты (EN/RU, синхронизируются `make sync`):** core <!-- fact:core_tests -->460 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->502 · CHECK <!-- fact:check_targets -->226 · cases <!-- fact:canfail_cases -->273 · anchors <!-- fact:anchors -->229 · registry <!-- fact:registry_targets -->311 · META <!-- fact:meta_targets -->61 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff
 
 ---
 
@@ -348,11 +348,11 @@ grep -hoE 'if \([A-Za-z_][A-Za-z0-9_]* *(&|\||\^|<<|>>) *[^)]*\)' \
 
 ### 7.3 Критерий приёмки (выполнен)
 
-**`total` обязан стать РОВНО `150` (toolkit, после #410: 458 − 309 артефактов) и `308` (cmark, K=0)** — это регрессионный оракул,
+**`total` обязан стать РОВНО `150` (toolkit, после #410: 458 − 311 артефактов) и `308` (cmark, K=0)** — это регрессионный оракул,
 и он же поймает ошибку миграции на `tree-sitter`.
 
 ИЗМЕРЕНО (`8a509fd`): `cmark-gfm/src` **308** (K = 0 — C-путь не тронут), `toolkit/packages`
-**150** (458 − 309), `lost_real_functions == 0`. Удалённые записи — шесть уникальных имён,
+**150** (458 − 311), `lost_real_functions == 0`. Удалённые записи — шесть уникальных имён,
 и все артефакты: `'await '` x195, `'throw new '` x101, `'new '` x6, `'throw '` x5,
 `'await new '` x1, `'private '` x1.
 
