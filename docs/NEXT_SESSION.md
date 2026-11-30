@@ -1,5 +1,24 @@
 # Resuming work on KERN: handoff (base slice of tack 2.3)
 
+## BEFORE YOU PUSH (added 2026-11-30, measured the hard way)
+
+Run **exactly what CI runs**, not a list from memory:
+
+```bash
+PATH="$PWD/.venv/bin:$PATH" ZIG_DIR=/path/to/zig-0.17 ./tools/ci.sh --fast
+```
+
+Both environment variables are required and cost two failed attempts to discover:
+without `ZIG_DIR` the pip package `ziglang` 0.13 is picked up and the build dies with
+`root_module`; without the venv on `PATH` the contour stops at `#634: z3 недоступен`.
+A full local pass prints `ВСЁ ЗЕЛЁНОЕ`, `111` stages, `rc=0`.
+
+The reason for this rule is concrete: within one session CI went red **four separate
+times** on checks that a local run would have caught instantly — the showcase counter
+(302→305), the fail anchors (226→228), the capability map (unclassified targets) and the
+`scorecard.json` `code_hash` four times over the project's life. Each time the local gate
+set looked green, because it was the wrong set.
+
 > **CURRENT STATE (v2.8.2, 2026-11-07).** Release `v2.8.2` is published; `HEAD` is sealed and the
 > attestation verifies with the external key. **`KERN CI` is GREEN** (`verify` success, CAN-FAIL
 > `ВАКУУМНЫХ 0` — both blind cases closed as `#514`). Open technical defects: **0** (`#555` CLOSED: the cause was the GLOBAL limit uplift from `#536`, not the watchdog; after `#554` made it explicit, `kernc prove cwe22_good.smt2` takes 74-77 ms and `make cwe-twins-check` gives J = 1.00, 36/36 in 27 s).
