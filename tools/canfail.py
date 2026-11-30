@@ -631,6 +631,18 @@ FAULTABLE = [
     "examples/self_verify.zig",
     "examples/edge_cases.zig",
     "examples/edge_cases.py",
+
+    # ОКНО №38: кейсы новых ворот (contract/evidence/hero/transfer/matrix/hunt)
+    # патчат ЭТИ генераторы. ИЗМЕРЕНО в CI 46453098570: без записи в FAULTABLE
+    # кейсы честно отказывались работать («правка НЕ будет откачена»), и шаг
+    # CAN-FAIL падал на них — то есть защита сработала, но список отстал.
+    "tools/gen_contract.py",
+    "tools/gen_evidence_index.py",
+    "tools/gen_transfer_bundle.py",
+    "tools/hero_path.py",
+    "tools/env_snapshot.py",
+    "tools/nightly_hunter.py",
+    "tools/hunt_filter.py",
 ]
 
 
