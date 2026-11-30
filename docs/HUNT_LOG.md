@@ -198,3 +198,11 @@ repositories as `needs_disclosure` instead of blocking them. The Bevy PR itself 
 brought in line: the description was rewritten with an explicit disclosure section, a statement
 that the text was AI-drafted and reviewed line by line, and an offer to replace it if the
 maintainers prefer a hand-written one.
+**Math and economics laws were not in the night either (fixed 2026-11-30).** `law_hunter`
+carries Python laws for money, splitting and clamping (`check_money_class`, `check_split`,
+`check_clamp`, reached through `hunt_package`), and the nightly contour called **only the Rust
+laws**. So the class that produced the Zed/Woxi-style findings was absent from the 24 targets a
+night, while the shard topics were literally `backtesting`, `financial-analysis`,
+`technical-indicators`. Wired now, together with the fourth Rust law (`check_rust_eq_ord`, also
+missing). Calibrated by a positive control that must fire: a `Money.allocate` that drops the
+remainder gives `100.00 / [1,1,1] -> 99.99 != 100.00 (потеря/размазывание)`.

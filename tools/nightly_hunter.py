@@ -400,7 +400,7 @@ def hunt_repo(repo: str, work_root: Path, max_files: int = 40) -> dict:
                 _src = ""
             if _src:
                 for _law in (LH.check_rust_eq_hash, LH.check_rust_derive_ord,
-                             LH.check_rust_ord_non_total):
+                             LH.check_rust_ord_non_total, LH.check_rust_eq_ord):
                     try:
                         for it in _law(_src):
                             items.append({"level": "LAW_CANDIDATE", "file": str(
@@ -445,6 +445,24 @@ def hunt_repo(repo: str, work_root: Path, max_files: int = 40) -> dict:
                 items.append({"level": "SMT_CANDIDATE", "file": str(p.relative_to(dest)),
                               "line": f["line"], "fn": f["fn"], "detail": f["kind"],
                               "model": f.get("model") or {}})
+    # ЗАКОНЫ МАТЕМАТИКИ И ЭКОНОМИКИ (окно №38): деньги, деление суммы, clamp.
+    # ИЗМЕРЕНО: ночь звала ТОЛЬКО Rust-законы, а Python-законы (check_money_class,
+    # check_split, check_clamp через hunt_package) не вызывались НИ РАЗУ, хотя именно
+    # они отвечают на вопрос «правильно ли делится сумма/округляется/зажимается».
+    try:
+        for _init in sorted(dest.rglob("__init__.py"))[:6]:
+            _pkgdir = _init.parent
+            if any(x in _pkgdir.parts for x in ("tests", "test", "docs", "bin")):
+                continue
+            _res = LH.hunt_package(_pkgdir, _pkgdir.name)
+            for _f in (_res.get("findings") or []):
+                items.append({"level": "LAW_CANDIDATE",
+                              "file": str(Path(_pkgdir.name) / "__init__.py"),
+                              "line": 0, "fn": str(_f.get("symbol", "")),
+                              "detail": "%s :: закон математики/экономики" % _f.get("law"),
+                              "model": {}})
+    except Exception as exc:  # noqa: BLE001 — импорт чужого пакета бывает любым
+        errors += 1
     (work_root / repo.replace("/", "__") / "w").mkdir(parents=True, exist_ok=True)
     return {"repo": repo, "sha": sha, "error": "", "items": items,
             "errors": errors, "artifacts": artifacts, "suppressed": suppressed,
