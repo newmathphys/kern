@@ -5286,6 +5286,26 @@ def guard_dirty_faultable() -> int:
     return 1
 
 
+def _case_of_line(lineno: int) -> str:
+    """Имя кейса, в теле которого находится строка `lineno` (для диагностики якорей)."""
+    import ast as _ast
+    src = Path(__file__).read_text(encoding="utf-8")
+    best = "?"
+    for node in _ast.walk(_ast.parse(src)):
+        if isinstance(node, _ast.FunctionDef) and node.lineno <= lineno <= (node.end_lineno or node.lineno):
+            best = node.name
+    return best
+
+
+def _worktree_sha() -> str:
+    """Коммит, на котором реально исполняется проверка (worktree или рабочее дерево)."""
+    try:
+        return subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"],
+                                     text=True, timeout=20).strip()
+    except Exception:  # noqa: BLE001 — без git просто скажем «неизвестно»
+        return "неизвестном коммите"
+
+
 def check_anchors() -> int:
     """Проверить, что ВСЕ литеральные якоря canfail применимы к текущим файлам.
 
@@ -5322,12 +5342,26 @@ def check_anchors() -> int:
     if bad:
         print("[!] ЯКОРЯ НЕ ПРИМЕНИМЫ — кейсы ОШИБНУТСЯ (дефект #113):")
         for f, ln, frag in bad:
-            print(f"      {f} (canfail.py:{ln}): {frag!r}")
+            # ДИАГНОСТИКА ПЕРЕПИСАНА (2026-11-30, стоили полчаса): печаталось только
+            # «target: <текст якоря>», и было непонятно, чей это текст и какой кейс
+            # сломан. Теперь печатается кейс, файл кейса, номер строки и САМ ЯКОРЬ,
+            # плюс первая строка цели для сравнения.
+            print(f"      КЕЙС: {_case_of_line(ln)}  (canfail.py:{ln})")
+            print(f"      ЦЕЛЬ: {f}")
+            print(f"      ЯКОРЬ, которого нет в цели: {frag!r}")
+            _t = ROOT / f
+            if _t.is_file():
+                print(f"      ФАЙЛ ЦЕЛИ начинается так: "
+                      f"{_t.read_text(encoding=chr(34)+chr(117)+chr(116)+chr(102)+chr(45)+chr(56)+chr(34), errors=chr(34)+chr(114)+chr(101)+chr(112)+chr(108)+chr(97)+chr(99)+chr(101)+chr(34)).splitlines()[0][:60]!r}")
         print("      Поправьте якорь под текущий код ЛИБО сделайте его "
               "динамическим (см. readme_hash_anchor).")
         return 1
+    # ЯВНО НАЗЫВАЕМ, ЧТО ПРОВЕРЯЛОСЬ (2026-11-30, стоили полчаса): canfail может
+    # исполняться в git-worktree от HEAD, и тогда правки в рабочем дереве НЕ ВИДНЫ.
+    # Без этой строки отчёт выглядит свежим, а относится к коммиту.
+    _sha = _worktree_sha()
     print(f"[OK] якоря применимы: {total} литеральных "
-          f"(динамические проверяются в рантайме)")
+          f"(динамические проверяются в рантайме); проверено на {_sha}")
     return 0
 
 
