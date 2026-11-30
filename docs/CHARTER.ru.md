@@ -97,8 +97,8 @@ make charter-selftest       # ломает закон и требует, что�
 
 <!-- fact:core_tests -->460 теста ядра · <!-- fact:next_tests -->53 next ·
 <!-- fact:catalog -->502 каталог · <!-- fact:check_targets -->226 CHECK ·
-<!-- fact:canfail_cases -->273 can-fail кейсов · <!-- fact:anchors -->229 якорей ·
-<!-- fact:registry_targets -->311 цели · <!-- fact:meta_targets -->61 META ·
+<!-- fact:canfail_cases -->273 can-fail кейсов · <!-- fact:anchors -->231 якорей ·
+<!-- fact:registry_targets -->311 цели · <!-- fact:meta_targets -->62 META ·
 <!-- fact:lean_theorems -->147 теоремы Lean ·
 QuixBugs <!-- fact:quixbugs.smt -->6/40 формально SMT ·
 <!-- fact:quixbugs.differential -->40/40 живой дифференциал.

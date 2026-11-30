@@ -15,7 +15,7 @@
 | MEASURE | 4 | cannot fail — therefore not a proof |
 | BUILD | <!-- fact:build_targets -->14 | L0 only: it compiles |
 | EXTERNAL | 5 | third-party / cross-architecture |
-| META | <!-- fact:meta_targets -->61 | harness, generators, guards |
+| META | <!-- fact:meta_targets -->62 | harness, generators, guards |
 
 Can-fail cases: **<!-- fact:canfail_cases -->273**, of which
 **226/226** CHECK targets have a non-vacuous "can fail" proof.
@@ -31,7 +31,7 @@ Can-fail cases: **<!-- fact:canfail_cases -->273**, of which
 | Mutations killed | <!-- fact:mutation_sites -->1688 / 1688 across 21 files |
 | Cross-architecture | <!-- fact:cross_arch_passed -->443 passed / <!-- fact:cross_arch_skipped -->8 skipped / 0 failed |
 | QuixBugs | <!-- fact:quixbugs.smt -->6/40 formal SMT · <!-- fact:quixbugs.differential -->40/40 live differential (29 value + 10 crash + 1 hang) · <!-- fact:quixbugs.explored -->0 EXPLORED |
-| Literal anchors | <!-- fact:anchors -->229 |
+| Literal anchors | <!-- fact:anchors -->231 |
 | Version | `v2.8.26` |
 
 ## Defect journal

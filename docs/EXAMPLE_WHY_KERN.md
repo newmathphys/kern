@@ -150,9 +150,9 @@ subset. It is a **scalpel plus a turnstile**:
 | Test catalog | <!-- fact:catalog -->502 |
 | CHECK targets | <!-- fact:check_targets -->226 |
 | can-fail cases | <!-- fact:canfail_cases -->273 |
-| Literal anchors | <!-- fact:anchors -->229 |
+| Literal anchors | <!-- fact:anchors -->231 |
 | Registry targets | <!-- fact:registry_targets -->311 |
 | Lean theorems | <!-- fact:lean_theorems -->147 |
 | QuixBugs (SMT) | <!-- fact:quixbugs.smt -->6 |
 | QuixBugs (differential) | <!-- fact:quixbugs.differential -->40 |
-| META targets | <!-- fact:meta_targets -->61 |
+| META targets | <!-- fact:meta_targets -->62 |

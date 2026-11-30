@@ -15,7 +15,7 @@
 | MEASURE | 4 | упасть не могут — значит не доказательство |
 | BUILD | <!-- fact:build_targets -->14 | только L0: компилируется |
 | EXTERNAL | 5 | сторонние / кросс-архитектура |
-| META | <!-- fact:meta_targets -->61 | харнесс, генераторы, стражи |
+| META | <!-- fact:meta_targets -->62 | харнесс, генераторы, стражи |
 
 Can-fail кейсов: **<!-- fact:canfail_cases -->273**, из них у
 **226/226** CHECK-целей есть невакуумное доказательство «может упасть».
@@ -31,7 +31,7 @@ Can-fail кейсов: **<!-- fact:canfail_cases -->273**, из них у
 | Убито мутаций | <!-- fact:mutation_sites -->1688 / 1688 в 21 файлах |
 | Кросс-архитектура | <!-- fact:cross_arch_passed -->443 прошло / <!-- fact:cross_arch_skipped -->8 пропущено / 0 провалов |
 | QuixBugs | <!-- fact:quixbugs.smt -->6/40 формально SMT · <!-- fact:quixbugs.differential -->40/40 живой дифференциал (29 значение + 10 падение + 1 зависание) · <!-- fact:quixbugs.explored -->0 EXPLORED |
-| Литеральных якорей | <!-- fact:anchors -->229 |
+| Литеральных якорей | <!-- fact:anchors -->231 |
 | Версия | `v2.8.26` |
 
 ## Журнал дефектов

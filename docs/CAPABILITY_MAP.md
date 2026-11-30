@@ -276,5 +276,5 @@ Targets in the map: **227**; class CHECK in `registry.py`: **227**;
 
 core <!-- fact:core_tests -->460 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->502 ·
 CHECK targets <!-- fact:check_targets -->226 · can-fail cases <!-- fact:canfail_cases -->273 ·
-anchors <!-- fact:anchors -->229 · registry targets <!-- fact:registry_targets -->311 · META <!-- fact:meta_targets -->61 ·
+anchors <!-- fact:anchors -->231 · registry targets <!-- fact:registry_targets -->311 · META <!-- fact:meta_targets -->62 ·
 Lean theorems <!-- fact:lean_theorems -->147 · QuixBugs SMT <!-- fact:quixbugs.smt -->6 · QuixBugs differential <!-- fact:quixbugs.differential -->40

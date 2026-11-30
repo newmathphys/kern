@@ -70,9 +70,9 @@
 
 <!-- fact:core_tests -->460 тестов ядра · <!-- fact:next_tests -->53 тестов next ·
 <!-- fact:catalog -->502 каталог · <!-- fact:check_targets -->226 CHECK ·
-<!-- fact:canfail_cases -->273 кейса can-fail · <!-- fact:anchors -->229 якорей ·
+<!-- fact:canfail_cases -->273 кейса can-fail · <!-- fact:anchors -->231 якорей ·
 <!-- fact:registry_targets -->311 целей реестра ·
-<!-- fact:meta_targets -->61 мета · <!-- fact:lean_theorems -->147 теоремы Lean ·
+<!-- fact:meta_targets -->62 мета · <!-- fact:lean_theorems -->147 теоремы Lean ·
 QuixBugs: <!-- fact:quixbugs.smt -->6 доказуемых SMT ·
 <!-- fact:quixbugs.differential -->40 дифференциальных пар.
 

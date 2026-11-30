@@ -155,9 +155,9 @@ KERN — не сканер. Он не найдёт баги в репозито�
 | Каталог тестов | <!-- fact:catalog -->502 |
 | CHECK-целей | <!-- fact:check_targets -->226 |
 | can-fail кейсов | <!-- fact:canfail_cases -->273 |
-| Литеральных якорей | <!-- fact:anchors -->229 |
+| Литеральных якорей | <!-- fact:anchors -->231 |
 | Целей в реестре | <!-- fact:registry_targets -->311 |
 | Теорем Lean | <!-- fact:lean_theorems -->147 |
 | QuixBugs (SMT) | <!-- fact:quixbugs.smt -->6 |
 | QuixBugs (дифференциальный) | <!-- fact:quixbugs.differential -->40 |
-| META-целей | <!-- fact:meta_targets -->61 |
+| META-целей | <!-- fact:meta_targets -->62 |
