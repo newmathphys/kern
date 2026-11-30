@@ -4541,12 +4541,17 @@ def case_lia_soundness():
 
 
 def case_matrix_guard():
-    """МАТРИЦА перестала замечать дрейф окружения -> гейт обязан покраснеть."""
-    patch("tools/env_snapshot.py",
-          "               or _VOLATILE.sub(\"<t>\", (ROOT / n).read_text(encoding=\"utf-8\"))",
-          "               or False  # ЛОМАЕМ: содержимое не сравнивается")
-    return "make matrix-check"
+    """МАТРИЦА перестала совпадать с деревом -> гейт обязан покраснеть.
 
+    Саботаж БЕЗ якоря: портим сам артефакт (факты в JSON), а не код детектора.
+    Якорная подсадка здесь дважды оказывалась хрупкой (нашёл собственный гейт).
+    """
+    import json as _json
+    tmp = ROOT / "docs" / "compatibility.json"
+    d = _json.loads(tmp.read_text(encoding="utf-8"))
+    d["facts_measured_here"] = {"version": "broken"}
+    tmp.write_text(_json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    return "make matrix-check"
 
 def case_hero_path_guard():
     """ЦЕПОЧКА перестала быть цепочкой: стадия «отчёт» больше не проверяет SARIF ->

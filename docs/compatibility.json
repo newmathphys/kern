@@ -1,6 +1,6 @@
 {
  "schema": "kern.compatibility/1",
- "generated_at": "2026-11-30T15:10:40Z",
+ "generated_at": "2026-11-30T15:18:04Z",
  "generator": "tools/env_snapshot.py",
  "have": {
   "z3": false,
@@ -23,6 +23,7 @@
   "z3",
   "z3 (python module)"
  ],
+ "out_of_policy": [],
  "stage_dependencies": {
   "xray (C/Python/Rust)": [
    "kernc",

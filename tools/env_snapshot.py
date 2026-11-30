@@ -26,6 +26,15 @@ OUT_MD = ROOT / "docs" / "COMPATIBILITY.md"
 OUT_JSON = ROOT / "docs" / "compatibility.json"
 SCHEMA = "kern.compatibility/1"
 
+SUPPORTED = {
+    # ПОЛИТИКА СОВМЕСТИМОСТИ, а не факт прохождения: диапазоны, вне которых проект
+    # не обещает ни чисел, ни вердиктов. Проверяются гейтом matrix-check.
+    "python": (3, 11, "min"),      # интерпретатор контрольных прогонов
+    "zig": (0, 17, "exact"),       # ядро собрано этим; 0.13 ломает сборку (root_module)
+    "gcc": (11, 0, "min"),         # confirm_c: -fsanitize=signed-integer-overflow
+    "rustc": (1, 70, "min"),       # confirm_rust: edition 2021
+}
+
 STAGE_DEPS = {
     "xray (C/Python/Rust)": ["kernc", "z3"],
     "live_replay (Python)": ["z3"],
@@ -43,6 +52,36 @@ def _ver(cmd: list) -> str:
         return line[0][:80] if line else ""
     except Exception:  # noqa: BLE001
         return ""
+
+
+def _num(txt: str):
+    import re as _re
+    m = _re.search(r"(\d+)\.(\d+)", txt or "")
+    return (int(m.group(1)), int(m.group(2))) if m else None
+
+
+def _out_of_policy(versions: dict, missing: list) -> list:
+    """Какие инструменты ВНЕ политики совместимости (пусто = всё в диапазоне)."""
+    bad = []
+    for tool, (maj, mi, kind) in SUPPORTED.items():
+        key = {"python": "python", "zig": "kernc", "gcc": "gcc", "rustc": "rustc"}[tool]
+        txt = versions.get(key, "")
+        # ЗАМЕР ПОЙМАЛ СВОЮ ЖЕ ОШИБКУ: `kernc --version` печатает «v2.8.26 (Zig 0.17.0)»,
+        # и первый же числовой шаблон давал 2.8 вместо 0.17 — политика «падала» на
+        # здоровом окружении. Для zig берём число ПОСЛЕ слова Zig.
+        if tool == "zig":
+            import re as _re
+            _m = _re.search(r"Zig\s+(\d+)\.(\d+)", txt or "")
+            got = (int(_m.group(1)), int(_m.group(2))) if _m else None
+        else:
+            got = _num(txt)
+        if got is None:
+            bad.append("%s: версия не определена (SKIP стадий, зависящих от неё)" % tool)
+            continue
+        ok = (got == (maj, mi)) if kind == "exact" else (got >= (maj, mi))
+        if not ok:
+            bad.append("%s: %d.%d вне политики (%s %d.%d)" % (tool, got[0], got[1], kind, maj, mi))
+    return bad
 
 
 def collect() -> dict:
@@ -65,6 +104,8 @@ def collect() -> dict:
         "cargo": _ver(["cargo", "--version"]),
     }
     missing = [k for k, v in have.items() if not v]
+    out_of_policy = _out_of_policy(versions, missing)
+
     facts = json.loads((ROOT / "docs" / "facts.json").read_text(encoding="utf-8"))
     present = {k.split(" (")[0] for k, v in have.items() if v}
     return {
@@ -74,6 +115,7 @@ def collect() -> dict:
         "have": have,
         "versions": versions,
         "missing": missing,
+        "out_of_policy": out_of_policy,
         "stage_dependencies": STAGE_DEPS,
         "facts_measured_here": {
             "version": facts.get("version"),
@@ -99,6 +141,8 @@ file disagrees with the machine.
 {tools}
 
 **Missing here:** {missing}
+
+**Out of the supported policy:** {policy}
 
 ## What each stage needs
 
@@ -136,7 +180,9 @@ def _render(d: dict) -> str:
                      for s, deps in d["stage_dependencies"].items())
     facts = NL.join("| `%s` | %s |" % (k, v) for k, v in d["facts_measured_here"].items())
     return _MD.format(gen=d["generator"], when=d["generated_at"], tools=tools,
-                      missing=", ".join(d["missing"]) or "—", stages=stages, facts=facts)
+                      missing=", ".join(d["missing"]) or "—",
+                      policy="; ".join(d.get("out_of_policy") or []) or "nothing — every tool matches `SUPPORTED`",
+                      stages=stages, facts=facts)
 
 
 _VOLATILE = re.compile(r"20\d\d-\d\d-\d\dT\d\d:\d\d:\d\dZ")
@@ -170,6 +216,9 @@ def main(argv: list[str]) -> int:
             bad.append("docs/COMPATIBILITY.md")
         if bad:
             print("[FAIL] матрица разошлась с окружением: %s — `make matrix`" % ", ".join(bad))
+            return 1
+        if d.get("out_of_policy"):
+            print("[FAIL] окружение ВНЕ политики совместимости: %s" % "; ".join(d["out_of_policy"]))
             return 1
         print("[OK] матрица соответствует окружению (нет: %s)"
               % (", ".join(d["missing"]) or "всё на месте"))
