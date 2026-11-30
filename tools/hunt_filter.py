@@ -41,6 +41,14 @@ _POLICY_BAN = re.compile(
     r"|(?:reject|close|ignore)\s+(?:all\s+)?(?:ai|llm|automated)[\s-]*generated)",
     re.I)
 
+# ТРЕБОВАНИЕ РАСКРЫТИЯ (ИЗМЕРЕНО на bevyengine/bevy, PR #26727): политика МОЖЕТ
+# разрешать помощь ИИ, но требовать её раскрытия. Наш фильтр этого не видел — он знал
+# только запреты, — и отчёт мог уйти без обязательного абзаца о disclosure.
+_DISCLOSURE = re.compile(
+    r"(must be disclosed|disclose[d]?\s+(?:any\s+)?(?:use\s+of\s+)?ai|ai\s+usage\s+must\s+be"
+    r"|policy\s+regarding\s+ai|ai\s+policy|use\s+of\s+ai\s+must\s+be\s+disclosed"
+    r"|раскрыт\w*\s+(?:использование\s+)?ии)", re.I)
+
 # Внутреннее противоречие: проверка аргумента ГДЕ-ТО в файле.
 _GUARD = re.compile(r"(raise\s+ValueError|period\s*<\s*1|period\s*<=\s*0"
                     r"|if\s+period\s*<\s*1|assert\s+period|period\s*>\s*0)")
@@ -80,6 +88,16 @@ def policy_verdict(text: str) -> str:
         return ""
     frag = " ".join(m.group(0).split())[:90]
     return f"политика репозитория запрещает: «{frag}»"
+
+
+def disclosure_required(text: str) -> str:
+    """Причина «нужен абзац о раскрытии ИИ» или пусто. Это НЕ запрет:
+    bevy разрешает помощь ИИ и требует её раскрыть — разные вещи, и путать их
+    значило бы либо терять годные отчёты, либо отправлять их без disclosure."""
+    m = _DISCLOSURE.search(text or "")
+    if not m:
+        return ""
+    return "политика требует раскрытия ИИ: «%s»" % " ".join(m.group(0).split())[:70]
 
 
 def div0_has_contradiction(source: str) -> bool:
@@ -146,6 +164,12 @@ def _selftest() -> int:
        "policy: запрет ИИ распознан")
     ok(policy_verdict("Automated PRs will be closed without review.") != "",
        "policy: запрет автоматизации распознан")
+    ok(disclosure_required("Any use of AI to contribute must be disclosed, with context.") != "",
+       "disclosure: требование раскрытия распознано (bevy)")
+    ok(disclosure_required("Please open an issue before a PR. Tests required.") == "",
+       "disclosure: обычный CONTRIBUTING не требует раскрытия")
+    ok(disclosure_required("We do not accept AI-generated pull requests.") == "",
+       "disclosure: запрет — это policy_verdict, а не disclosure")
     ok(policy_verdict("Please open an issue before a PR. Tests required.") == "",
        "policy: обычный CONTRIBUTING проходит")
 
@@ -166,7 +190,7 @@ def _selftest() -> int:
     live = load_blocklist()
     ok(len(live) >= 6, f"blocklist на диске: {len(live)} записей (нужно >= 6)")
     ok(is_blocked("newmathphys/kern", live) == "", "blocklist: собственный репозиторий не в списке")
-    print(f"[HUNT-FILTER-SELFTEST] точек 12 | провалов: {bad}")
+    print(f"[HUNT-FILTER-SELFTEST] точек 15 | провалов: {bad}")
     return 0 if bad == 0 else 1
 
 

@@ -13,5 +13,8 @@ ghdl/*                            # utf8-nth, PR #3521
 mnhrdt/iio                        # PR #24 (13 мест), открыт
 TheAlgorithms/C                   # #1595, #1596 открыты; CI требует ручного апрува
 zqfang/GSEApy                     # паника недостижима (доказано своим же кодом)
+bevyengine/bevy                   # наш PR #26727 открыт (S-Ready-For-Implementation)
+boa-dev/boa                       # два внешних исполнителя в треде #5678
+lance-format/lance                # фикс влит через #11345
 atilaahmettaner/tradingview-mcp   # #46: period=0 — контракт вызывающего, не противоречие
 kernc/backtesting.py              # #46: только NOT_REPLAYABLE (import_failed)

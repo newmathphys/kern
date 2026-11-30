@@ -412,7 +412,12 @@ def _publish_gates(results: list) -> dict:
         if not r.get("items"):
             continue
         if repo not in pol_cache:
-            pol_cache[repo] = HF.policy_verdict(_fetch_policy(repo))
+            # disclosure — НЕ запрет: политика может разрешать ИИ и требовать
+            # раскрытия (bevy). Тогда находка идёт дальше, но помечается.
+            _txt = _fetch_policy(repo)
+            pol_cache[repo] = HF.policy_verdict(_txt)
+            if HF.disclosure_required(_txt):
+                stats["needs_disclosure"] = stats.get("needs_disclosure", 0) + 1
         ban = pol_cache[repo]
         kept = []
         for it in r["items"]:

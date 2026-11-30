@@ -189,3 +189,12 @@ Six scheduled runs since the filter landed, all `success`; the first release wit
 **Lesson of the release:** the filter works (nothing was published that policy or duplicates
 would block, and the blacklist held), but a *class* gate is still missing — helper scripts are
 not library API. The `bin/` hole is exactly that, and it is now closed.
+**Policy check grew a second mode (measured on bevy, 2026-11-30).** The nightly gate knew only
+prohibitions, and Bevy's policy is not a prohibition: AI assistance is tolerated, but "any use of
+AI to contribute must be disclosed, with context". Our filter would have let a finding through
+without the mandatory disclosure paragraph. `disclosure_required()` now recognises that wording
+separately from `policy_verdict()`, with three self-test points, and the night counts such
+repositories as `needs_disclosure` instead of blocking them. The Bevy PR itself was then
+brought in line: the description was rewritten with an explicit disclosure section, a statement
+that the text was AI-drafted and reviewed line by line, and an offer to replace it if the
+maintainers prefer a hand-written one.
