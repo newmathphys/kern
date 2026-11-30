@@ -124,7 +124,13 @@ KERN заблокировал 5/5
 > | `Dicklesworthstone/fast_vector_similarity` | [#2](https://github.com/Dicklesworthstone/fast_vector_similarity/issues/2) | Fixed - closed as completed |
 > | `ghdl/ghdl` | [#3521](https://github.com/ghdl/ghdl/issues/3521) | Open |
 
-> **Where the 24 reports stand:** 2 merged upstream (Zed, Woxi) · 6 awaiting a reply (iio PR, Dagster, Boltons, Lance, fast_vector_similarity, ghdl) · 3 blocked by CI (TheAlgorithms/C) · 2 closed by their authors as intended (typst, gleam) · the rest are open issues with no answer yet.
+> **Where the 24 reports stand:** **4 merged upstream** (Zed #67346, Woxi `dd05bc2`,
+> fast_vector_similarity #2, Lance #11345 — merged with «Fixes #11344», implemented by a
+> third party) · **1 closed by the maintainer** as «unused, will disappear» (ghdl #3521)
+> · **PR open by us** in Bevy: #26727 for #26635, labelled `S-Ready-For-Implementation`,
+> maintainer invited it · **2 volunteer implementers** on boa #5678 (coordinated in the thread)
+> · 3 blocked by CI (TheAlgorithms/C) · 2 closed by their authors as intended (typst, gleam)
+> · the rest are open issues with no answer yet.
 
 > | `mnhrdt/iio` | [#24](https://github.com/mnhrdt/iio/pull/24) | PR open - author agreed to merge |
 

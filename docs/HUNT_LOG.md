@@ -57,7 +57,17 @@ what is being claimed there.
 ## Results
 
 - **public reports: 24, false reports: 0**;
-- **merged upstream: 3** (Zed #67346, Woxi `dd05bc2`, fast_vector_similarity #2);
+- **merged upstream: 4** (Zed #67346, Woxi `dd05bc2`, fast_vector_similarity #2,
+  Lance #11345 — merged with «Fixes #11344», implemented by a third party);
+- **closed by the maintainer** as «unused, will disappear»: ghdl #3521 (not a fix,
+  and the log says so instead of counting it);
+- **open PR by us**: bevy #26727 for #26635 — labelled `S-Ready-For-Implementation`,
+  maintainer invited the change; patch proven standalone (`eq=true`, equal hashes,
+  `NaN` reflexive) and the issue carried a second violation nobody had spotted:
+  with `NaN` the type claimed `Eq` while `PartialEq` was not reflexive;
+- **implemented by volunteers**: boa #5678 — two external developers asked for it;
+  the thread was coordinated instead of duplicated, with the fix shape and the
+  Bevy regression tests linked;
 - **open, no response yet:** `ghdl` #3521, `iio` PR #24;
 - **blocked by CI approval:** TheAlgorithms/C #1595, #1596.
 
