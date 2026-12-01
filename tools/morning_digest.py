@@ -33,6 +33,11 @@ WORKFLOWS = [
 
 MARK = {"success": "✅ success", "failure": "❌ failure", "cancelled": "◻️ cancelled"}
 
+# ИЗМЕРЕНО 2026-12-01: ночное окно — 02:47 (полный контур) … 06:17 (дайджест), то есть
+# ~3.5 ч. Порог 10 ч означает «этот прогон точно НЕ из сегодняшней ночи» и при этом
+# прощает планировщику задержку в несколько часов (cron у GitHub — best-effort).
+STALE_HOURS = 10
+
 HONEST = ("`CONFIRMED` — это ещё НЕ трофей: трофей требует публичного API и отсутствия "
           "предусловия вызывающего. `DEGENERATE_INPUT` — падение физически воспроизведено, "
           "но параметр-делитель равен нулю и гарда на аргумент в файле нет (репорта не "
@@ -41,23 +46,39 @@ HONEST = ("`CONFIRMED` — это ещё НЕ трофей: трофей тре�
 
 
 def render(day: str, rows: list, counts: dict) -> str:
-    """Markdown дайджеста. `rows` = [(контур, вердикт, sha, когда-со-ссылкой)]."""
+    """Markdown дайджеста. `rows` = [(контур, вердикт, sha, когда-со-ссылкой, часы-возраста)]."""
     def cell(k: str) -> str:
         return str(int(counts.get(k, 0) or 0))
 
     out = ["Ночной дайджест **%s** (UTC). Числа — из артефактов прогонов, не из "
            "пересказа." % day, ""]
     out += ["| Контур | Вердикт | Коммит | Когда |", "|---|---|---|---|"]
-    for label, verdict, sha, when in rows:
-        out.append("| %s | %s | `%s` | %s |" % (label, MARK.get(verdict, verdict), sha, when))
+    stale = []
+    for row in rows:
+        label, verdict, sha, when = row[:4]
+        age = row[4] if len(row) > 4 and row[4] is not None else None
+        mark = MARK.get(verdict, verdict)
+        # ИЗМЕРЕНО 2026-12-01: GitHub cron — best-effort, и ночью 02:47/03:17/05:17
+        # НЕ ЗАПУСТИЛОСЬ НИ ОДНОГО прогона. Дайджест без возраста показывал бы
+        # вчерашний ✅ как сегодняшний — то есть врал бы ровно тем способом, от
+        # которого проект и защищается. Поэтому старый прогон подписан явно.
+        if age is not None and age > STALE_HOURS:
+            mark += " · ⚠️ старше %d ч — ночью не запускался?" % int(age)
+            stale.append(label)
+        out.append("| %s | %s | `%s` | %s |" % (label, mark, sha, when))
     out += ["", "## Ночной охотник: находки по уровням", "",
             "| CONFIRMED | RUNTIME_CONFIRMED | DEGENERATE_INPUT | SMT_CANDIDATE | suppressed |",
             "|---|---|---|---|---|",
             "| %s | %s | %s | %s | %s |" % (cell("CONFIRMED"), cell("RUNTIME_CONFIRMED"),
                                             cell("DEGENERATE_INPUT"), cell("SMT_CANDIDATE"),
                                             cell("suppressed (caller contract)")),
-            "", HONEST, "",
-            "Что смотреть утром: Issue с меткой `nightly-trophy` (если ночь дала CONFIRMED), "
+            "", HONEST, ""]
+    if stale:
+        out += ["> ⚠️ **Нет свежего прогона (моложе %d ч):** %s. Планировщик GitHub —\n"
+                "> best-effort (в проекте уже измерено: одиночный cron пропускался целиком).\n"
+                "> Числа охотника ниже относятся к САМОМУ СВЕЖЕМУ прогону, а не обязательно\n"
+                "> к сегодняшнему." % (STALE_HOURS, ", ".join("`%s`" % s for s in stale)), ""]
+    out += ["Что смотреть утром: Issue с меткой `nightly-trophy` (если ночь дала CONFIRMED), "
             "Issue с меткой `nightly-full` (если полный контур красный), и ссылки на прогоны "
             "выше."]
     return "\n".join(out) + "\n"
@@ -84,8 +105,17 @@ def last_run(repo: str, wf: str):
     if not runs:
         return None
     r = runs[0]
+    when = r.get("created_at") or ""
+    age = None
+    if when:
+        try:
+            t = datetime.datetime.strptime(when, "%Y-%m-%dT%H:%M:%SZ").replace(
+                tzinfo=datetime.timezone.utc)
+            age = (datetime.datetime.now(datetime.timezone.utc) - t).total_seconds() / 3600.0
+        except ValueError:
+            age = None
     return {"id": r.get("id"), "verdict": r.get("conclusion") or r.get("status") or "?",
-            "when": (r.get("created_at") or "")[:16].replace("T", " "),
+            "when": when[:16].replace("T", " "), "age": age,
             "sha": (r.get("head_sha") or "")[:8], "url": r.get("html_url") or ""}
 
 
@@ -125,9 +155,10 @@ def build(repo: str, workdir: str, day: str = "") -> str:
     for label, wf in WORKFLOWS:
         r = last_run(repo, wf)
         if r is None:
-            rows.append((label, "нет прогонов", "—", "—"))
+            rows.append((label, "нет прогонов", "—", "—", None))
             continue
-        rows.append((label, r["verdict"], r["sha"], "[%s](%s)" % (r["when"], r["url"])))
+        rows.append((label, r["verdict"], r["sha"], "[%s](%s)" % (r["when"], r["url"]),
+                     r.get("age")))
         if wf == "nightly-hunter.yml":
             hunter = r
     counts = hunter_counts(repo, hunter["id"], workdir) if hunter else {}
@@ -141,9 +172,10 @@ def selftest() -> int:
     артефакта, поэтому оно проверяется, а не полагается на глаза."""
     bad = 0
     rows = [("полный контур (ci.sh, без --fast)", "success", "abc12345",
-             "[2026-12-01 02:47](https://x/1)"),
-            ("ночной охотник (4 шарда)", "failure", "abc12345", "[…](https://x/2)"),
-            ("внешний аудит (чужой Go-корпус)", "нет прогонов", "—", "—")]
+             "[2026-12-01 02:47](https://x/1)", 3.5),
+            ("ночной охотник (4 шарда)", "failure", "abc12345", "[…](https://x/2)", 2.0),
+            ("внешний аудит (чужой Go-корпус)", "нет прогонов", "—", "—", None),
+            ("старый контур", "success", "abc12345", "[…](https://x/3)", 40.0)]
     counts = {"CONFIRMED": 2, "DEGENERATE_INPUT": 3, "SMT_CANDIDATE": 7,
               "suppressed (caller contract)": 4}
     md = render("2026-12-01", rows, counts)
@@ -152,11 +184,18 @@ def selftest() -> int:
     print("[%s] дайджест: вердикты, нули и честная оговорка" % ("OK" if ok else "FAIL"))
     bad += 0 if ok else 1
 
-    empty = render("2026-12-01", [("x", "нет прогонов", "—", "—")], {})
+    # 3-я точка: прогон старше суток ОБЯЗАН быть подписан, иначе вчерашний ✅ читается
+    # как сегодняшний (именно это случилось утром 2026-12-01: cron не сработал).
+    ok = ("старше 40 ч" in md and "Нет свежего прогона" in md
+          and "старше 3 ч" not in md)
+    print("[%s] дайджест: старый прогон подписан, свежий — нет" % ("OK" if ok else "FAIL"))
+    bad += 0 if ok else 1
+
+    empty = render("2026-12-01", [("x", "нет прогонов", "—", "—", None)], {})
     ok = "| 0 | 0 | 0 | 0 | 0 |" in empty
     print("[%s] дайджест: пустая ночь даёт нули, а не пустоту" % ("OK" if ok else "FAIL"))
     bad += 0 if ok else 1
-    print("[MORNING-DIGEST-SELFTEST] точек 2 | провалов: %d" % bad)
+    print("[MORNING-DIGEST-SELFTEST] точек 3 | провалов: %d" % bad)
     return 0 if bad == 0 else 1
 
 
