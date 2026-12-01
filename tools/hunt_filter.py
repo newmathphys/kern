@@ -176,9 +176,19 @@ def divisor_origin(source: str, fn: str, line: int = 0) -> str:
             return _is_data(expr.left) or _is_data(expr.right)
         return False
 
+    def _is_param(expr) -> bool:
+        if isinstance(expr, _ast.Name):
+            return expr.id in params
+        if isinstance(expr, _ast.BinOp):
+            return _is_param(expr.left) or _is_param(expr.right)
+        return False
+
     if _is_data(right):
         return "data"
-    if isinstance(right, _ast.Name) and right.id in params:
+    # ВЛОЖЕННОЕ выражение (`(durations / one_year)`) обязано разбираться: иначе
+    # делитель-выражение из параметров падал в «unknown» и снова читался как
+    # репортабельный — ровно то, что мы убираем.
+    if _is_param(right):
         return "param"
     return "unknown"
 
@@ -193,15 +203,14 @@ def div0_policy(source: str, fn: str = "", line: int = 0) -> tuple:
         return ("REPORTABLE", "PY_DIV0_DATA_DIVISOR: делитель зависит от ДАННЫХ "
                 "(ноль — легальный вход: пустой ряд, нулевой объём)")
     if origin == "param":
-        # Параметр-делитель — контракт вызывающего, НО старое правило про
-        # ПРОТИВОРЕЧИЕ сохраняется: если гард на аргумент в файле есть, а найденная
-        # функция его лишена — это по-прежнему дефект, а не «мусор на входе».
-        why = div0_verdict(source)
-        if why:
-            return ("DEGENERATE", "PY_DIV0_PARAM_ZERO: делитель — ПАРАМЕТР, "
+        # ПАРАМЕТР-делитель = контракт вызывающего, ВСЕГДА, независимо от гардов.
+        # Старое правило «гард где-то в файле => противоречие внутри библиотеки» здесь
+        # неверно: `annualize(..., one_year=0)` и `cagr(periods=0)` остаются
+        # бессмыслицей, защищается соседняя функция или нет. ИЗМЕРЕНО 2026-12-01:
+        # именно эта подмена держала 14 срабатываний по quantstats/ffn
+        # РЕПОРТАБЕЛЬНЫМИ, и их приходилось отклонять решением человека.
+        return ("DEGENERATE", "PY_DIV0_PARAM_ZERO: делитель — ПАРАМЕТР, "
                 "выставленный в 0 (контракт вызывающего)")
-        return ("REPORTABLE", "PY_DIV0_CONTRADICTION: гард у соседней функции есть — "
-                "это противоречие внутри файла")
     why = div0_verdict(source)
     if why:
         return "SUPPRESS", why

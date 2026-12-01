@@ -302,3 +302,5 @@ with no guard as `PY_DIV0_PARAM_ZERO`; but a parameter divisor *with* a guard el
 still falls back to the old contradiction rule and reads as reportable (`annualize`, `cagr`). That
 is why the 14 hits above are refused by JUDGEMENT and not yet by the tool — the predicate has to
 stop honouring `div0_verdict` for parameter divisors, and that is the next change.
+
+**Gap closed the same day:** a parameter divisor no longer consults `div0_verdict` — `PY_DIV0_PARAM_ZERO` is returned ALWAYS (nested `(durations / one_year)` included), so the 14 quantstats/ffn hits are suppressed by the TOOL, not by a human. The trophy stays with data divisors: `sum(xs)/len(xs)` -> CONFIRMED.

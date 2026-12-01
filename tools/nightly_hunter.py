@@ -817,22 +817,25 @@ def selftest() -> int:
     print("[%s] NH_PIP по умолчанию выключен" % ("OK" if ok else "FAIL"))
     bad += 0 if ok else 1
 
-    # 17-я точка (Issue #62, ночь на baseline `e7d5925c`): физически подтверждённое
-    # деление БЕЗ единого гарда — это контракт вызывающего (DEGENERATE_INPUT), а не
-    # трофей; при наличии гарда тот же краш обязан остаться CONFIRMED, иначе мы
-    # «закрыли дыру» ценой потери настоящего класса находок.
+    # 17-я точка (Issue #62, уточнена 2026-12-01): трофей бывает только у деления на
+    # ДАННЫЕ. Параметр-делитель — контракт вызывающего ВСЕГДА, с гардом или без:
+    # `100 / period`, `1.0 / nperiods`, `(z / z0) ** 2`. Иначе мы снова начнём
+    # приносить `cagr(periods=0)` как находку.
     _ung = "def f(z, z0):" + chr(10) + "    return (z / z0) ** 2" + chr(10)
     _grd = ("def f(period):" + chr(10) + "    if period < 1:" + chr(10) +
             "        raise ValueError('period')" + chr(10) +
             "    return 100 / period" + chr(10))
+    _data = ("def avg(xs):" + chr(10) + "    return sum(xs) / len(xs)" + chr(10))
     _a = confirmed_level("div0", _ung, "f")
     _b = confirmed_level("div0", _grd, "f")
-    _c = confirmed_level("div0", _grd, "_f")
+    _c = confirmed_level("bounds", _ung, "_f")
     _d = confirmed_level("bounds", _ung, "f")
+    _e = confirmed_level("div0", _data, "avg")
     ok = (_a[0] == "DEGENERATE_INPUT" and "PY_DIV0_PARAM_ZERO" in _a[1]
-          and _b[0] == "CONFIRMED" and _c[0] == "PRIVATE_HELPER" and _d[0] == "CONFIRMED")
-    print("[%s] div0 без гарда -> %s · с гардом -> %s · приватный -> %s · bounds -> %s"
-          % ("OK" if ok else "FAIL", _a[0], _b[0], _c[0], _d[0]))
+          and _b[0] == "DEGENERATE_INPUT" and _c[0] == "PRIVATE_HELPER"
+          and _d[0] == "CONFIRMED" and _e[0] == "CONFIRMED")
+    print("[%s] параметр -> %s · с гардом -> %s · приватный(bounds) -> %s · ДАННЫЕ -> %s · bounds -> %s"
+          % ("OK" if ok else "FAIL", _a[0], _b[0], _c[0], _e[0], _d[0]))
     bad += 0 if ok else 1
 
     print("[NIGHTLY-HUNTER-SELFTEST] точек 17 | провалов: %d" % bad)
