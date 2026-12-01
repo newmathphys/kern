@@ -93,6 +93,17 @@ jobs:
       - name: Mathlib (prebuilt cache)
         run: ./formal/setup_mathlib.sh "$HOME/mathlib_proj"
 
+      # ГЕЙТ «КОНТУР НЕ ПАЧКАЕТ ДЕРЕВО» (ИЗМЕРЕНО 2026-12-01, Issue #65).
+      # Аттестат краснел с `dirtyTree = true`, паспорт переноса — «пакет устарел», и
+      # причина была не названа: непонятно, коммит плохой или сам прогон что-то
+      # перезаписал. Теперь до контура снимаются суммы всех файлов, после — сравниваются,
+      # и в отчёте печатается ТОЧНЫЙ список того, что контур изменил.
+      - name: Снимок дерева ДО контура
+        run: |
+          find . -path ./.git -prune -o -type f -print0 | sort -z \
+            | xargs -0 sha256sum > /tmp/tree_before.sha 2>/dev/null || true
+          echo "файлов под контролем: $(wc -l < /tmp/tree_before.sha)"
+
       # ОДИН шаг: прогнать контур, показать хвост, при красном — открыть Issue.
       # RC берётся от `ci.sh` (а не от `tee`) — иначе красный контур «зеленел» бы сам.
       - name: ПОЛНЫЙ контур (ci.sh без --fast)
@@ -153,6 +164,46 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: gh workflow run morning-digest.yml -R "${{ github.repository }}" || true
+
+      - name: "Дерево ПОСЛЕ контура — что он изменил"
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set +e
+          find . -path ./.git -prune -o -type f -print0 | sort -z \
+            | xargs -0 sha256sum > /tmp/tree_after.sha 2>/dev/null || true
+          # Артефакты самого прогона в сравнение не входят — иначе гейт ловит сам себя
+          grep -vE '(full_contour\.log|issue\.md|/merged/|tree_(before|after)\.sha)' \
+            /tmp/tree_before.sha > /tmp/b.sha
+          grep -vE '(full_contour\.log|issue\.md|/merged/|tree_(before|after)\.sha)' \
+            /tmp/tree_after.sha > /tmp/a.sha
+          diff <(cut -d' ' -f3- /tmp/b.sha | sort) <(cut -d' ' -f3- /tmp/a.sha | sort) \
+            | grep -E '^[<>]' | sort -u > /tmp/tree_changed.txt
+          changed=$(cut -d' ' -f2- /tmp/tree_changed.txt | sed 's/^[<>] //' | sort -u | wc -l)
+          echo "== файлов изменено контуром: $changed"
+          cut -d' ' -f2- /tmp/tree_changed.txt | sed 's/^[<>] //' | sort -u | head -30 > /tmp/tree_changed_list.txt
+          cat /tmp/tree_changed_list.txt
+          if [ "$changed" != "0" ]; then
+            {
+              echo "## Контур изменил рабочее дерево: $changed файл(ов)"
+              echo
+              echo '```'
+              cat /tmp/tree_changed_list.txt
+              echo '```'
+              echo
+              echo "Это значит, что какая-то стадия ПИШЕТ в репозиторий. Именно отсюда брались"
+              echo "\`dirtyTree = true\` (аттестат) и «пакет устарел» (паспорт переноса): гейты"
+              echo "сравнивали уже изменённое дерево с коммитом. Причина названа файлами, а не догадкой."
+            } > tree_dirty.md
+            echo "TREE_DIRTY=1" >> "$GITHUB_ENV"
+            # Пишем это в Issue прогона: причина «грязного дерева» должна стоять рядом с
+            # красными стадиями, а не в отдельном артефакте, который никто не откроет.
+            n=$(gh issue list -R "${{ github.repository }}" --label nightly-full \
+                  --state open --limit 1 --json number -q '.[0].number' 2>/dev/null || true)
+            [ -n "$n" ] && gh issue comment "$n" -R "${{ github.repository }}" \
+              --body-file tree_dirty.md || true
+          fi
 
       - name: Артефакт лога
         if: always()

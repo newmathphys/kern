@@ -35,7 +35,7 @@
  "nodes": [
   {
    "id": "atomic_write.zig",
-   "loc": 83,
+   "loc": 81,
    "pub_fn": 1,
    "tests": 3,
    "kern_annotations": 0,
@@ -50,7 +50,7 @@
   },
   {
    "id": "attack.zig",
-   "loc": 95,
+   "loc": 93,
    "pub_fn": 1,
    "tests": 0,
    "kern_annotations": 0,
@@ -65,7 +65,7 @@
   },
   {
    "id": "attest.zig",
-   "loc": 147,
+   "loc": 145,
    "pub_fn": 4,
    "tests": 6,
    "kern_annotations": 0,
@@ -81,7 +81,7 @@
   },
   {
    "id": "axes_test_root.zig",
-   "loc": 14,
+   "loc": 12,
    "pub_fn": 0,
    "tests": 0,
    "kern_annotations": 0,
@@ -97,7 +97,7 @@
   },
   {
    "id": "bench_simd8.zig",
-   "loc": 38,
+   "loc": 39,
    "pub_fn": 1,
    "tests": 0,
    "kern_annotations": 0,
@@ -113,7 +113,7 @@
   },
   {
    "id": "binlevel_probe.zig",
-   "loc": 30,
+   "loc": 28,
    "pub_fn": 1,
    "tests": 0,
    "kern_annotations": 0,
@@ -128,7 +128,7 @@
   },
   {
    "id": "capi.zig",
-   "loc": 157,
+   "loc": 155,
    "pub_fn": 0,
    "tests": 0,
    "kern_annotations": 0,
@@ -144,7 +144,7 @@
   },
   {
    "id": "chc_bench.zig",
-   "loc": 91,
+   "loc": 89,
    "pub_fn": 1,
    "tests": 0,
    "kern_annotations": 0,
@@ -159,7 +159,7 @@
   },
   {
    "id": "cli_kimg.zig",
-   "loc": 189,
+   "loc": 187,
    "pub_fn": 3,
    "tests": 0,
    "kern_annotations": 0,
@@ -174,7 +174,7 @@
   },
   {
    "id": "compat.zig",
-   "loc": 303,
+   "loc": 301,
    "pub_fn": 19,
    "tests": 1,
    "kern_annotations": 0,
@@ -190,7 +190,7 @@
   },
   {
    "id": "concolic.zig",
-   "loc": 144,
+   "loc": 142,
    "pub_fn": 1,
    "tests": 3,
    "kern_annotations": 0,
@@ -205,7 +205,7 @@
   },
   {
    "id": "conformance_oracle.zig",
-   "loc": 246,
+   "loc": 244,
    "pub_fn": 1,
    "tests": 0,
    "kern_annotations": 0,
@@ -220,7 +220,7 @@
   },
   {
    "id": "core/blake3_simd8.zig",
-   "loc": 246,
+   "loc": 244,
    "pub_fn": 1,
    "tests": 3,
    "kern_annotations": 0,
@@ -237,7 +237,7 @@
   },
   {
    "id": "core/codec.zig",
-   "loc": 213,
+   "loc": 211,
    "pub_fn": 2,
    "tests": 7,
    "kern_annotations": 0,
@@ -254,9 +254,9 @@
   },
   {
    "id": "core/eq2.zig",
-   "loc": 204,
-   "pub_fn": 4,
-   "tests": 9,
+   "loc": 281,
+   "pub_fn": 5,
+   "tests": 15,
    "kern_annotations": 0,
    "imports_out": 0,
    "claims": [
@@ -271,7 +271,7 @@
   },
   {
    "id": "core/hash_algo.zig",
-   "loc": 166,
+   "loc": 164,
    "pub_fn": 0,
    "tests": 6,
    "kern_annotations": 0,
@@ -288,7 +288,7 @@
   },
   {
    "id": "core/kernfs_router.zig",
-   "loc": 1171,
+   "loc": 1169,
    "pub_fn": 0,
    "tests": 28,
    "kern_annotations": 0,
@@ -304,7 +304,7 @@
   },
   {
    "id": "core/kimg_reader.zig",
-   "loc": 451,
+   "loc": 449,
    "pub_fn": 0,
    "tests": 14,
    "kern_annotations": 0,
@@ -320,7 +320,7 @@
   },
   {
    "id": "core/kimg_writer.zig",
-   "loc": 509,
+   "loc": 507,
    "pub_fn": 0,
    "tests": 10,
    "kern_annotations": 0,
@@ -336,7 +336,7 @@
   },
   {
    "id": "core/mmap_guard.zig",
-   "loc": 62,
+   "loc": 60,
    "pub_fn": 3,
    "tests": 2,
    "kern_annotations": 0,
@@ -353,7 +353,7 @@
   },
   {
    "id": "core/object_entry.zig",
-   "loc": 159,
+   "loc": 157,
    "pub_fn": 0,
    "tests": 2,
    "kern_annotations": 0,
@@ -369,7 +369,7 @@
   },
   {
    "id": "core/sigbus_guard.zig",
-   "loc": 75,
+   "loc": 73,
    "pub_fn": 4,
    "tests": 0,
    "kern_annotations": 0,
@@ -386,7 +386,7 @@
   },
   {
    "id": "core_test_root.zig",
-   "loc": 13,
+   "loc": 11,
    "pub_fn": 0,
    "tests": 0,
    "kern_annotations": 0,
@@ -402,7 +402,7 @@
   },
   {
    "id": "cov.zig",
-   "loc": 88,
+   "loc": 86,
    "pub_fn": 2,
    "tests": 0,
    "kern_annotations": 0,
@@ -418,7 +418,7 @@
   },
   {
    "id": "dst_main.zig",
-   "loc": 54,
+   "loc": 55,
    "pub_fn": 1,
    "tests": 0,
    "kern_annotations": 0,
@@ -434,97 +434,6 @@
   },
   {
    "id": "fault_root.zig",
-   "loc": 12,
-   "pub_fn": 0,
-   "tests": 0,
-   "kern_annotations": 0,
-   "imports_out": 0,
-   "claims": [
-    "#lang/zig",
-    "#no-contract",
-    "#untested",
-    "#leaf",
-    "#small",
-    "#internal-only"
-   ]
-  },
-  {
-   "id": "fuzz_ast.zig",
-   "loc": 146,
-   "pub_fn": 1,
-   "tests": 0,
-   "kern_annotations": 0,
-   "imports_out": 1,
-   "claims": [
-    "#lang/zig",
-    "#no-contract",
-    "#untested",
-    "#small",
-    "#public-api"
-   ]
-  },
-  {
-   "id": "gen_kimg_fixtures.zig",
-   "loc": 79,
-   "pub_fn": 1,
-   "tests": 0,
-   "kern_annotations": 0,
-   "imports_out": 1,
-   "claims": [
-    "#lang/zig",
-    "#no-contract",
-    "#untested",
-    "#small",
-    "#public-api"
-   ]
-  },
-  {
-   "id": "hash_bench.zig",
-   "loc": 163,
-   "pub_fn": 1,
-   "tests": 0,
-   "kern_annotations": 0,
-   "imports_out": 1,
-   "claims": [
-    "#lang/zig",
-    "#no-contract",
-    "#untested",
-    "#small",
-    "#public-api"
-   ]
-  },
-  {
-   "id": "kern_bench.zig",
-   "loc": 110,
-   "pub_fn": 1,
-   "tests": 0,
-   "kern_annotations": 0,
-   "imports_out": 1,
-   "claims": [
-    "#lang/zig",
-    "#no-contract",
-    "#untested",
-    "#small",
-    "#public-api"
-   ]
-  },
-  {
-   "id": "kimg_stress.zig",
-   "loc": 107,
-   "pub_fn": 1,
-   "tests": 0,
-   "kern_annotations": 0,
-   "imports_out": 1,
-   "claims": [
-    "#lang/zig",
-    "#no-contract",
-    "#untested",
-    "#small",
-    "#public-api"
-   ]
-  },
-  {
-   "id": "ledger_test_root.zig",
    "loc": 10,
    "pub_fn": 0,
    "tests": 0,
@@ -540,8 +449,99 @@
    ]
   },
   {
+   "id": "fuzz_ast.zig",
+   "loc": 144,
+   "pub_fn": 1,
+   "tests": 0,
+   "kern_annotations": 0,
+   "imports_out": 1,
+   "claims": [
+    "#lang/zig",
+    "#no-contract",
+    "#untested",
+    "#small",
+    "#public-api"
+   ]
+  },
+  {
+   "id": "gen_kimg_fixtures.zig",
+   "loc": 77,
+   "pub_fn": 1,
+   "tests": 0,
+   "kern_annotations": 0,
+   "imports_out": 1,
+   "claims": [
+    "#lang/zig",
+    "#no-contract",
+    "#untested",
+    "#small",
+    "#public-api"
+   ]
+  },
+  {
+   "id": "hash_bench.zig",
+   "loc": 161,
+   "pub_fn": 1,
+   "tests": 0,
+   "kern_annotations": 0,
+   "imports_out": 1,
+   "claims": [
+    "#lang/zig",
+    "#no-contract",
+    "#untested",
+    "#small",
+    "#public-api"
+   ]
+  },
+  {
+   "id": "kern_bench.zig",
+   "loc": 108,
+   "pub_fn": 1,
+   "tests": 0,
+   "kern_annotations": 0,
+   "imports_out": 1,
+   "claims": [
+    "#lang/zig",
+    "#no-contract",
+    "#untested",
+    "#small",
+    "#public-api"
+   ]
+  },
+  {
+   "id": "kimg_stress.zig",
+   "loc": 105,
+   "pub_fn": 1,
+   "tests": 0,
+   "kern_annotations": 0,
+   "imports_out": 1,
+   "claims": [
+    "#lang/zig",
+    "#no-contract",
+    "#untested",
+    "#small",
+    "#public-api"
+   ]
+  },
+  {
+   "id": "ledger_test_root.zig",
+   "loc": 8,
+   "pub_fn": 0,
+   "tests": 0,
+   "kern_annotations": 0,
+   "imports_out": 0,
+   "claims": [
+    "#lang/zig",
+    "#no-contract",
+    "#untested",
+    "#leaf",
+    "#small",
+    "#internal-only"
+   ]
+  },
+  {
    "id": "main.zig",
-   "loc": 1591,
+   "loc": 1953,
    "pub_fn": 2,
    "tests": 0,
    "kern_annotations": 3,
@@ -556,7 +556,7 @@
   },
   {
    "id": "next/ast.zig",
-   "loc": 313,
+   "loc": 311,
    "pub_fn": 3,
    "tests": 12,
    "kern_annotations": 0,
@@ -573,7 +573,7 @@
   },
   {
    "id": "next/cache.zig",
-   "loc": 138,
+   "loc": 136,
    "pub_fn": 2,
    "tests": 2,
    "kern_annotations": 0,
@@ -589,7 +589,7 @@
   },
   {
    "id": "next/catalog.zig",
-   "loc": 607,
+   "loc": 605,
    "pub_fn": 0,
    "tests": 8,
    "kern_annotations": 0,
@@ -606,7 +606,7 @@
   },
   {
    "id": "next/dst_sim.zig",
-   "loc": 228,
+   "loc": 229,
    "pub_fn": 1,
    "tests": 3,
    "kern_annotations": 0,
@@ -623,7 +623,7 @@
   },
   {
    "id": "next/engine.zig",
-   "loc": 148,
+   "loc": 146,
    "pub_fn": 2,
    "tests": 1,
    "kern_annotations": 0,
@@ -639,7 +639,7 @@
   },
   {
    "id": "next/evidence_ledger.zig",
-   "loc": 175,
+   "loc": 173,
    "pub_fn": 0,
    "tests": 7,
    "kern_annotations": 0,
@@ -656,7 +656,7 @@
   },
   {
    "id": "next/export.zig",
-   "loc": 300,
+   "loc": 298,
    "pub_fn": 2,
    "tests": 4,
    "kern_annotations": 0,
@@ -672,7 +672,7 @@
   },
   {
    "id": "next/graph_dump.zig",
-   "loc": 246,
+   "loc": 244,
    "pub_fn": 2,
    "tests": 0,
    "kern_annotations": 2,
@@ -688,7 +688,7 @@
   },
   {
    "id": "next/main.zig",
-   "loc": 183,
+   "loc": 256,
    "pub_fn": 1,
    "tests": 0,
    "kern_annotations": 0,
@@ -704,7 +704,7 @@
   },
   {
    "id": "next/parser.zig",
-   "loc": 446,
+   "loc": 444,
    "pub_fn": 1,
    "tests": 5,
    "kern_annotations": 0,
@@ -721,7 +721,7 @@
   },
   {
    "id": "next/provenance.zig",
-   "loc": 226,
+   "loc": 224,
    "pub_fn": 2,
    "tests": 6,
    "kern_annotations": 0,
@@ -738,7 +738,7 @@
   },
   {
    "id": "next/snapshot.zig",
-   "loc": 187,
+   "loc": 185,
    "pub_fn": 4,
    "tests": 3,
    "kern_annotations": 0,
@@ -754,7 +754,7 @@
   },
   {
    "id": "next/state_axes.zig",
-   "loc": 145,
+   "loc": 143,
    "pub_fn": 4,
    "tests": 8,
    "kern_annotations": 0,
@@ -771,7 +771,7 @@
   },
   {
    "id": "next/test_root.zig",
-   "loc": 19,
+   "loc": 17,
    "pub_fn": 0,
    "tests": 0,
    "kern_annotations": 0,
@@ -788,7 +788,7 @@
   },
   {
    "id": "next/truth.zig",
-   "loc": 621,
+   "loc": 619,
    "pub_fn": 6,
    "tests": 15,
    "kern_annotations": 0,
@@ -805,7 +805,7 @@
   },
   {
    "id": "next/validate.zig",
-   "loc": 168,
+   "loc": 166,
    "pub_fn": 2,
    "tests": 2,
    "kern_annotations": 0,
@@ -822,7 +822,7 @@
   },
   {
    "id": "owner.zig",
-   "loc": 102,
+   "loc": 100,
    "pub_fn": 2,
    "tests": 3,
    "kern_annotations": 0,
@@ -838,7 +838,7 @@
   },
   {
    "id": "perf_bench.zig",
-   "loc": 200,
+   "loc": 198,
    "pub_fn": 1,
    "tests": 0,
    "kern_annotations": 0,
@@ -853,7 +853,7 @@
   },
   {
    "id": "proof_cache.zig",
-   "loc": 476,
+   "loc": 474,
    "pub_fn": 1,
    "tests": 11,
    "kern_annotations": 0,
@@ -868,7 +868,7 @@
   },
   {
    "id": "runtime/kern_x.zig",
-   "loc": 241,
+   "loc": 239,
    "pub_fn": 0,
    "tests": 9,
    "kern_annotations": 0,
@@ -885,7 +885,7 @@
   },
   {
    "id": "semantic_probe.zig",
-   "loc": 220,
+   "loc": 218,
    "pub_fn": 1,
    "tests": 0,
    "kern_annotations": 0,
@@ -900,7 +900,7 @@
   },
   {
    "id": "sim_test.zig",
-   "loc": 412,
+   "loc": 410,
    "pub_fn": 1,
    "tests": 0,
    "kern_annotations": 0,
@@ -915,7 +915,7 @@
   },
   {
    "id": "smt_bench.zig",
-   "loc": 124,
+   "loc": 122,
    "pub_fn": 1,
    "tests": 0,
    "kern_annotations": 0,
@@ -930,7 +930,7 @@
   },
   {
    "id": "smt_stress.zig",
-   "loc": 135,
+   "loc": 133,
    "pub_fn": 1,
    "tests": 0,
    "kern_annotations": 0,
@@ -945,7 +945,7 @@
   },
   {
    "id": "stress_real.zig",
-   "loc": 115,
+   "loc": 113,
    "pub_fn": 1,
    "tests": 0,
    "kern_annotations": 0,
@@ -960,7 +960,7 @@
   },
   {
    "id": "test_root.zig",
-   "loc": 60,
+   "loc": 58,
    "pub_fn": 0,
    "tests": 0,
    "kern_annotations": 0,
@@ -976,7 +976,7 @@
   },
   {
    "id": "tests/alignment_stress.zig",
-   "loc": 191,
+   "loc": 189,
    "pub_fn": 1,
    "tests": 8,
    "kern_annotations": 0,
@@ -991,7 +991,7 @@
   },
   {
    "id": "tests/coverage_report_test.zig",
-   "loc": 54,
+   "loc": 52,
    "pub_fn": 0,
    "tests": 1,
    "kern_annotations": 0,
@@ -1006,11 +1006,11 @@
   },
   {
    "id": "tests/exhaustive_suite.zig",
-   "loc": 204,
+   "loc": 226,
    "pub_fn": 0,
-   "tests": 11,
+   "tests": 12,
    "kern_annotations": 0,
-   "imports_out": 5,
+   "imports_out": 6,
    "claims": [
     "#lang/zig",
     "#no-contract",
@@ -1022,7 +1022,7 @@
   },
   {
    "id": "tests/fault_injection_test.zig",
-   "loc": 77,
+   "loc": 75,
    "pub_fn": 0,
    "tests": 2,
    "kern_annotations": 0,
@@ -1037,7 +1037,7 @@
   },
   {
    "id": "tests/litmus_memory_test.zig",
-   "loc": 166,
+   "loc": 164,
    "pub_fn": 0,
    "tests": 5,
    "kern_annotations": 0,
@@ -1052,7 +1052,7 @@
   },
   {
    "id": "tests/mcdc_gates_test.zig",
-   "loc": 116,
+   "loc": 114,
    "pub_fn": 0,
    "tests": 8,
    "kern_annotations": 0,
@@ -1067,7 +1067,7 @@
   },
   {
    "id": "tests/oom_stress.zig",
-   "loc": 97,
+   "loc": 95,
    "pub_fn": 0,
    "tests": 3,
    "kern_annotations": 0,
@@ -1082,7 +1082,7 @@
   },
   {
    "id": "tests/os_stress_test.zig",
-   "loc": 184,
+   "loc": 182,
    "pub_fn": 0,
    "tests": 4,
    "kern_annotations": 0,
@@ -1097,7 +1097,7 @@
   },
   {
    "id": "tests/pipe_stress_test.zig",
-   "loc": 165,
+   "loc": 163,
    "pub_fn": 0,
    "tests": 3,
    "kern_annotations": 0,
@@ -1112,7 +1112,7 @@
   },
   {
    "id": "tests/pool_saturation.zig",
-   "loc": 123,
+   "loc": 121,
    "pub_fn": 0,
    "tests": 4,
    "kern_annotations": 0,
@@ -1127,7 +1127,7 @@
   },
   {
    "id": "tests/smt_incremental_test.zig",
-   "loc": 123,
+   "loc": 121,
    "pub_fn": 0,
    "tests": 3,
    "kern_annotations": 0,
@@ -1142,7 +1142,7 @@
   },
   {
    "id": "tests/z3_crash_test.zig",
-   "loc": 69,
+   "loc": 67,
    "pub_fn": 0,
    "tests": 4,
    "kern_annotations": 0,
@@ -1157,7 +1157,7 @@
   },
   {
    "id": "verifier/abs_proof_fixture.zig",
-   "loc": 43,
+   "loc": 44,
    "pub_fn": 0,
    "tests": 0,
    "kern_annotations": 0,
@@ -1174,7 +1174,7 @@
   },
   {
    "id": "verifier/abstract_interp.zig",
-   "loc": 182,
+   "loc": 180,
    "pub_fn": 1,
    "tests": 5,
    "kern_annotations": 0,
@@ -1191,7 +1191,7 @@
   },
   {
    "id": "verifier/admission_gate.zig",
-   "loc": 381,
+   "loc": 379,
    "pub_fn": 0,
    "tests": 10,
    "kern_annotations": 0,
@@ -1207,7 +1207,7 @@
   },
   {
    "id": "verifier/array_theory.zig",
-   "loc": 148,
+   "loc": 146,
    "pub_fn": 0,
    "tests": 5,
    "kern_annotations": 0,
@@ -1224,7 +1224,7 @@
   },
   {
    "id": "verifier/builtin_lia.zig",
-   "loc": 550,
+   "loc": 548,
    "pub_fn": 3,
    "tests": 11,
    "kern_annotations": 0,
@@ -1241,7 +1241,7 @@
   },
   {
    "id": "verifier/cegis.zig",
-   "loc": 174,
+   "loc": 172,
    "pub_fn": 0,
    "tests": 5,
    "kern_annotations": 0,
@@ -1258,7 +1258,7 @@
   },
   {
    "id": "verifier/chc.zig",
-   "loc": 109,
+   "loc": 107,
    "pub_fn": 0,
    "tests": 4,
    "kern_annotations": 0,
@@ -1275,7 +1275,7 @@
   },
   {
    "id": "verifier/dtmc.zig",
-   "loc": 147,
+   "loc": 145,
    "pub_fn": 0,
    "tests": 4,
    "kern_annotations": 0,
@@ -1292,7 +1292,7 @@
   },
   {
    "id": "verifier/model_extract.zig",
-   "loc": 678,
+   "loc": 676,
    "pub_fn": 3,
    "tests": 30,
    "kern_annotations": 2,
@@ -1309,7 +1309,7 @@
   },
   {
    "id": "verifier/nonint_timing_probe.zig",
-   "loc": 93,
+   "loc": 92,
    "pub_fn": 1,
    "tests": 0,
    "kern_annotations": 0,
@@ -1325,7 +1325,7 @@
   },
   {
    "id": "verifier/noninterference.zig",
-   "loc": 217,
+   "loc": 215,
    "pub_fn": 3,
    "tests": 8,
    "kern_annotations": 0,
@@ -1341,7 +1341,7 @@
   },
   {
    "id": "verifier/nra_quant.zig",
-   "loc": 170,
+   "loc": 168,
    "pub_fn": 0,
    "tests": 6,
    "kern_annotations": 0,
@@ -1358,7 +1358,7 @@
   },
   {
    "id": "verifier/proof_check.zig",
-   "loc": 7547,
+   "loc": 7790,
    "pub_fn": 12,
    "tests": 105,
    "kern_annotations": 19,
@@ -1374,7 +1374,7 @@
   },
   {
    "id": "verifier/redos.zig",
-   "loc": 193,
+   "loc": 191,
    "pub_fn": 1,
    "tests": 6,
    "kern_annotations": 0,
@@ -1391,7 +1391,7 @@
   },
   {
    "id": "verifier/string_theory.zig",
-   "loc": 135,
+   "loc": 133,
    "pub_fn": 0,
    "tests": 5,
    "kern_annotations": 0,
@@ -1407,7 +1407,7 @@
   },
   {
    "id": "verifier/theory_cli.zig",
-   "loc": 636,
+   "loc": 635,
    "pub_fn": 1,
    "tests": 4,
    "kern_annotations": 0,
@@ -1423,9 +1423,9 @@
   },
   {
    "id": "verifier/unsat_core.zig",
-   "loc": 162,
+   "loc": 342,
    "pub_fn": 0,
-   "tests": 4,
+   "tests": 7,
    "kern_annotations": 0,
    "imports_out": 0,
    "claims": [
@@ -1440,7 +1440,7 @@
   },
   {
    "id": "verifier/z3_bridge.zig",
-   "loc": 820,
+   "loc": 848,
    "pub_fn": 1,
    "tests": 20,
    "kern_annotations": 0,
@@ -1456,7 +1456,7 @@
   },
   {
    "id": "verifier/zig_ast_verify.zig",
-   "loc": 613,
+   "loc": 760,
    "pub_fn": 4,
    "tests": 4,
    "kern_annotations": 8,
@@ -1473,9 +1473,9 @@
   },
   {
    "id": "wasm_api.zig",
-   "loc": 196,
+   "loc": 243,
    "pub_fn": 0,
-   "tests": 6,
+   "tests": 7,
    "kern_annotations": 0,
    "imports_out": 0,
    "claims": [
@@ -1702,6 +1702,11 @@
   {
    "source": "tests/exhaustive_suite.zig",
    "target": "core/object_entry.zig",
+   "kind": "import"
+  },
+  {
+   "source": "tests/exhaustive_suite.zig",
+   "target": "next/truth.zig",
    "kind": "import"
   },
   {
