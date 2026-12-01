@@ -178,9 +178,9 @@ jobs:
           find . -path ./.git -prune -o -type f -print0 | sort -z \
             | xargs -0 sha256sum > /tmp/tree_after.sha 2>/dev/null || true
           # Артефакты самого прогона в сравнение не входят — иначе гейт ловит сам себя
-          grep -vE '(full_contour\.log|issue\.md|/merged/|tree_(before|after)\.sha)' \
+          grep -vE '(full_contour\.log|issue\.md|/merged/|tree_(before|after)\.sha|/\.zig-cache/|/zig-out/|/\.pytest_cache/|/\.venv/|/__pycache__/|/node_modules/)' \
             /tmp/tree_before.sha > /tmp/b.sha
-          grep -vE '(full_contour\.log|issue\.md|/merged/|tree_(before|after)\.sha)' \
+          grep -vE '(full_contour\.log|issue\.md|/merged/|tree_(before|after)\.sha|/\.zig-cache/|/zig-out/|/\.pytest_cache/|/\.venv/|/__pycache__/|/node_modules/)' \
             /tmp/tree_after.sha > /tmp/a.sha
           diff <(cut -d' ' -f3- /tmp/b.sha | sort) <(cut -d' ' -f3- /tmp/a.sha | sort) \
             | grep -E '^[<>]' | sort -u > /tmp/tree_changed.txt
