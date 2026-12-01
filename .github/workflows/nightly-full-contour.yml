@@ -98,10 +98,30 @@ jobs:
       # причина была не названа: непонятно, коммит плохой или сам прогон что-то
       # перезаписал. Теперь до контура снимаются суммы всех файлов, после — сравниваются,
       # и в отчёте печатается ТОЧНЫЙ список того, что контур изменил.
+      - name: "Состояние на чистом checkout: перенос и аттестат"
+        run: |
+          # ИЗМЕРЕНО 2026-12-01 (Issue #68): контур САМ пересобирает `TRANSFER/bin/kernc`
+          # и создаёт `release.kimg`/`toy.kimg`, после чего внутренние проверки
+          # «паспорт переноса» и «аттестат» краснеют на изменённом дереве. Вопрос,
+          # который они ХОТЯТ задать: «был ли коммит цельным на входе». Отвечаем на него
+          # здесь, до того как контур что-либо собрал, и печатаем это в лог прогона.
+          # RC берём у make, а НЕ у `tail`: урок #49 — конвейер возвращал код последнего
+          # звена, и провал проверки «зеленел» сам собой.
+          out=$(make -s transfer-check 2>&1); rc=$?
+          echo "=== TRANSFER на чистом checkout ==="; echo "$out" | tail -3
+          echo "TRANSFER_AT_START=$rc"
+          out=$(make -s verify-attestation 2>&1); rc=$?
+          echo "=== ATTESTATION на чистом checkout ==="; echo "$out" | tail -5
+          echo "ATTEST_AT_START=$rc"
+
       - name: Снимок дерева ДО контура
         run: |
-          find . -path ./.git -prune -o -type f -print0 | sort -z \
-            | xargs -0 sha256sum > /tmp/tree_before.sha 2>/dev/null || true
+          # ТОЛЬКО ОТСЛЕЖИВАЕМЫЕ файлы (`git ls-files`). ИЗМЕРЕНО 2026-12-01: обход всего
+          # каталога ловил кэши (1304 файла), а после их исключения — сборочные
+          # артефакты (`TRANSFER/bin/kernc`, `release.kimg`, `toy.kimg`), которые контур
+          # СОЗДАЁТ по делу. Вопрос гейта звучит так: «меняет ли контур то, что лежит в
+          # git», и отвечать на него надо через git, а не через find.
+          git ls-files -z | xargs -0 sha256sum > /tmp/tree_before.sha 2>/dev/null || true
           echo "файлов под контролем: $(wc -l < /tmp/tree_before.sha)"
 
       # ОДИН шаг: прогнать контур, показать хвост, при красном — открыть Issue.
@@ -175,8 +195,7 @@ jobs:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
           set +e
-          find . -path ./.git -prune -o -type f -print0 | sort -z \
-            | xargs -0 sha256sum > /tmp/tree_after.sha 2>/dev/null || true
+          git ls-files -z | xargs -0 sha256sum > /tmp/tree_after.sha 2>/dev/null || true
           # Артефакты самого прогона в сравнение не входят — иначе гейт ловит сам себя
           grep -vE '(full_contour\.log|issue\.md|/merged/|tree_(before|after)\.sha|/\.zig-cache/|/zig-out/|/\.pytest_cache/|/\.venv/|/__pycache__/|/node_modules/)' \
             /tmp/tree_before.sha > /tmp/b.sha
