@@ -260,3 +260,27 @@ line that lives in `CubicBez::extrema`). Both are fixed in `rust_laws_extra` (on
 `strip_test_mods`, and the symbol now comes from the interval that really contains the position, with
 publicness inferred from the `impl ... for <Type>` header), each with a selftest point — so a future
 night cannot repeat them.
+
+## 2026-12-01 — two-hour hunt: one hit rejected and one zero that counts
+
+Deliberately spent the window on EXTERNAL evidence instead of gate hygiene (the previous day was
+~44 commits, none of them in `src/`, and exactly one external artefact).
+
+* **`nical/lyon`** — 3 x `partial_cmp(..).unwrap()` over computed floats in public API:
+  `crates/algorithms/src/offset.rs:865`, `crates/geom/src/cubic_bezier.rs:441`,
+  `crates/tessellation/src/fill.rs:1982`. **Not reported, by our own rule.** These panic only if the
+  input geometry already contains `NaN`, and a coordinate is not measured data — it is an argument
+  that has to be finite. Same reasoning that turned astroML's `CONFIRMED` into `DEGENERATE_INPUT`:
+  the crash is real, the *domain* is not the library's.
+* **`tafia/calamine`** — 38 `.rs`, 0 findings. **`emilk/emath`** — no `.rs` at the tarball root.
+  **`py-moneyed`** (`src/moneyed`) — money/split/clamp laws: 0 findings.
+* **`plotters-rs/plotters`** — the one survivor of the previous pass became PR
+  [#750](https://github.com/plotters-rs/plotters/pull/750), with the before/after measured on the
+  crate itself (`2 passed; 1 failed` -> `3 passed`).
+* **Side finding (own contour, parked in Issue #68):** the transfer bundle is **not reproducible by
+  construction** — `MANIFEST.sha256` hashes files that contain `generated_at`, so two consecutive
+  generations differ. Proof: with `TRANSFER/` absent the check is red even locally, and it turns
+  green only when generation and check land in the same second.
+
+**What the zero buys.** A hunt that ends in "three hits, none reportable" is the same discipline as
+`DEGENERATE_INPUT`: the number that matters is REPORTABLE findings, not hits.
