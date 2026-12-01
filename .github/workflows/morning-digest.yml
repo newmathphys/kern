@@ -17,7 +17,7 @@ on:
 
 permissions:
   contents: read
-  actions: read
+  actions: write     # читать прогоны + ДОСЛАТЬ пропущенный ночной контур (cron best-effort)
   issues: write
 
 concurrency:
@@ -42,7 +42,7 @@ jobs:
       - name: Собрать состояние ночи
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: python3 tools/morning_digest.py --out digest.md
+        run: python3 tools/morning_digest.py --dispatch-missing --out digest.md
 
       - name: Опубликовать Issue (ровно один открытый за сутки)
         env:

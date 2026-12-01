@@ -45,7 +45,7 @@ HONEST = ("`CONFIRMED` — это ещё НЕ трофей: трофей тре�
           "вовсе.")
 
 
-def render(day: str, rows: list, counts: dict) -> str:
+def render(day: str, rows: list, counts: dict, dispatched: list | None = None) -> str:
     """Markdown дайджеста. `rows` = [(контур, вердикт, sha, когда-со-ссылкой, часы-возраста)]."""
     def cell(k: str) -> str:
         return str(int(counts.get(k, 0) or 0))
@@ -78,6 +78,10 @@ def render(day: str, rows: list, counts: dict) -> str:
                 "> best-effort (в проекте уже измерено: одиночный cron пропускался целиком).\n"
                 "> Числа охотника ниже относятся к САМОМУ СВЕЖЕМУ прогону, а не обязательно\n"
                 "> к сегодняшнему." % (STALE_HOURS, ", ".join("`%s`" % s for s in stale)), ""]
+    if dispatched:
+        out += ["> 🔁 **Дослано этим дайджестом:** %s — планировщик GitHub пропустил окно,\n"
+                "> и ждать следующей ночи значило бы потерять сутки проверки."
+                % ", ".join("`%s`" % d for d in dispatched), ""]
     out += ["Что смотреть утром: Issue с меткой `nightly-trophy` (если ночь дала CONFIRMED), "
             "Issue с меткой `nightly-full` (если полный контур красный), и ссылки на прогоны "
             "выше."]
@@ -149,20 +153,42 @@ def hunter_counts(repo: str, run_id: int, workdir: str) -> dict:
     return counts
 
 
-def build(repo: str, workdir: str, day: str = "") -> str:
+def build(repo: str, workdir: str, day: str = "", dispatch_missing: bool = False) -> str:
     day = day or datetime.datetime.now(datetime.timezone.utc).strftime("%Y-%m-%d")
-    rows, hunter = [], None
+    rows, hunter, stale_wf = [], None, []
     for label, wf in WORKFLOWS:
         r = last_run(repo, wf)
         if r is None:
             rows.append((label, "нет прогонов", "—", "—", None))
+            stale_wf.append((label, wf))
             continue
         rows.append((label, r["verdict"], r["sha"], "[%s](%s)" % (r["when"], r["url"]),
                      r.get("age")))
         if wf == "nightly-hunter.yml":
             hunter = r
+        if r.get("age") is not None and r["age"] > STALE_HOURS:
+            stale_wf.append((label, wf))
+    dispatched = _dispatch(repo, stale_wf) if dispatch_missing else []
     counts = hunter_counts(repo, hunter["id"], workdir) if hunter else {}
-    return render(day, rows, counts)
+    return render(day, rows, counts, dispatched)
+
+
+# Досылаем ТОЛЬКО ночные контуры: CI и внешний аудит запускаются по своим поводам,
+# и «дослать» их значило бы придумать прогон, которого не требовалось.
+DISPATCHABLE = {"nightly-full-contour.yml", "nightly-hunter.yml"}
+
+
+def _dispatch(repo: str, stale: list) -> list:
+    sent = []
+    for label, wf in stale:
+        if wf not in DISPATCHABLE:
+            continue
+        r = _gh("workflow", "run", wf, "-R", repo)
+        if r.returncode == 0:
+            sent.append(label)
+        else:
+            print("[!] не удалось дослать %s: %s" % (wf, (r.stderr or "")[:120]))
+    return sent
 
 
 
@@ -191,11 +217,19 @@ def selftest() -> int:
     print("[%s] дайджест: старый прогон подписан, свежий — нет" % ("OK" if ok else "FAIL"))
     bad += 0 if ok else 1
 
+    # 4-я точка: досланный прогон обязан быть назван в артефакте, иначе «кто-то
+    # запустил» выглядит как «само сработало».
+    sent = render("2026-12-01", [("x", "нет прогонов", "—", "—", None)], {},
+                  dispatched=["ночной охотник (4 шарда)"])
+    ok = "Дослано этим дайджестом" in sent and "ночной охотник" in sent
+    print("[%s] дайджест: досланный прогон назван" % ("OK" if ok else "FAIL"))
+    bad += 0 if ok else 1
+
     empty = render("2026-12-01", [("x", "нет прогонов", "—", "—", None)], {})
     ok = "| 0 | 0 | 0 | 0 | 0 |" in empty
     print("[%s] дайджест: пустая ночь даёт нули, а не пустоту" % ("OK" if ok else "FAIL"))
     bad += 0 if ok else 1
-    print("[MORNING-DIGEST-SELFTEST] точек 3 | провалов: %d" % bad)
+    print("[MORNING-DIGEST-SELFTEST] точек 4 | провалов: %d" % bad)
     return 0 if bad == 0 else 1
 
 
@@ -204,12 +238,14 @@ def main(argv: list) -> int:
     ap.add_argument("--repo", default=os.environ.get("GITHUB_REPOSITORY", "newmathphys/kern"))
     ap.add_argument("--workdir", default="merged")
     ap.add_argument("--out", default="")
+    ap.add_argument("--dispatch-missing", action="store_true",
+                    help="дослать ночной контур, если планировщик пропустил окно")
     ap.add_argument("--selftest", action="store_true")
     a = ap.parse_args(argv)
     if a.selftest:
         return selftest()
     os.makedirs(a.workdir, exist_ok=True)
-    md = build(a.repo, a.workdir)
+    md = build(a.repo, a.workdir, dispatch_missing=a.dispatch_missing)
     if a.out:
         with open(a.out, "w", encoding="utf-8") as fh:
             fh.write(md)
