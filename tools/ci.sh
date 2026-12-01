@@ -368,7 +368,16 @@ if [ "$FAST" = "0" ]; then
   # --- 0K.2: аттестат проверяется ВНЕШНИМ ключом (ключ в репо, без $HOME) ---
   # До 0K.2 подпись проверялась ключом из $HOME, то есть только на
   # машине владельца; снаружи «attestation ✓» было непроверяемо.
-  stage "аттестат внешним ключом (0K.2)" python3 tools/verify_attestation.py
+  # ИЗМЕРЕНО 2026-12-01 (Issue #68): `attests_commit == HEAD|HEAD~1` — свойство
+  # РЕЛИЗНЫХ ворот. В ночном контуре после печати аттестата появляются новые
+  # коммиты, и гейт краснел не по делу. Пропуск НАЗВАН и включается только
+  # переменной: подпись, kid и дайджест проверяются в ОБОИХ режимах.
+  if [ "${KERN_ATTEST_ALLOW_STALE:-0}" = "1" ]; then
+    stage "аттестат внешним ключом (0K.2; свежесть коммита — релизное свойство)" \
+      python3 tools/verify_attestation.py --no-commit-freshness
+  else
+    stage "аттестат внешним ключом (0K.2)" python3 tools/verify_attestation.py
+  fi
   # 0K.4: секреты в отслеживаемых файлах (ключи провайдеров, PEM).
   stage "нет секретов в дереве (0K.4)" python3 tools/secrets_check.py
   # 0K.6/0K.7/0K.8: воспроизводимость вердикта и тулчейна.
@@ -445,7 +454,11 @@ if [ "$FAST" = "0" ]; then
     # маркер цитируется при описании дефектов #38/#46/#48/#52).
     # ⚠️ Первая версия сканировала рабочий каталог целиком и ловила
     # ЛОЖНЫЕ срабатывания на untracked `tools/__pycache__/*.pyc`.
-    scan=$(git ls-files | grep -vE "^(tools/canfail\.py|tools/ci\.sh)$" | grep -vE "\.md$")
+    # ИЗМЕРЕНО 2026-12-01: этот скан шире, чем SCANNED в tools/sabotage_guard.py, и не
+    # знал его исключений — краснел на самом детекторе (в нём живут литералы
+    # маркеров) и на Makefile (маркер цитируется в комментарии к цели). Теперь
+    # список исключений ТОТ ЖЕ, что в стенде, и каждое названо.
+    scan=$(git ls-files | grep -vE "^(tools/canfail\.py|tools/ci\.sh|tools/sabotage_guard\.py|Makefile)$" | grep -vE "\.md$")
     if echo "$scan" | xargs -r grep -ln "CANFAIL_PROBE" 2>/dev/null | grep -q .; then
       echo "[!] найден след харнесса CANFAIL_PROBE:"
       echo "$scan" | xargs -r grep -ln "CANFAIL_PROBE" 2>/dev/null

@@ -130,6 +130,10 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           KERN_REQUIRE_MATHLIB: "1"
+          # Свежесть коммита у аттестата — свойство РЕЛИЗНЫХ ворот; в ночном контуре
+          # после печати аттестата появляются новые коммиты, и гейт краснел не по делу.
+          # Подпись/kid/дайджест проверяются в обоих режимах (см. tools/ci.sh).
+          KERN_ATTEST_ALLOW_STALE: "1"
         run: |
           set +e
           bash tools/ci.sh 2>&1 | tee full_contour.log
