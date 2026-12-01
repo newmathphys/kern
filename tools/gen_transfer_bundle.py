@@ -346,6 +346,15 @@ def _stage_binary(index: list) -> None:
 
 def main(argv: list[str]) -> int:
     check = "--check" in argv
+    # СБОРКА — ДО РАСЧЁТА ОЖИДАНИЯ (ИЗМЕРЕНО 2026-12-01, воспроизводится локально:
+    # уберите `TRANSFER/` — и `--check` красный на всех пяти файлах). `collect()` +
+    # `_stage_binary()` добавляют в индекс `bin/kernc`, а `_start_here()` и `project.json`
+    # считают сводки ПО ИНДЕКСУ. Если ожидание посчитать до сборки, оно описывает пакет
+    # БЕЗ бинарника, а на диск пишется пакет С бинарником — и «устарел» печатается на
+    # ровном месте. На машине разработчика каталог уже есть, поэтому баг не виден.
+    if check and not OUT.is_dir():
+        print("[i] TRANSFER отсутствовал (чистый клон) — собираю заново")
+        main([])
     data = collect()
     index = data.pop("file_index")
     _stage_binary(index)
@@ -359,13 +368,6 @@ def main(argv: list[str]) -> int:
         "START_HERE.ru.md": _start_here(data, ru=True),
     }
     if check:
-        if not OUT.is_dir():
-            # ЧИСТЫЙ КЛОН (ИЗМЕРЕНО в CI): TRANSFER/ в .gitignore, поэтому в CI его
-            # нет, и `--check` краснел бы ВСЕГДА — гейт, который краснеет всегда,
-            # перестают читать. Здесь пакет собирается заново и проверяется тем же
-            # сравнением; факт пересборки ПЕЧАТАЕТСЯ, а не выдаётся за «всё было ок».
-            print("[i] TRANSFER отсутствовал (чистый клон) — собираю заново")
-            main([])
         bad = [n for n, t in files.items()
                if not (OUT / n).is_file()
                or _norm((OUT / n).read_text(encoding="utf-8")) != _norm(t)]
