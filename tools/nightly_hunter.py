@@ -194,7 +194,7 @@ def is_public(fn: str) -> bool:
     return fn.startswith("__") and fn.endswith("__")
 
 
-def confirmed_level(kind: str, source: str, fn: str) -> tuple:
+def confirmed_level(kind: str, source: str, fn: str, line: int = 0) -> tuple:
     """Уровень для ФИЗИЧЕСКИ подтверждённого падения. Возврат: (уровень, причина).
 
     ИЗМЕРЕНО (ночь на baseline `e7d5925c`, Issue #62): `astroML` `redshift_distribution`
@@ -209,8 +209,12 @@ def confirmed_level(kind: str, source: str, fn: str) -> tuple:
     Здесь порядок восстановлен — один вердикт для обеих дорог, чтобы они не расходились.
     """
     if kind == "div0":
-        why = HF.div0_verdict(source or "")
-        if why:
+        # ОДИН вердикт для обеих дорог. С 2026-12-01 он различает ОТКУДА делитель:
+        # данные (`sum(xs)/len(xs)`, `xs[-1]`) -> REPORTABLE; параметр (`100/period`)
+        # -> DEGENERATE_INPUT. ИЗМЕРЕНО: параметр-делитель — насыщенный класс, все
+        # срабатывания в нём были контрактом вызывающего (cagr, deannualize, ...).
+        verdict, why = HF.div0_policy(source or "", fn, line)
+        if verdict in ("DEGENERATE", "SUPPRESS"):
             return "DEGENERATE_INPUT", "ZeroDivisionError :: " + why
     return ("CONFIRMED" if is_public(fn) else "PRIVATE_HELPER"), ""
 
@@ -395,7 +399,8 @@ def hunt_repo(repo: str, work_root: Path, max_files: int = 40) -> dict:
                     # Раньше здесь стояло безусловное `CONFIRMED`: живой прогон шёл ВЫШЕ
                     # политики `div0_verdict` и обходил её — так `astroML` и попал в
                     # трофеи (Issue #62). Теперь обе дороги судит один вердикт.
-                    level, _why = confirmed_level(row.get("kind", ""), _src, row["fn"])
+                    level, _why = confirmed_level(row.get("kind", ""), _src, row["fn"],
+                                                 row.get("line", 0))
                     items.append({"level": level, "file": str(p.relative_to(dest)),
                                   "line": row["line"], "fn": row["fn"],
                                   "detail": (row["detail"] + " | " + _why) if _why
@@ -824,7 +829,7 @@ def selftest() -> int:
     _b = confirmed_level("div0", _grd, "f")
     _c = confirmed_level("div0", _grd, "_f")
     _d = confirmed_level("bounds", _ung, "f")
-    ok = (_a[0] == "DEGENERATE_INPUT" and "PY_DIV0_NO_CONTRADICTION" in _a[1]
+    ok = (_a[0] == "DEGENERATE_INPUT" and "PY_DIV0_PARAM_ZERO" in _a[1]
           and _b[0] == "CONFIRMED" and _c[0] == "PRIVATE_HELPER" and _d[0] == "CONFIRMED")
     print("[%s] div0 без гарда -> %s · с гардом -> %s · приватный -> %s · bounds -> %s"
           % ("OK" if ok else "FAIL", _a[0], _b[0], _c[0], _d[0]))

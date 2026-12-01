@@ -111,6 +111,103 @@ def div0_has_contradiction(source: str) -> bool:
     return bool(_GUARD.search(source or ""))
 
 
+_DATA_PROVIDERS = {"len", "sum", "abs", "max", "min", "count", "size"}
+
+
+def divisor_origin(source: str, fn: str, line: int = 0) -> str:
+    """ОТКУДА берётся ДЕЛИТЕЛЬ в делении на строке `line`: 'data' | 'param' | 'unknown'.
+
+    ЗАЧЕМ (ИЗМЕРЕНО 2026-12-01, два захода охоты). Статический div0 по
+    ПАРАМЕТРУ-делителю насыщен: `cagr(periods=0)`, `deannualize(returns, 0)`,
+    `100 / period` — все срабатывания оказались классом DEGENERATE_INPUT, то есть
+    крах настоящий, а домен — не библиотеки. Репортабелен другой класс: делитель,
+    ЗАВИСЯЩИЙ ОТ ДАННЫХ (`sum(xs) / len(xs)`, `total / volume`, `xs[0] / xs[-1]`),
+    где ноль — ЛЕГАЛЬНОЕ значение реального входа (пустой ряд, нулевой объём), а не
+    ошибка вызова. Это разные предикаты, и раньше они сваливались в один.
+
+    Решение принимается по AST, а не по имени переменной: `len(...)`, `sum(...)`,
+    индексация `xs[i]`, `df["c"]`, `.size`/`.shape` — данные; имя из списка
+    параметров функции — параметр; всё прочее — неизвестно (и ведёт себя по-старому).
+    """
+    import ast as _ast
+    try:
+        tree = _ast.parse(source or "")
+    except SyntaxError:
+        return "unknown"
+
+    def _divs(node):
+        for sub in _ast.walk(node):
+            if isinstance(sub, _ast.BinOp) and isinstance(
+                    sub.op, (_ast.Div, _ast.FloorDiv, _ast.Mod)):
+                yield sub
+
+    target = None
+    for node in _ast.walk(tree):
+        if isinstance(node, (_ast.FunctionDef, _ast.AsyncFunctionDef)) and node.name == fn:
+            target = node
+            break
+    if target is None:
+        return "unknown"
+
+    params = {a.arg for a in list(target.args.args) + list(target.args.kwonlyargs)}
+    chosen = None
+    for d in _divs(target):
+        if not line or abs(getattr(d, "lineno", 0) - line) <= 2:
+            chosen = d
+            break
+    if chosen is None:
+        return "unknown"
+
+    right = chosen.right
+
+    def _is_data(expr) -> bool:
+        if isinstance(expr, _ast.Call):
+            f = expr.func
+            name = f.id if isinstance(f, _ast.Name) else getattr(f, "attr", "")
+            if name in _DATA_PROVIDERS:
+                return True
+            # len(...) встречается как аргумент или как часть выражения: смотрим внутрь
+            return any(_is_data(a) for a in expr.args)
+        if isinstance(expr, _ast.Subscript):
+            return True
+        if isinstance(expr, _ast.Attribute):
+            return expr.attr in ("size", "shape", "count")
+        if isinstance(expr, _ast.BinOp):
+            return _is_data(expr.left) or _is_data(expr.right)
+        return False
+
+    if _is_data(right):
+        return "data"
+    if isinstance(right, _ast.Name) and right.id in params:
+        return "param"
+    return "unknown"
+
+
+def div0_policy(source: str, fn: str = "", line: int = 0) -> tuple:
+    """Один вердикт для обеих дорог (кандидат и подтверждённое падение).
+
+    Возврат: ("REPORTABLE" | "DEGENERATE" | "SUPPRESS", причина).
+    """
+    origin = divisor_origin(source, fn, line)
+    if origin == "data":
+        return ("REPORTABLE", "PY_DIV0_DATA_DIVISOR: делитель зависит от ДАННЫХ "
+                "(ноль — легальный вход: пустой ряд, нулевой объём)")
+    if origin == "param":
+        # Параметр-делитель — контракт вызывающего, НО старое правило про
+        # ПРОТИВОРЕЧИЕ сохраняется: если гард на аргумент в файле есть, а найденная
+        # функция его лишена — это по-прежнему дефект, а не «мусор на входе».
+        why = div0_verdict(source)
+        if why:
+            return ("DEGENERATE", "PY_DIV0_PARAM_ZERO: делитель — ПАРАМЕТР, "
+                "выставленный в 0 (контракт вызывающего)")
+        return ("REPORTABLE", "PY_DIV0_CONTRADICTION: гард у соседней функции есть — "
+                "это противоречие внутри файла")
+    why = div0_verdict(source)
+    if why:
+        return "SUPPRESS", why
+    return "REPORTABLE", "в файле есть противоречие (гард у соседней функции)"
+
+
 def div0_verdict(source: str) -> str:
     """Пустая строка — находку можно нести людям; иначе код причины."""
     return "" if div0_has_contradiction(source) else "PY_DIV0_NO_CONTRADICTION"
@@ -190,7 +287,17 @@ def _selftest() -> int:
     live = load_blocklist()
     ok(len(live) >= 6, f"blocklist на диске: {len(live)} записей (нужно >= 6)")
     ok(is_blocked("newmathphys/kern", live) == "", "blocklist: собственный репозиторий не в списке")
-    print(f"[HUNT-FILTER-SELFTEST] точек 15 | провалов: {bad}")
+    # ДЕЛИТЕЛЬ: ОТКУДА ОН. ИЗМЕРЕНО 2026-12-01: параметр-делитель — насыщенный класс
+    # (все срабатывания оказались контрактом вызывающего), а данные-делитель — нет.
+    _avg = "def avg(xs):\n    return sum(xs) / len(xs)\n"
+    _rate = "def rate(period):\n    return 100 / period\n"
+    _mid = "def mid(xs):\n    return xs[0] / xs[-1]\n"
+    ok(divisor_origin(_avg, "avg", 2) == "data", "делитель sum(xs)/len(xs) — ДАННЫЕ")
+    ok(divisor_origin(_mid, "mid", 2) == "data", "делитель xs[-1] — ДАННЫЕ (индексация)")
+    ok(divisor_origin(_rate, "rate", 2) == "param", "делитель period — ПАРАМЕТР")
+    ok(div0_policy(_avg, "avg", 2)[0] == "REPORTABLE", "политика: данные -> REPORTABLE")
+    ok(div0_policy(_rate, "rate", 2)[0] == "DEGENERATE", "политика: параметр -> DEGENERATE")
+    print(f"[HUNT-FILTER-SELFTEST] точек 20 | провалов: {bad}")
     return 0 if bad == 0 else 1
 
 

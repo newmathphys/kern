@@ -296,3 +296,9 @@ and we refuse, by rule. What remains genuinely reportable is the **data-derived*
 (`len(x)`, `sum(window)`, `volume`) and the empty-container case, where zero is a legal value of real
 input rather than misuse. That is where the next detector work belongs, and it is a different
 predicate than "parameter == 0".
+
+**Tool gap, named:** the new policy classifies a DATA divisor as reportable and a parameter divisor
+with no guard as `PY_DIV0_PARAM_ZERO`; but a parameter divisor *with* a guard elsewhere in the file
+still falls back to the old contradiction rule and reads as reportable (`annualize`, `cagr`). That
+is why the 14 hits above are refused by JUDGEMENT and not yet by the tool — the predicate has to
+stop honouring `div0_verdict` for parameter divisors, and that is the next change.
