@@ -3721,7 +3721,10 @@ def _loop_lockstep(old_path: str, new_path: str, name: str, params, kernc) -> st
                + f"\n(assert {assertion})\n(check-sat)\n")
         try:
             rc, out = run_kernc(kernc, smt, query_kind="equivalence")
-        except Exception:                                        # noqa: BLE001
+        except Exception as e:                                   # noqa: BLE001
+            # КЛАСС #198: безусловный перехват скрывал и НАШИ ошибки. `_replay_soft`
+            # молчит на ожидаемых отказах и печатает `NameError`/`AttributeError`.
+            _replay_soft(e, "equivalence")
             return "unknown"
         return classify_prove(rc, out)
 
@@ -9689,7 +9692,8 @@ def _nullable_params(fn):
         if arg.annotation is not None:
             try:
                 txt = ast.unparse(arg.annotation)
-            except Exception:
+            except Exception as e:                                # noqa: BLE001
+                _replay_soft(e, "annotation")     # класс #198: наш баг обязан быть виден
                 txt = ""
             if "None" in txt:
                 out.add(arg.arg)

@@ -171,8 +171,11 @@ def check(docs: dict[str, dict]) -> int:
     bad = 0
     tools, _info = load_tools()
     names = [t["name"] for t in tools]
-    if len(names) != 8 or len(set(names)) != 8:
-        print(f"[!] в TOOLS ожидалось 8 уникальных инструментов, получено {names}")
+    # 9, а не 8: `kern_rlvr_reward` (RLVR-оракул наград) стал девятым инструментом.
+    # Число здесь — не «сколько получится», а ЗАМОК: манифест, потерявший инструмент
+    # молча, ломает обещание снаружи. Поэтому меняется вместе с инструментом.
+    if len(names) != 9 or len(set(names)) != 9:
+        print(f"[!] в TOOLS ожидалось 9 уникальных инструментов, получено {names}")
         bad += 1
 
     for t in tools:

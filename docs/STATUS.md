@@ -36,11 +36,11 @@ Can-fail cases: **<!-- fact:canfail_cases -->274**, of which
 
 ## Defect journal
 
-Numbered entries: **519**.
+Numbered entries: **520**.
 
 | Explicit status | Count |
 | --- | --- |
-| Fixed | 322 |
+| Fixed | 323 |
 | Fix submitted upstream (our patch in someone else's repo) | 2 |
 | Real defect found by KERN in a third-party repo | 2 |
 | Documented limitation (we live with it; it is not a defect) | 0 |
@@ -55,7 +55,7 @@ Numbered entries: **519**.
 > only when its status **starts with** `ОТКРЫТ`. Earlier rows are never
 > re-interpreted: assigning them a status would invent data.
 
-Highest defect number in the journal: **<!-- fact:max_defect -->617**.
+Highest defect number in the journal: **<!-- fact:max_defect -->651**.
 Every entry names its cause and its fix; entries are never deleted.
 
 ## External state
