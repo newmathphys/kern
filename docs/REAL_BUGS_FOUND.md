@@ -648,7 +648,7 @@ then read by hand. Two defects of that detector were found on the same pass and 
 a hit inside `#[cfg(test)] mod tests`, and a hit signed with a foreign function name
 (`solve_monotonic_for_y` for a line that lives in `CubicBez::extrema`).
 
-Upstream: [#749](https://github.com/plotters-rs/plotters/issues/749).
+Upstream: [#749](https://github.com/plotters-rs/plotters/issues/749) — issue; PR [#750](https://github.com/plotters-rs/plotters/pull/750) implements the one-line fix plus the regression test, with the before/after measured on the crate itself (`cargo test -p plotters --lib data::quartiles`).
 
 ## Upstream outcomes
 
@@ -668,7 +668,7 @@ Latest verified state of the reports above:
 | Closed (policy) | `swc` | static-analysis findings are routed to a separate repository by their `AGENTS.md` |
 | Closed (no path) | `gleam` | the report showed a trait-level mismatch without an end-to-end user-visible path; that gap is now a rule for new reports |
 | Closed (by design) | `typst` | the maintainer replied that the behaviour is intentional; the live `cargo test` reproduced the trait-level split, but intentional semantics are not a defect |
-| Sent, awaiting reply | `plotters` | [#749](https://github.com/plotters-rs/plotters/issues/749) — `Quartiles::new` panics on `NaN`; rustc reproducer, one-line fix proposed |
+| PR open | `plotters` | [#750](https://github.com/plotters-rs/plotters/pull/750) (issue [#749](https://github.com/plotters-rs/plotters/issues/749)) — `Quartiles::new` no longer panics on `NaN`; regression test added, before/after measured with `cargo test` |
 
 ## Summary
 
