@@ -159,7 +159,7 @@ $ make diff-equiv
 
 ## 10. Факты, на которые ссылается документ
 
-<!-- fact:core_tests -->460 теста ядра · <!-- fact:next_tests -->53 next ·
+<!-- fact:core_tests -->471 теста ядра · <!-- fact:next_tests -->53 next ·
 <!-- fact:catalog -->502 каталог · <!-- fact:check_targets -->227 CHECK ·
 <!-- fact:canfail_cases -->274 can-fail кейсов · <!-- fact:anchors -->228 якорей ·
 <!-- fact:registry_targets -->313 цели · <!-- fact:meta_targets -->63 META ·

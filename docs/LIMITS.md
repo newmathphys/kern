@@ -172,7 +172,7 @@ accuse (a skip is safer than a false accusation).
 
 ## 7. Facts (machine-checked)
 
-core <!-- fact:core_tests -->460 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->502 ·
+core <!-- fact:core_tests -->471 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->502 ·
 CHECK targets <!-- fact:check_targets -->227 · can-fail cases <!-- fact:canfail_cases -->274 ·
 anchors <!-- fact:anchors -->228 · registry targets <!-- fact:registry_targets -->313 ·
 META <!-- fact:meta_targets -->63 · Lean theorems <!-- fact:lean_theorems -->147 ·

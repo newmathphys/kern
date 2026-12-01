@@ -145,7 +145,7 @@ subset. It is a **scalpel plus a turnstile**:
 
 | Fact | Value |
 |:--|:--|
-| Core tests | <!-- fact:core_tests -->460 |
+| Core tests | <!-- fact:core_tests -->471 |
 | Next tests | <!-- fact:next_tests -->53 |
 | Test catalog | <!-- fact:catalog -->502 |
 | CHECK targets | <!-- fact:check_targets -->227 |
