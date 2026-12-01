@@ -26,6 +26,7 @@ on:
 permissions:
   contents: read
   issues: write
+  actions: write     # дёрнуть утренний дайджест: его собственный cron уже терялся
 
 concurrency:
   group: nightly-full-contour
@@ -143,6 +144,15 @@ jobs:
               --label nightly-full --body-file issue.md
           fi
           exit "$rc"
+
+      # СЦЕПКА КОНТУРОВ (ИЗМЕРЕНО 2026-12-01): ни одно расписание не сработало, и утро
+      # прошло без отчёта. Теперь контур сам запускает дайджест — утренняя страница
+      # появляется потому, что контур РЕАЛЬНО прошёл, а не потому что планировщик решил.
+      - name: Дайджест (сцепка, не ждём расписания)
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: gh workflow run morning-digest.yml -R "${{ github.repository }}" || true
 
       - name: Артефакт лога
         if: always()
