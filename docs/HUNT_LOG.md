@@ -284,3 +284,15 @@ Deliberately spent the window on EXTERNAL evidence instead of gate hygiene (the 
 
 **What the zero buys.** A hunt that ends in "three hits, none reportable" is the same discipline as
 `DEGENERATE_INPUT`: the number that matters is REPORTABLE findings, not hits.
+
+**Second pass, same day (Python money/returns): 14 CRASH PATH, zero reports.** `--xray` with the real
+kernel+SMT on `quantstats` (8) and `ffn` (6) fired on `rolling_period == 0`, `periods == 0`,
+`alpha == 0`, `nperiods == 0`, `one_year == 0` — every one of them a **caller-supplied parameter set
+to zero**, i.e. the `DEGENERATE_INPUT` class: the crash is real, the domain is not the library's
+(`deannualize(returns, 0)`, `cagr(periods=0)`). No report was filed, and that is the correct outcome.
+
+**The signal this leaves:** the static `div0` class is now SATURATED for parameter divisors — it fires
+and we refuse, by rule. What remains genuinely reportable is the **data-derived** divisor
+(`len(x)`, `sum(window)`, `volume`) and the empty-container case, where zero is a legal value of real
+input rather than misuse. That is where the next detector work belongs, and it is a different
+predicate than "parameter == 0".
