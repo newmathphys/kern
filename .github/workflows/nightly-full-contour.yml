@@ -32,7 +32,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     steps:
+      # ПОЛНАЯ история: гейт `transfer-check` зовёт `git describe`, а на shallow-клоне
+      # (fetch-depth 1 по умолчанию) он падает «No names found, cannot describe anything»
+      # и краснеет по причине, которой у разработчика не бывает. ИЗМЕРЕНО: первый
+      # ночной прогон 2026-11-30 дал именно это.
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       - name: Установка Zig 0.17.0
         uses: mlugg/setup-zig@v2
