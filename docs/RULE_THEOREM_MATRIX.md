@@ -1,5 +1,7 @@
 # Матрица «правило пруф-чекера ↔ теорема Lean 4»
 
+> English version: [`RULE_THEOREM_MATRIX.en.md`](RULE_THEOREM_MATRIX.en.md).
+
 Источник: `src/verifier/proof_check.zig` (17 функций `verify*` / `check*`) и
 `formal/*.lean` (**147 теорем**, `lean` — 8/8 файлов, `0 errors`, `0 sorry`).
 

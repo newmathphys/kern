@@ -1,5 +1,7 @@
 # KERN — ЗАЩИТА АВТОРСТВА (Ownership & Provenance)
 
+> English version: [`OWNERSHIP.en.md`](OWNERSHIP.en.md).
+
 **Автор:** Vital Kalinousky
 **Год:** 2026
 **Лицензия:** MIT (см. [LICENSE](../LICENSE))

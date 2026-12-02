@@ -88,6 +88,7 @@
 | **[TESTING_AND_SPEED_GUIDE.en.md](TESTING_AND_SPEED_GUIDE.en.md)** | **English mirror** of the testing guide (33 methods, speed-ups, defect→test map) |
 | **[TESTING_AND_SPEED_GUIDE.md](TESTING_AND_SPEED_GUIDE.md)** | **Канонический гид по тестированию**: 8 разделов / 33 метода, таблица ускорений (`/dev/shm`, Fail-Fast, `--jobs`), хронология дефектов #123–#157 (какой тест поймал какой) |
 | **[RULE_THEOREM_MATRIX.md](RULE_THEOREM_MATRIX.md)** | **Матрица «правило пруф-чекера ↔ теорема Lean 4»**: 17 функций `verify*`/`check*` × 147 теорем; честно указаны 3 правила, обоснованные ядром Lean, и структурное `intro-def` |
+| **[RULE_THEOREM_MATRIX.en.md](RULE_THEOREM_MATRIX.en.md)** | **Матрица «правило ↔ теорема» по-английски**: 17 функций чекера × теоремы Lean; честно названы 3 правила, обоснованные ЯДРОМ Lean, и структурное `intro-def` |
 | **[METRICS.md](METRICS.md)** | Журнал всех измерений по итерациям (§1–§220): тесты, бенчмарки, мутации, производительность, **реестр дефектов #1–#<!-- fact:max_defect -->656**, разбор «почему просела скорость», предрелизная ревизия витрины (§75), закрытие K1/K2 |
 | **[BELNAP_SOURCES.md](BELNAP_SOURCES.md)** · **[references.bib](references.bib)** | **Формальная база**: источники (25 записей, `verified`/`secondary`/`unverified`), сверка «теория → код» по `src/путь:строка`, §6 «чего в KERN нет», §7 расхождения черновиков; `make citations-check` |
 | **[THREAT_MODEL.md](THREAT_MODEL.md)** · **[KEY_MANAGEMENT.md](KEY_MANAGEMENT.md)** · **[INCIDENT_RESPONSE.md](INCIDENT_RESPONSE.md)** | **Документы доверия**: активы и противники, границы TCB, бэкап/ротация/отзыв ключа, порядок действий при ложном `T` |
@@ -116,6 +117,7 @@
 | **[KERN_TERMINOLOGY_v0.1.en.md](KERN_TERMINOLOGY_v0.1.en.md)** | **Словарь терминов по-английски**: 31 канонический термин онтологии, 10 запрещённых смешений (claim/evidence/verdict, unknown/false, error/failed/blocked), вердикты и 17 стадий конвейера |
 | **[CAPABILITY_STATUS.md](CAPABILITY_STATUS.md)** · **[.en](CAPABILITY_STATUS.en.md)** | **Журнал дефектов #1–#<!-- fact:max_defect -->656** (RU == EN): каждый — причина, действие, эффект, свидетельство |
 | **[OWNERSHIP.md](OWNERSHIP.md)** | Гигиена авторства и владения репозиторием |
+| **[OWNERSHIP.en.md](OWNERSHIP.en.md)** | **Защита авторства по-английски**: токен в `.rodata`, ключ-замок Ed25519 и git-канарейка; плюс честное «что НЕ сделано» (нет TPM/SGX, нет блокчейн-транзакции) |
 | **[CAPABILITY_MAP.md](CAPABILITY_MAP.md)** · **[.ru](CAPABILITY_MAP.ru.md)** | **Карта CHECK-ЦЕЛЕЙ** (СГЕНЕРИРОВАНА из `registry.py`+`canfail.py`): цель → кейс «может упасть» → какие дефекты защищает → команда. Гейт `capability-map-check` краснеет, если карта разошлась с реестром |
 | **[LIMITS.md](LIMITS.md)** · **[.ru](LIMITS.ru.md)** | **ЧЕГО KERN НЕ ДОКАЗЫВАЕТ**: `trusted > 0` для BV, QF_FP, инварианты циклов, известные ложные обвинения, межпроцедурный анализ — с числами и командой проверки |
 | **[PLAN_takt24.md](PLAN_takt24.md)** · **[.ru](PLAN_takt24.ru.md)** | План такта 2.4 (три класса ложных обвинений) в паре RU/EN |
