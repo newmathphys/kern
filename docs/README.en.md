@@ -36,6 +36,7 @@ Navigation across the project. **Read in this order.**
 | **[ATTESTATION_PASSPORT.md](ATTESTATION_PASSPORT.md)** | **Attestation passport**: every figure verified by runs + a summary of 11 corrections |
 | **[CAPABILITIES.md](CAPABILITIES.md)** | **11 capabilities with proofs**: what is confirmed, what comes with a caveat, what is wrong |
 | **[PROOF_GALLERY.md](PROOF_GALLERY.md)** · **[.ru](PROOF_GALLERY.ru.md)** | **Gallery of 8 proofs**: every capability gets one command, an external oracle and a receipt; plus the blind exam on WHOLE corpora (942 files, 2004 functions, precision 1.00) and the honest boundary of a slice |
+| **[RELEASE_NOTES_v2.8.24.en.md](RELEASE_NOTES_v2.8.24.en.md)** | The 2.8.24 notes: sabotage does not ride into the commit (`sabotage-guard`), `seal` no longer counts its own artefacts as dirt |
 | **[RELEASE_NOTES_v2.8.25.en.md](RELEASE_NOTES_v2.8.25.en.md)** | The 2.8.25 notes: `#501b` — three classes of C arithmetic (promotion vs wrap), the demos of value, and five sabotages found in the cycle |
 | **[RELEASE_NOTES_v2.8.3.ru.md](RELEASE_NOTES_v2.8.3.ru.md)** | The 2.8.3 notes in Russian: a receipt for every claim, the Lean↔kernel bridge on a finite domain, A/B traps, Go precision 0.67 |
 | **[RELEASE_NOTES_v2.8.28.ru.md](RELEASE_NOTES_v2.8.28.ru.md)** | The 2.8.28 notes in Russian: `base: origin/main` from our own example did not work (exit 128) — the input is normalised |
@@ -100,6 +101,7 @@ Navigation across the project. **Read in this order.**
 | **[TROPHY_GALLERY.md](TROPHY_GALLERY.md)** | **The English edition of the trophy gallery** (same generator, same bank run): the frame is translated, the tool verdicts are verbatim — translating a verdict would pass a translation off as a receipt |
 
 | **`КАК_ПРОВЕРИТЬ_ЗАКОН.md`](КАК_ПРОВЕРИТЬ_ЗАКОН.md)** | Three commands with which the reader checks KERN's own law without taking anyone's word (in Russian) |
+| **[HOW_TO_CHECK_THE_LAW.md](HOW_TO_CHECK_THE_LAW.md)** | **Three commands to check a law**: the verdict, the `.smt2` equation itself, an independent re-check by the proof checker — and two honest cases (`trusted: 0` vs `PROOF PARTIAL`) |
 | **`ПРОВЕРКА_ЧУЖИХ_ПРОЕКТОВ_2026-11-11.md`](ПРОВЕРКА_ЧУЖИХ_ПРОЕКТОВ_2026-11-11.md)** | Projects from the r/opensource "Contributors wanted" thread: what KERN confirmed, what it rejected, and with which counterexample (in Russian) |
 | **[OSS_PROJECTS_REVIEW_2026-11-11.md](OSS_PROJECTS_REVIEW_2026-11-11.md)** | **The review of other people's projects**: 4 r/opensource repositories, TWO false alarms in my own tool (empty range, JS division semantics), 0 reports sent, and laws over their functions with exact counterexamples |
 | **[capabilities_receipts.json](capabilities_receipts.json)** | **A machine-readable index of receipts**: claim → command → file → mandatory markers. Checked by `make receipts-check` (the file exists, is not empty, the markers are present, nothing is a stub) |

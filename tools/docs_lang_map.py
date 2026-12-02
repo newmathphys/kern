@@ -123,6 +123,7 @@ NAME_ALIASES = {
     "ГАЛЕРЕЯ_ТРОФЕЕВ_И_ДОКАЗАТЕЛЬСТВ": "TROPHY_GALLERY",
     "КАК_ПОЛЬЗОВАТЬСЯ": "HOW_TO_USE",
     "ПАСПОРТ_ВОЗМОЖНОСТЕЙ": "CAPABILITY_PASSPORT",
+    "КАК_ПРОВЕРИТЬ_ЗАКОН": "HOW_TO_CHECK_THE_LAW",
     "PROOF_SUMMARY": "PROOF_SUMMARY",
     "ПРОВЕРКА_ЧУЖИХ_ПРОЕКТОВ_2026-11-11": "OSS_PROJECTS_REVIEW_2026-11-11",
 }
