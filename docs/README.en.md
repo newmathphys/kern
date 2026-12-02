@@ -104,6 +104,7 @@ Navigation across the project. **Read in this order.**
 | Document | What is inside |
 |:--|:--|
 | **[KERN_FIXES_v1_3.md](KERN_FIXES_v1_3.md)** | 16 eliminated defects with proofs ("before → after") |
+| **[KERN_FIXES_v1_3.en.md](KERN_FIXES_v1_3.en.md)** | **The fix report** (v1.3 archive): 13 eliminated defects "before → after" with proof by a run — including a gate bypassed by ONE BYTE and the `checker_id` mask wraparound that was in the SPECIFICATION itself |
 | **[EXECUTION_RUNNER.md](EXECUTION_RUNNER.md)** | How a statement `N` becomes `T`: test auto-discovery, anti-vacuity, secret masking |
 | **[EXECUTION_RUNNER.en.md](EXECUTION_RUNNER.en.md)** | Execution Runner: how `empirical N` becomes `tested T`; anti-vacuity and secret scrubbing (EN) |
 | **[SPEC_ANCHORS_DEMO.md](SPEC_ANCHORS_DEMO.md)** | The "text → contract" bridge: `@kern:spec` anchors turn a sentence from Markdown into `e=1` |
