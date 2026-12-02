@@ -1,5 +1,7 @@
 # KERN v2.8.22 — `midpoint` доказан полностью (`trusted: 0`)
 
+> English version: [`RELEASE_NOTES_v2.8.22.en.md`](RELEASE_NOTES_v2.8.22.en.md).
+
 ## Главное: пруф-чекер проверяет аксиомы Евклида для `div`/`mod`
 
 До этого релиза эталонный пример `midpoint` (`low <= low + (high - low) / 2 <= high`) выходил
