@@ -36,6 +36,9 @@ Navigation across the project. **Read in this order.**
 | **[ATTESTATION_PASSPORT.md](ATTESTATION_PASSPORT.md)** | **Attestation passport**: every figure verified by runs + a summary of 11 corrections |
 | **[CAPABILITIES.md](CAPABILITIES.md)** | **11 capabilities with proofs**: what is confirmed, what comes with a caveat, what is wrong |
 | **[PROOF_GALLERY.md](PROOF_GALLERY.md)** · **[.ru](PROOF_GALLERY.ru.md)** | **Gallery of 8 proofs**: every capability gets one command, an external oracle and a receipt; plus the blind exam on WHOLE corpora (942 files, 2004 functions, precision 1.00) and the honest boundary of a slice |
+| **[RELEASE_NOTES_v2.8.3.ru.md](RELEASE_NOTES_v2.8.3.ru.md)** | The 2.8.3 notes in Russian: a receipt for every claim, the Lean↔kernel bridge on a finite domain, A/B traps, Go precision 0.67 |
+| **[RELEASE_NOTES_v2.8.28.ru.md](RELEASE_NOTES_v2.8.28.ru.md)** | The 2.8.28 notes in Russian: `base: origin/main` from our own example did not work (exit 128) — the input is normalised |
+| **[RELEASE_NOTES_v2.8.2.ru.md](RELEASE_NOTES_v2.8.2.ru.md)** | The 2.8.2 notes in Russian: the first release proven on unfamiliar code (precision 1.00, six closed roots #500–#504) |
 | **[RELEASE_NOTES_v2.8.27.ru.md](RELEASE_NOTES_v2.8.27.ru.md)** | The 2.8.27 notes in Russian: Go no longer stays silent (a SKIP instead of silence) and `--delta` is not red by default |
 | **[RELEASE_NOTES_v2.8.26.ru.md](RELEASE_NOTES_v2.8.26.ru.md)** | The 2.8.26 notes in Russian: the bug hunt as part of CI, the `pushed_at` freshness filter, honest `z3-alloc` witnesses |
 | **[RELEASE_NOTES_v2.8.29.md](RELEASE_NOTES_v2.8.29.md)** | Release notes 2.8.29: a slice is no longer accused as an index (defect #652, found by self-application) |

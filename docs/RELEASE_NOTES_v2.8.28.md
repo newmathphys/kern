@@ -1,5 +1,7 @@
 # KERN v2.8.28
 
+> Русская версия: [`RELEASE_NOTES_v2.8.28.ru.md`](RELEASE_NOTES_v2.8.28.ru.md).
+
 One defect, found by putting the gate into a real pull request for the first time.
 
 ## `base: origin/main` from our own documentation did not work

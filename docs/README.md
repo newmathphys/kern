@@ -32,6 +32,9 @@
 | **[PROJECT_SPECIFICATION.md](PROJECT_SPECIFICATION.md)** | **ПОЛНОЕ ТЕХНИЧЕСКОЕ ОПИСАНИЕ** (18 разделов, ~1200 строк): математика Белнапа, архитектура L0–L5, формат `.kimg` байт-в-байт, Врата Истины, SMT-теории, KERN-X, KERN-Next, CLI, контур доверия, Lean 4, бенчмарки, аттестация, дефекты, ограничения, карта исходников |
 | **[ATTESTATION_PASSPORT.md](ATTESTATION_PASSPORT.md)** | **Аттестационный паспорт**: все показатели проверены прогонами + сводка 11 поправок |
 | **[RELEASE_NOTES_v2.5.1.en.md](RELEASE_NOTES_v2.5.1.en.md)** | English release notes for v2.5.1 |
+| **[RELEASE_NOTES_v2.8.3.ru.md](RELEASE_NOTES_v2.8.3.ru.md)** | Заметки 2.8.3 по-русски: квитанция у каждого заявления, мост Lean↔ядро на конечном домене, A/B-ловушки, Go precision 0.67 |
+| **[RELEASE_NOTES_v2.8.28.ru.md](RELEASE_NOTES_v2.8.28.ru.md)** | Заметки 2.8.28 по-русски: `base: origin/main` из своего же примера не работал (exit 128) — вход нормализован |
+| **[RELEASE_NOTES_v2.8.2.ru.md](RELEASE_NOTES_v2.8.2.ru.md)** | Заметки 2.8.2 по-русски: первый релиз, проверенный на незнакомом коде (precision 1.00, 6 закрытых корней #500–#504) |
 | **[RELEASE_NOTES_v2.8.27.ru.md](RELEASE_NOTES_v2.8.27.ru.md)** | Заметки 2.8.27 по-русски: Go больше не молчит (SKIP вместо тишины) и `--delta` не красный по умолчанию |
 | **[RELEASE_NOTES_v2.8.26.ru.md](RELEASE_NOTES_v2.8.26.ru.md)** | Заметки 2.8.26 по-русски: охота за дефектами как часть CI, фильтр свежести по `pushed_at`, честные свидетели `z3-alloc` |
 | **[RELEASE_NOTES_v2.8.2.md](RELEASE_NOTES_v2.8.2.md)** | **Release notes `v2.8.2`** — первый релиз, проверенный на НЕЗНАКОМОМ коде: слепой замер `curl`/`redis`/`tigerbeetle` (177 файлов, 2160 функций), `precision 1.00`, шесть закрытых корней (`#500`–`#504`), автономный архив 27 МБ и `action.yml` на нём |

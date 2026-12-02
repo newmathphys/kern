@@ -1,5 +1,7 @@
 # KERN v2.8.3 — the release where every claim carries a receipt
 
+> Русская версия: [`RELEASE_NOTES_v2.8.3.ru.md`](RELEASE_NOTES_v2.8.3.ru.md).
+
 **One command to check it yourself** (25 MB appliance, no Zig, no Python, no root):
 
 ```bash
