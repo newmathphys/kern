@@ -64,6 +64,7 @@
 | **[HOW_TO_USE.md](HOW_TO_USE.md)** | English version of the same memo: the archive, four commands with real output, `KERN.md` as one project law, the three honest warnings, and the two modes (`@kern:` = proof vs `--xray` = hint) |
 | **[README.en.md](README.en.md)** | **English mirror of this map** (#653): the same sections, the same links and the same numbers, plus the measured language coverage — so an English reader can navigate the project instead of guessing |
 | **[ПАСПОРТ_ВОЗМОЖНОСТЕЙ.md](ПАСПОРТ_ВОЗМОЖНОСТЕЙ.md)** | **Генеральный паспорт**: 8 столпов — что умеет, чем доказано, одна команда проверки, где квитанция; сводка «доказано / доказано самим собой / названная граница» |
+| **[CAPABILITY_PASSPORT.md](CAPABILITY_PASSPORT.md)** | **Генеральный паспорт по-английски** (8 столпов): что умеет, чем доказано, одна команда проверки, где квитанция; честные границы — включая Go precision 0.67 и мост Lean, исчерпанный только на B4 |
 | **[UPSTREAM_ISSUES.md](UPSTREAM_ISSUES.md)** | Готовые тексты двух обращений в апстрим (TigerBeetle, xxHash) с точными строками, замерами и контрольным экспериментом; плюс команды независимой приёмки |
 | **[UPSTREAM_ISSUES.en.md](UPSTREAM_ISSUES.en.md)** | готовые тексты обращений в апстрим и правило «нет живого бага — нет заявки» (EN) |
 | **[REAL_BUGS_FOUND.md](REAL_BUGS_FOUND.md)** | **Реальные дефекты в чужом коде** с патчами и ссылками в апстрим: `boltons` (A, B), QuixBugs (C), **live ordering defect в `tigerbeetle` `test_conformance.py:6169`** (D) |
