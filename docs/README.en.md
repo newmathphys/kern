@@ -73,6 +73,8 @@ Navigation across the project. **Read in this order.**
 | **[WHY_ONLY_KERN.md](WHY_ONLY_KERN.md)** | A head-to-head duel: 12 rounds, what KERN caught, where the tool was silent and why "not measured" ≠ "lost" |
 | **[REAL_BUGS_FOUND.md](REAL_BUGS_FOUND.md)** · **[.ru](REAL_BUGS_FOUND.ru.md)** | **Real defects in other people's code** with patches and upstream links — 25 cases A–Y, each with a live run of the real code |
 | **`АНАТОМИЯ_ДОКАЗАТЕЛЬСТВА.md`](АНАТОМИЯ_ДОКАЗАТЕЛЬСТВА.md)** | How KERN works under the microscope: the path from a contract to a verdict on one concrete example (in Russian) |
+| **[ANATOMY_OF_A_PROOF.md](ANATOMY_OF_A_PROOF.md)** | **The anatomy in English**: the same seven cases, the same verbatim outputs, the honest `[PROOF PARTIAL]` history, and the table that shows the difference between "safe" and "possible" |
+
 | **`ГАЛЕРЕЯ_ТРОФЕЕВ_И_ДОКАЗАТЕЛЬСТВ.md`](ГАЛЕРЕЯ_ТРОФЕЕВ_И_ДОКАЗАТЕЛЬСТВ.md)** | The trophy gallery: what exactly was found in other people's code and what confirms it (in Russian) |
 | **`КАК_ПРОВЕРИТЬ_ЗАКОН.md`](КАК_ПРОВЕРИТЬ_ЗАКОН.md)** | Three commands with which the reader checks KERN's own law without taking anyone's word (in Russian) |
 | **`ПРОВЕРКА_ЧУЖИХ_ПРОЕКТОВ_2026-11-11.md`](ПРОВЕРКА_ЧУЖИХ_ПРОЕКТОВ_2026-11-11.md)** | Projects from the r/opensource "Contributors wanted" thread: what KERN confirmed, what it rejected, and with which counterexample (in Russian) |
