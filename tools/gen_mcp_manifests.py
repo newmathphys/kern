@@ -48,7 +48,8 @@ LICENSE_TEXT = "GNU AGPL-3.0-or-later"
 DESCRIPTION = (
     "Zero-trust verification gateway: Z3 + a native Zig proof-DAG checker "
     "(trusted steps 0), Belnap B4 logic, Lean 4 soundness theorems, and "
-    "zero-annotation X-ray for Python, Zig, C, Rust, Go and TS/JS."
+    "zero-annotation X-ray for Python, Zig, C, Rust and TS/JS "
+    "(Go files are parsed but yield no obligations — reported as an explicit SKIP)."
 )
 
 

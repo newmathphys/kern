@@ -66,7 +66,9 @@ def render(facts: dict) -> str:
 
 > KERN verifies AI-generated code instead of trusting it: Z3 plus a native Zig
 > proof-DAG checker (zero trusted steps), Belnap B4 four-valued logic, Lean 4
-> soundness theorems, and a zero-annotation X-ray for Python, Zig, C, Rust, Go
+> soundness theorems, and a zero-annotation X-ray for Python, Zig, C, Rust
+> (Go files are PARSED but currently yield no obligations — the tool prints an
+> explicit SKIP, because silence is not "clean")
 > and TypeScript/JavaScript. The gate answers admit (e=1) only when a claim is
 > proven; anything unverified is denied (e=0) — no probabilistic allowance.
 

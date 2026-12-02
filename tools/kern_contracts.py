@@ -12039,6 +12039,15 @@ def _xray_repo(root: Path, kernc, show_all: bool = False, json_out: list | None 
               f"(причины: {_why}) — штатный выход за подмножество, не находка")
     print(f"[REPO SUMMARY] файлов {len(files)} | функций проверено {total_checked} / {total_fns} "
           f"(skipped {total_skip}) | находок {len(all_findings)} | нечитаемых файлов {bad_files}")
+    # НАЗВАННЫЙ SKIP ПО ЯЗЫКУ (ИЗМЕРЕНО 2026-12-02 на ОПУБЛИКОВАННОМ релизе v2.8.26):
+    # Go-файлы разбираются C-подобным путём, но обязательств не дают — и раньше это
+    # выглядело как «trivial + 0 находок», то есть как ЧИСТО. Пользователь ставил наш
+    # GitHub Action на Go-репозиторий и получал вечный зелёный гейт. Теперь язык, не
+    # дающий обязательств, НАЗЫВАЕТСЯ: это «не проверено», а не «доказано».
+    _go_n = sum(1 for f in files if str(f).lower().endswith(".go"))
+    if _go_n and not all_findings:
+        print(f"[SKIP] go: {_go_n} файл(ов) разобраны, но обязательств 0 — "
+              f'это НЕ "чисто", это "НЕ ПРОВЕРЕНО" (Go не даёт Int-модели)')
     _xray_report_skip_reasons(all_reasons, total_skip, total_trivial,
                               total_checked, total_fns, all_notes)
     for x in all_findings[:60]:

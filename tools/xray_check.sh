@@ -522,3 +522,19 @@ echo "$SLZ" | grep -q 'checked 2 / 2 functions' || { echo "[!] #699: срезы 
 echo "$SLZ" | grep -q 'CRASH PATH\] head_ratio' || { echo "[!] #699: деление на ноль за срезом НЕ поймано"; exit 1; }
 echo "$SLZ" | grep -q 'CRASH PATH\] tail_ratio' || { echo "[!] #699: срез с двумя границами не проанализирован"; exit 1; }
 echo "[OK] #699: срезы анализируются (2/2 функции), деление на ноль поймано в обеих"
+
+# РЕГРЕССИЯ (ИЗМЕРЕНО 2026-12-02 на ОПУБЛИКОВАННОМ релизе v2.8.26): Go-файлы
+# разбираются C-подобным путём, но обязательств не дают — и это выглядело как
+# «trivial + 0 находок», то есть как ЧИСТО. Пользователь ставил наш GitHub Action
+# на Go-репозиторий и получал вечный зелёный гейт. Гейт двусторонний: файл с
+# заведомым выходом за границы ОБЯЗАН дать названный SKIP, а не тишину.
+GODIR=$(mktemp -d)
+printf 'package main\n\nfunc pick(xs [3]int) int {\n\treturn xs[5]\n}\n' > "$GODIR/a.go"
+GOUT=$(timeout 300 python3 tools/kern_contracts.py --xray "$GODIR" 2>&1) || true
+rm -rf "$GODIR"
+if echo "$GOUT" | grep -q '\[SKIP\] go'; then
+  echo "[OK] Go: названный SKIP («не проверено», а не «чисто»)"
+else
+  echo "[!] Go: тишина вместо названного SKIP — «не проверено» снова выглядит как «чисто»"
+  exit 1
+fi
