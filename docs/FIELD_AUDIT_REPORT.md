@@ -1,5 +1,7 @@
 # Field audit: 14 industry repositories
 
+> Русская версия: [`FIELD_AUDIT_REPORT.ru.md`](FIELD_AUDIT_REPORT.ru.md).
+
 What this document is: a **measured** run of KERN's two field tools over real,
 unmodified third-party code bases, and what the numbers were **before** and
 **after** fixing the defects that the run itself exposed.
