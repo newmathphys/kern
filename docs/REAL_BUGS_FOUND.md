@@ -1,5 +1,7 @@
 # Real bugs found in real projects (before-fix / after-fix)
 
+> Russian version: [`REAL_BUGS_FOUND.ru.md`](REAL_BUGS_FOUND.ru.md) — тот же реестр на русском.
+
 > Every case below is a **real commit in a real repository**. For each one: the
 > exact code before the fix, what KERN says, the counterexample, and a **live run
 > of the real code** proving the bug is not a paper construct. Commands are
