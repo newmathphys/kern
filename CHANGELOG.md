@@ -6,6 +6,17 @@ this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Every number below is produced by a command in the repository — see
 [`docs/METRICS.md`](docs/METRICS.md) and [`docs/evidence/`](docs/evidence/).
 
+## [2.8.28]
+
+- `base: origin/main` из СОБСТВЕННОГО примера не работал: шаг базы делал
+  `git fetch origin origin/main` -> «fatal: couldn't find remote ref origin/main» и exit 128.
+  То есть человек, скопировавший пример, получал красный гейт без находки за ним.
+  Вход нормализуется: `main`, `refs/heads/main`, `origin/main` — все три формы; SHA —
+  как последняя попытка; если не вышло, шаг падает с `::error` и rc=2, НАЗЫВАЯ, что передать.
+- Проверено снаружи, как пользователь: публичный демо-репозиторий `newmathphys/kern-gate-demo`,
+  PR #1 (безобидная правка) -> **pass** за 9 с, PR #2 (незащищённое деление) -> **fail** за 8 с
+  с `KERN: это изменение ВНЕСЛО новое обвинение` и `CRASH PATH` в отчёте.
+
 ## [2.8.27]
 
 Два дефекта ВИТРИНЫ, найденные тем, что опубликованный архив `v2.8.26` использован так,

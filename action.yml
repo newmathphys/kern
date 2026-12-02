@@ -61,7 +61,7 @@ inputs:
   version:
     description: 'KERN release tag whose kerna-dist archive is downloaded.'
     required: false
-    default: 'v2.8.27'
+    default: 'v2.8.28'
 
 outputs:
   report:
