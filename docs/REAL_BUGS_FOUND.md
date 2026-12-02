@@ -443,7 +443,7 @@ test result: FAILED. 0 passed; 1 failed
 Secondary: `gap_scale`/`line_scale` are `f32` while `impl Eq` is declared, so a `NaN`
 scale breaks reflexivity.
 
-Upstream: [#26635](https://github.com/bevyengine/bevy/issues/26635).
+Upstream: [#26635](https://github.com/bevyengine/bevy/issues/26635) — fix PR [#26727](https://github.com/bevyengine/bevy/pull/26727), **approved by a maintainer** (`mergeable=MERGEABLE`, 25 checks pass, 11 skipped); the description was rewritten by hand after their AI-policy request, which is itself part of the record.
 
 ## Case R — `dimforge/kiss3d` (1.8k ★): bit-hash vs numeric eq in mesh dedup (`#419`)
 
@@ -659,6 +659,7 @@ Latest verified state of the reports above:
 | **Pull request open** | `iio` | 12 allocation sites in 11 decoders plus the ASC/PNM writer take `w * h * ...` in 32-bit `int`; the maintainer replied that he will merge a clear patch, and [#24](https://github.com/mnhrdt/iio/pull/24) is that patch, one helper and 13 call sites |
 | **Fixed** | `woxi` | the author closed the lexicographic-`Ord` report himself and fixed it in `dd05bc2` |
 | **Fixed** | `zed` | a maintainer-merged pull request implements the signed-zero canonicalisation for the three types named in the report |
+| **Approved, awaiting merge** | `bevy` | [#26727](https://github.com/bevyengine/bevy/pull/26727) implements the signed-zero canonicalisation for `GizmoLineStyle`; a maintainer approved it (`mergeable=MERGEABLE`, 25 checks pass, 11 skipped) after the description was rewritten by hand, as their AI policy asks |
 | In review | `dagster` | a contributor's pull request replaces the wall-clock probe with fixed winter and summer dates, as proposed |
 | Open PR | `boltons` | an independent contributor's pull request raises `KeyError` from `IndexedSet.pop()` |
 | Open PR | `lance` | an automated fixer opened a pull request that normalises the sign of zero in the Hilbert hashes |
