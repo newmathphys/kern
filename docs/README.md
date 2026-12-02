@@ -125,6 +125,7 @@
 | **[CORPORA.md](CORPORA.md)** · **[.en](CORPORA.en.md)** | **Инвентарь корпусов** по ярусам: задачи, N из M, чем подтверждено, ссылка на лог |
 | **[EXAMPLE_WHY_KERN.md](EXAMPLE_WHY_KERN.md)** · **[.ru](EXAMPLE_WHY_KERN.ru.md)** | Одна страница «почему KERN»: переполнение `a * b` в чужом репозитории за 2 минуты |
 | **[SHADOW_AUDIT_EXAMPLE.md](SHADOW_AUDIT_EXAMPLE.md)** | Разбор теневого аудита: краш `catalan.c` (PR #1595), верная и **неверная** правка |
+| **[SHADOW_AUDIT_EXAMPLE.ru.md](SHADOW_AUDIT_EXAMPLE.ru.md)** | **Разбор теневого аудита** (RU): два настоящих дефекта в одном файле TheAlgorithms/C (SIGFPE при n=0 и молчаливые неверные ответы при n>=11), проверка всего `math/` и СНЯТЫЙ кандидат #320 как «неоднозначный контракт» |
 | **[CONTRACT_ANY_PROJECT.md](CONTRACT_ANY_PROJECT.md)** | Рецепт «контракт на любую функцию любого проекта»: 5 шагов, 4 проекта, честные границы |
 | **[REAL_WORLD_CAPABILITIES.md](REAL_WORLD_CAPABILITIES.md)** · **[.ru](REAL_WORLD_CAPABILITIES.ru.md)** | Матрица реальных задач: `bad`/`good` парами, режим движка (`QF_LIA`/`QF_BV`) |
 | **[REAL_WORLD_MEGATEST.md](REAL_WORLD_MEGATEST.md)** | Полевые прогоны на внешних репозиториях и датасетах, включая раздел «NOT executed» |
@@ -132,6 +133,7 @@
 | **[CWE_COVERAGE.md](CWE_COVERAGE.md)** · **[.ru](CWE_COVERAGE.ru.md)** | 9 классов CWE парами `bad`/`good`: Индекс Юдена и счёт SV-COMP |
 | **[AI_TRAPS_SHOWCASE.md](AI_TRAPS_SHOWCASE.md)** · **[.ru](AI_TRAPS_SHOWCASE.ru.md)** | 6 ловушек против читерства ИИ: перехват по точному маркеру + честный близнец |
 | **[HIGH_STAKES_USE_CASES.md](HIGH_STAKES_USE_CASES.md)** | Кейсы высокой цены (AMM, парсер, деньги в центах) с подтверждением компилятором |
+| **[HIGH_STAKES_USE_CASES.ru.md](HIGH_STAKES_USE_CASES.ru.md)** | **Нагруженная арифметика** (RU): три точечные проверки — AMM-рампа (Rust), шестнадцатеричная цифра cJSON (C), деньги в целых центах (Python); каждое опровержение воспроизведено настоящим компилятором |
 | **[LIVE_MODEL_EVAL.md](LIVE_MODEL_EVAL.md)** | Оценка **живых** моделей: контракты, итеративный ремонт, замок против подмены ТЗ |
 | **[LIVE_BUGS_DISCOVERED.ru.md](LIVE_BUGS_DISCOVERED.ru.md)** | **Охота на живые дефекты** (RU): 45 настоящих модулей, 0 находок — и почему это правдоподобно, а не сломанный прогон |
 | **[LIVE_BUGS_DISCOVERED.md](LIVE_BUGS_DISCOVERED.md)** · **[REAL_BUGS_FOUND.md](REAL_BUGS_FOUND.md)** | Что найдено на живом коде (включая честные «не найдено») |

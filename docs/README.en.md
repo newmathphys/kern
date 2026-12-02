@@ -127,6 +127,7 @@ Navigation across the project. **Read in this order.**
 | **[CORPORA.md](CORPORA.md)** · **[.en](CORPORA.en.md)** | **The corpus inventory** by tier: tasks, N out of M, what confirms it, a link to the log |
 | **[EXAMPLE_WHY_KERN.md](EXAMPLE_WHY_KERN.md)** · **[.ru](EXAMPLE_WHY_KERN.ru.md)** | One page of "why KERN": an `a * b` overflow in someone else's repository in 2 minutes |
 | **[SHADOW_AUDIT_EXAMPLE.md](SHADOW_AUDIT_EXAMPLE.md)** | A walkthrough of a shadow audit: the `catalan.c` crash (PR #1595), the correct and the **incorrect** fix |
+| **[SHADOW_AUDIT_EXAMPLE.ru.md](SHADOW_AUDIT_EXAMPLE.ru.md)** | **The shadow-audit case study** (Russian): two real defects in one TheAlgorithms/C file (SIGFPE at n=0, silent wrong answers at n>=11), the sweep of `math/`, and the WITHDRAWN candidate #320 (ambiguous contract) |
 | **[CONTRACT_ANY_PROJECT.md](CONTRACT_ANY_PROJECT.md)** | The recipe for "a contract on any function of any project": 5 steps, 4 projects, honest boundaries |
 | **[REAL_WORLD_CAPABILITIES.md](REAL_WORLD_CAPABILITIES.md)** · **[.ru](REAL_WORLD_CAPABILITIES.ru.md)** | A matrix of real tasks: `bad`/`good` pairs, the engine mode (`QF_LIA`/`QF_BV`) |
 | **[REAL_WORLD_MEGATEST.md](REAL_WORLD_MEGATEST.md)** | Field runs over external repositories and datasets, including a "NOT executed" section |
@@ -134,6 +135,7 @@ Navigation across the project. **Read in this order.**
 | **[CWE_COVERAGE.md](CWE_COVERAGE.md)** · **[.ru](CWE_COVERAGE.ru.md)** | 9 CWE classes as `bad`/`good` pairs: the Youden index and the SV-COMP score |
 | **[AI_TRAPS_SHOWCASE.md](AI_TRAPS_SHOWCASE.md)** · **[.ru](AI_TRAPS_SHOWCASE.ru.md)** | 6 traps against AI cheating: interception by an exact marker + an honest twin |
 | **[HIGH_STAKES_USE_CASES.md](HIGH_STAKES_USE_CASES.md)** | High-cost use cases (an AMM, a parser, money in cents) confirmed by a compiler |
+| **[HIGH_STAKES_USE_CASES.ru.md](HIGH_STAKES_USE_CASES.ru.md)** | **High-stakes arithmetic** (Russian): three targeted checks — the AMM ramp (Rust), the cJSON hex digit (C), money in integer cents (Python); every refutation reproduced by a real compiler |
 | **[LIVE_MODEL_EVAL.md](LIVE_MODEL_EVAL.md)** | An evaluation of **live** models: contracts, iterative repair, a lock against spec substitution |
 | **[LIVE_BUGS_DISCOVERED.ru.md](LIVE_BUGS_DISCOVERED.ru.md)** | **The live bug hunt** (Russian): 45 real modules, 0 findings — and why that is plausible rather than a broken run |
 | **[LIVE_BUGS_DISCOVERED.md](LIVE_BUGS_DISCOVERED.md)** · **[REAL_BUGS_FOUND.md](REAL_BUGS_FOUND.md)** | What was found in live code (including honest "nothing found") |

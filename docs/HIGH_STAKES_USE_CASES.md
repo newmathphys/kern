@@ -1,5 +1,7 @@
 # KERN on high-stakes math cores: three targeted checks
 
+> Русская версия: [`HIGH_STAKES_USE_CASES.ru.md`](HIGH_STAKES_USE_CASES.ru.md).
+
 What this document is: three **targeted** checks of KERN's contract verifier on
 arithmetic that moves money, sizes memory, or parses untrusted input. Each case
 names the real repository and commit, shows the code that was checked, the

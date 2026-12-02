@@ -1,5 +1,7 @@
 # Shadow-audit case study: two real defects in `TheAlgorithms/C`
 
+> Русская версия: [`SHADOW_AUDIT_EXAMPLE.ru.md`](SHADOW_AUDIT_EXAMPLE.ru.md).
+
 What this is: a worked example of the recipe in
 [`CONTRACT_ANY_PROJECT.md`](CONTRACT_ANY_PROJECT.md), run against a real,
 widely-used repository. **Two** distinct defects were found in one 28-line file,
