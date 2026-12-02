@@ -1,5 +1,7 @@
 # KERN v2.8.29
 
+> Русская версия: [`RELEASE_NOTES_v2.8.29.ru.md`](RELEASE_NOTES_v2.8.29.ru.md).
+
 One defect, and it was found by KERN on KERN.
 
 ## A slice was accused as an index

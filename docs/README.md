@@ -56,6 +56,7 @@
 | **[capabilities_receipts.json](capabilities_receipts.json)** | **Машиночитаемый индекс квитанций**: заявление -> команда -> файл -> обязательные маркеры. Проверяется `make receipts-check` (файл существует, непуст, маркеры на месте, пустышек нет) |
 | **[RELEASE_NOTES_v2.8.3.md](RELEASE_NOTES_v2.8.3.md)** | Заметки релиза 2.8.3: индекс квитанций, мост Lean<->ядро на конечном домене, живой стенд ИИ, A/B-ловушки и честная граница Go-корпуса |
 | **[RELEASE_NOTES_v2.8.29.md](RELEASE_NOTES_v2.8.29.md)** | Заметки релиза 2.8.29: срез больше не обвиняется как индекс (дефект #652, найденный самоприменением) |
+| **[RELEASE_NOTES_v2.8.29.ru.md](RELEASE_NOTES_v2.8.29.ru.md)** | Заметки релиза 2.8.29 по-русски: срез не обвиняется как индекс (#652), двусторонняя регрессия и как проверить самому |
 | **[КАК_ПОЛЬЗОВАТЬСЯ.md](КАК_ПОЛЬЗОВАТЬСЯ.md)** | Памятка для человека без внутреннего жаргона: четыре команды (`kerna папка`, `--delta`, `--anti-cheat`, контракт `@kern:`), реальные выводы и три честных предупреждения |
 | **[HOW_TO_USE.md](HOW_TO_USE.md)** | English version of the same memo: the archive, four commands with real output, `KERN.md` as one project law, the three honest warnings, and the two modes (`@kern:` = proof vs `--xray` = hint) |
 | **[README.en.md](README.en.md)** | **English mirror of this map** (#653): the same sections, the same links and the same numbers, plus the measured language coverage — so an English reader can navigate the project instead of guessing |
@@ -138,6 +139,7 @@
 | **[ALL_CAPABILITIES_LIVE_GUIDE.md](ALL_CAPABILITIES_LIVE_GUIDE.md)** · **[.ru](ALL_CAPABILITIES_LIVE_GUIDE.ru.md)** | Путеводитель по 10 возможностям, **генерируется** `make demo-all` из живого вывода |
 | **[STATUS.md](STATUS.md)** · **[.ru](STATUS.ru.md)** | Снимок состояния, **генерируется** `tools/gen_status.py`; `make status-check` ловит отставание |
 | **[INTUITIONISTIC_DESIGN.md](INTUITIONISTIC_DESIGN.md)** | Почему интуиционистский режим отложен: три измеренные причины + пререквизиты |
+| **[INTUITIONISTIC_DESIGN.ru.md](INTUITIONISTIC_DESIGN.ru.md)** | Почему интуиционистский режим отложен: что прочитано в источниках, три измеренные причины и предпосылки (RU) |
 
 ### Устав, политика и планы
 

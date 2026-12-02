@@ -1,5 +1,7 @@
 # Bounded intuitionistic mode: what the sources actually say (design note)
 
+> Русская версия: [`INTUITIONISTIC_DESIGN.ru.md`](INTUITIONISTIC_DESIGN.ru.md).
+
 > Status: **DESIGN ONLY, NOT IMPLEMENTED.** Phase 6.2 stays in the backlog
 > (`docs/PLAN_v2.5.3.md` §15). This note records what was read, what a bounded
 > encoding would mean, and why implementing it today would produce a result that

@@ -34,6 +34,7 @@ Navigation across the project. **Read in this order.**
 | **[CAPABILITIES.md](CAPABILITIES.md)** | **11 capabilities with proofs**: what is confirmed, what comes with a caveat, what is wrong |
 | **[PROOF_GALLERY.md](PROOF_GALLERY.md)** · **[.ru](PROOF_GALLERY.ru.md)** | **Gallery of 8 proofs**: every capability gets one command, an external oracle and a receipt; plus the blind exam on WHOLE corpora (942 files, 2004 functions, precision 1.00) and the honest boundary of a slice |
 | **[RELEASE_NOTES_v2.8.29.md](RELEASE_NOTES_v2.8.29.md)** | Release notes 2.8.29: a slice is no longer accused as an index (defect #652, found by self-application) |
+| **[RELEASE_NOTES_v2.8.29.ru.md](RELEASE_NOTES_v2.8.29.ru.md)** | The 2.8.29 release notes in Russian: a slice is no longer accused as an index (#652), the two-sided regression, and how to verify it |
 | **[RELEASE_NOTES_v2.8.3.md](RELEASE_NOTES_v2.8.3.md)** | Release notes 2.8.3: the receipts index, the Lean↔kernel bridge on a finite domain, the live AI stand, A/B traps, and the honest boundary of the Go corpus |
 
 | **[FULL_SPECTRUM_70.md](FULL_SPECTRUM_70.md)** · **[.ru](FULL_SPECTRUM_70.ru.md)** | **Full Spectrum 70, windows #1–#4 (70 of 70)**: ten cards each of the native B4 bilattice (`kernc belnap` over `src/core/eq2.zig`), of auto-repairs without an AI (`--heal`, division by zero), of contradictory specs with localisation of the irreducible core (`--verify-doc`), of state machines (`--state-inv`), of concolic branches (`--concolic`), of crypto-supply scenarios for `.kimg`/Ed25519, and of verifiable RLVR reward (`--rlvr-reward`); the law is `confirmed == total`, otherwise `rc=1` and no showcase is written |
@@ -140,6 +141,7 @@ Navigation across the project. **Read in this order.**
 | **[ALL_CAPABILITIES_LIVE_GUIDE.md](ALL_CAPABILITIES_LIVE_GUIDE.md)** · **[.ru](ALL_CAPABILITIES_LIVE_GUIDE.ru.md)** | A guide to 10 capabilities, **generated** by `make demo-all` from live output |
 | **[STATUS.md](STATUS.md)** · **[.ru](STATUS.ru.md)** | A state snapshot, **generated** by `tools/gen_status.py`; `make status-check` catches drift |
 | **[INTUITIONISTIC_DESIGN.md](INTUITIONISTIC_DESIGN.md)** | Why the intuitionistic mode is postponed: three measured reasons + prerequisites |
+| **[INTUITIONISTIC_DESIGN.ru.md](INTUITIONISTIC_DESIGN.ru.md)** | Why the intuitionistic mode is postponed: what was read in the sources, the three measured reasons and the prerequisites (RU) |
 
 
 ### Charter, policy and plans
