@@ -121,6 +121,7 @@
 | **[CONTRACT_ANY_PROJECT.md](CONTRACT_ANY_PROJECT.md)** | Рецепт «контракт на любую функцию любого проекта»: 5 шагов, 4 проекта, честные границы |
 | **[REAL_WORLD_CAPABILITIES.md](REAL_WORLD_CAPABILITIES.md)** · **[.ru](REAL_WORLD_CAPABILITIES.ru.md)** | Матрица реальных задач: `bad`/`good` парами, режим движка (`QF_LIA`/`QF_BV`) |
 | **[REAL_WORLD_MEGATEST.md](REAL_WORLD_MEGATEST.md)** | Полевые прогоны на внешних репозиториях и датасетах, включая раздел «NOT executed» |
+| **[REAL_WORLD_MEGATEST.ru.md](REAL_WORLD_MEGATEST.ru.md)** | **Русская версия полевого прогона** (19 разделов): что выполнено на настоящих репозиториях, что НЕ выполнено и почему, найденные дефекты #299–#305, #307, #308, #310 и честный итог охоты «новых дефектов нет» |
 | **[CWE_COVERAGE.md](CWE_COVERAGE.md)** · **[.ru](CWE_COVERAGE.ru.md)** | 9 классов CWE парами `bad`/`good`: Индекс Юдена и счёт SV-COMP |
 | **[AI_TRAPS_SHOWCASE.md](AI_TRAPS_SHOWCASE.md)** · **[.ru](AI_TRAPS_SHOWCASE.ru.md)** | 6 ловушек против читерства ИИ: перехват по точному маркеру + честный близнец |
 | **[HIGH_STAKES_USE_CASES.md](HIGH_STAKES_USE_CASES.md)** | Кейсы высокой цены (AMM, парсер, деньги в центах) с подтверждением компилятором |

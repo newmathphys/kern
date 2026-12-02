@@ -122,6 +122,7 @@ Navigation across the project. **Read in this order.**
 | **[CONTRACT_ANY_PROJECT.md](CONTRACT_ANY_PROJECT.md)** | The recipe for "a contract on any function of any project": 5 steps, 4 projects, honest boundaries |
 | **[REAL_WORLD_CAPABILITIES.md](REAL_WORLD_CAPABILITIES.md)** · **[.ru](REAL_WORLD_CAPABILITIES.ru.md)** | A matrix of real tasks: `bad`/`good` pairs, the engine mode (`QF_LIA`/`QF_BV`) |
 | **[REAL_WORLD_MEGATEST.md](REAL_WORLD_MEGATEST.md)** | Field runs over external repositories and datasets, including a "NOT executed" section |
+| **[REAL_WORLD_MEGATEST.ru.md](REAL_WORLD_MEGATEST.ru.md)** | **The Russian mirror of the field test** (19 sections): what was executed on real repositories, what was NOT and why, the defects #299–#305, #307, #308, #310 it produced, and the honest verdict "no new bugs" |
 | **[CWE_COVERAGE.md](CWE_COVERAGE.md)** · **[.ru](CWE_COVERAGE.ru.md)** | 9 CWE classes as `bad`/`good` pairs: the Youden index and the SV-COMP score |
 | **[AI_TRAPS_SHOWCASE.md](AI_TRAPS_SHOWCASE.md)** · **[.ru](AI_TRAPS_SHOWCASE.ru.md)** | 6 traps against AI cheating: interception by an exact marker + an honest twin |
 | **[HIGH_STAKES_USE_CASES.md](HIGH_STAKES_USE_CASES.md)** | High-cost use cases (an AMM, a parser, money in cents) confirmed by a compiler |
