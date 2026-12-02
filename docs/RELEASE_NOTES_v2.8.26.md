@@ -1,5 +1,7 @@
 # KERN v2.8.26
 
+> Русская версия: [`RELEASE_NOTES_v2.8.26.ru.md`](RELEASE_NOTES_v2.8.26.ru.md).
+
 Release of 2026-11-24. The theme is **the bug hunt becomes part of CI**: the trunk that
 found the last real defect now runs on every push instead of on request.
 

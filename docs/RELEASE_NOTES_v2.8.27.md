@@ -1,5 +1,7 @@
 # KERN v2.8.27
 
+> Русская версия: [`RELEASE_NOTES_v2.8.27.ru.md`](RELEASE_NOTES_v2.8.27.ru.md).
+
 Two product-surface defects found by using the *published* `v2.8.26` archive the way a stranger
 would: download, verify SHA-256, `--doctor`, then point the GitHub Action at real code.
 

@@ -36,6 +36,8 @@ Navigation across the project. **Read in this order.**
 | **[ATTESTATION_PASSPORT.md](ATTESTATION_PASSPORT.md)** | **Attestation passport**: every figure verified by runs + a summary of 11 corrections |
 | **[CAPABILITIES.md](CAPABILITIES.md)** | **11 capabilities with proofs**: what is confirmed, what comes with a caveat, what is wrong |
 | **[PROOF_GALLERY.md](PROOF_GALLERY.md)** · **[.ru](PROOF_GALLERY.ru.md)** | **Gallery of 8 proofs**: every capability gets one command, an external oracle and a receipt; plus the blind exam on WHOLE corpora (942 files, 2004 functions, precision 1.00) and the honest boundary of a slice |
+| **[RELEASE_NOTES_v2.8.27.ru.md](RELEASE_NOTES_v2.8.27.ru.md)** | The 2.8.27 notes in Russian: Go no longer stays silent (a SKIP instead of silence) and `--delta` is not red by default |
+| **[RELEASE_NOTES_v2.8.26.ru.md](RELEASE_NOTES_v2.8.26.ru.md)** | The 2.8.26 notes in Russian: the bug hunt as part of CI, the `pushed_at` freshness filter, honest `z3-alloc` witnesses |
 | **[RELEASE_NOTES_v2.8.29.md](RELEASE_NOTES_v2.8.29.md)** | Release notes 2.8.29: a slice is no longer accused as an index (defect #652, found by self-application) |
 | **[RELEASE_NOTES_v2.8.29.ru.md](RELEASE_NOTES_v2.8.29.ru.md)** | The 2.8.29 release notes in Russian: a slice is no longer accused as an index (#652), the two-sided regression, and how to verify it |
 | **[RELEASE_NOTES_v2.8.3.md](RELEASE_NOTES_v2.8.3.md)** | Release notes 2.8.3: the receipts index, the Lean↔kernel bridge on a finite domain, the live AI stand, A/B traps, and the honest boundary of the Go corpus |
@@ -143,6 +145,7 @@ Navigation across the project. **Read in this order.**
 | **[HIGH_STAKES_USE_CASES.md](HIGH_STAKES_USE_CASES.md)** | High-cost use cases (an AMM, a parser, money in cents) confirmed by a compiler |
 | **[HIGH_STAKES_USE_CASES.ru.md](HIGH_STAKES_USE_CASES.ru.md)** | **High-stakes arithmetic** (Russian): three targeted checks — the AMM ramp (Rust), the cJSON hex digit (C), money in integer cents (Python); every refutation reproduced by a real compiler |
 | **[LIVE_MODEL_EVAL.md](LIVE_MODEL_EVAL.md)** | An evaluation of **live** models: contracts, iterative repair, a lock against spec substitution |
+| **[LIVE_MODEL_EVAL.ru.md](LIVE_MODEL_EVAL.ru.md)** | **The live-model evaluation** (Russian): 3/3 outputs proved, C2 — HOW a model bypasses an unsatisfiable contract (it shrinks the domain, and the lock catches it), and the iterative-repair benchmark 4/7 with an honest per-language asymmetry |
 | **[LIVE_BUGS_DISCOVERED.ru.md](LIVE_BUGS_DISCOVERED.ru.md)** | **The live bug hunt** (Russian): 45 real modules, 0 findings — and why that is plausible rather than a broken run |
 | **[LIVE_BUGS_DISCOVERED.md](LIVE_BUGS_DISCOVERED.md)** · **[REAL_BUGS_FOUND.md](REAL_BUGS_FOUND.md)** | What was found in live code (including honest "nothing found") |
 | **[SELF_VERIFICATION.md](SELF_VERIFICATION.md)** · **[.ru](SELF_VERIFICATION.ru.md)** | Self-application: KERN on itself, the Gates of Truth give `e=0` on 73 of its own 74 claims |

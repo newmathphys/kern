@@ -1,5 +1,7 @@
 # Live-model evaluation on real data (2026-10-21)
 
+> Русская версия: [`LIVE_MODEL_EVAL.ru.md`](LIVE_MODEL_EVAL.ru.md).
+
 > **Scope.** Real `opencode` CLI runs, real QuixBugs sources, real KERN verdicts.
 > No synthetic tasks, no pre-baked outputs. Raw transcripts:
 > `/tmp/kern-natural-eval/transcripts/*.log`; artefacts: `/tmp/kern-natural-eval/out/`.
