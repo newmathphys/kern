@@ -58,6 +58,35 @@ on purpose: a silent accusation is worse than a named skip.
 
 ## Real defects, with patches
 
-Six of them, each with a minimal reproduction and either an upstream link or a ready patch:
+Each one with a minimal reproduction and either an upstream link or a ready patch:
 [`REAL_BUGS_FOUND.md`](REAL_BUGS_FOUND.md) (the TigerBeetle ordering defect, two `TheAlgorithms/C`
 PRs, a `TheAlgorithms/Rust` PR, three EvalPlus MBPP+ blind spots, redis UB paths).
+
+## The gate as a PRODUCT — verified from outside, with its own failures published
+
+A verifier is worth what a stranger can get out of it, so the published appliance was used the way a
+stranger uses it: download the archive, check SHA-256, `--doctor`, then put the GitHub Action on real
+code. Three defects were found that way — none of them visible from inside the repository — and all
+three are fixed and released:
+
+| Defect on the published archive | Symptom | Fixed in |
+|:--|:--|:--|
+| Go files produced **silence** | `--xray` on `func pick(xs [3]int) int { return xs[5] }` gave `0 findings`, `rc=0` — silence read as "clean" | **v2.8.27**: `[SKIP] go: … это НЕ "чисто", это "НЕ ПРОВЕРЕНО"` |
+| `--delta` was **red on every** `.py` | the packaged appliance has no behavioural layer, so `rc=2` came back even for a comment-only change | **v2.8.27**: `1` findings, `0` none (named skip + `semantic_incomplete`), `2` only on `--block-on-diverged` |
+| `base: origin/main` from **our own documentation** | `git fetch origin origin/main` → `fatal: couldn't find remote ref` → `exit 128` | **v2.8.28**: the ref is normalised (`main` / `refs/heads/main` / `origin/main` / SHA) |
+
+**The receipt is a public repository where the gate fails on purpose:**
+[`newmathphys/kern-gate-demo`](https://github.com/newmathphys/kern-gate-demo) —
+[PR #1](https://github.com/newmathphys/kern-gate-demo/pull/1) (harmless change) passes in 9 s,
+[PR #2](https://github.com/newmathphys/kern-gate-demo/pull/2) (unguarded division) fails in 8 s with
+`KERN: это изменение ВНЕСЛО новое обвинение` and `CRASH PATH` in the report — both pinned to the
+released tag.
+
+**This page's own promise is now checked every night:** `bash tools/release_canary.sh` (a stage of the
+nightly full contour) re-downloads the current release, verifies its SHA-256, runs `--doctor`, requires
+the Go SKIP, and requires the delta codes `0 / 1 / 2`. Before this, exactly these defects survived a
+whole day of review.
+
+**Honest boundary of this row:** the canary checks the *published artifact*, not the source tree; and it
+proves the codes, not the absence of other defects — which is why the third defect above was found by a
+human putting the gate in a real pull request and not by the canary.
