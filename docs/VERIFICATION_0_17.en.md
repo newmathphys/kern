@@ -14,8 +14,9 @@
 > ⚠️ **THIS IS A SNAPSHOT AS OF 2026-10-13** (the `zig-0.17-migration` branch): every number below
 > belongs to that revision and is NOT current. The current figures (obtained by runs): core
 > **299 / 299** (without `z3` in `PATH` — 392 passed + 8 skipped), KERN-Next **38 / 38**, catalogue
-> **339**, mutations **95.0%** (38/40, 2 proved equivalent), Lean 4 **8 files / 89 theorems / 0
-> sorry**, cross-architecture — **240 passed / 4 skipped / 0 failed**
+> **339**, mutations **95.0%** (38/40, 2 proved equivalent), Lean 4 — snapshot: **8 files / 89 theorems**
+> / 0 sorry (that revision only, not a current promise), cross-architecture —
+> **240 passed / 4 skipped / 0 failed**
 > (`docs/evidence/cross_arch.log`, 2026-10-16; the suite grew, a QEMU re-run is needed). See
 > `README.md` and `docs/METRICS.md` §1, §75.
 
@@ -269,7 +270,7 @@ false alarm**.
 | ARM64 (QEMU) | ✅ 198 / 0 |
 | POWERPC64 big-endian (QEMU) | ✅ 198 / 0 |
 | ReleaseSafe | ✅ 198 / 0 (0 UB) |
-| Lean 4 | ✅ 7 files, 32 theorems, 0 `sorry` |
+| Lean 4 | ✅ 7 files, 32 theorems, 0 `sorry` — v1.3 snapshot |
 | SMT-LIB | ✅ 1104 / 1104 (100%), 0 false |
 | SLSA attestation | ✅ VALID |
 
