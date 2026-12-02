@@ -357,3 +357,39 @@ impact is the public API of a published crate plus the `Eq` promise.
 
 The report is drafted at `docs/upstream/ISSUE_webrender_premultiplied_color.md` with the reproducer
 next to it; nothing was sent — sending is a human action.
+
+## Seventh pass (2026-12-02): the `Eq`/`Hash` line — one live case, one latent
+
+The sixth pass left a hypothesis: search for `impl Eq for` next to `to_bits()` rather than for
+`to_bits().hash` alone, because a type that already declares `Eq` has made a promise that can be broken.
+GitHub code search hit its rate limit, so the three candidate repositories were cloned shallowly and
+grepped locally — no quota, and the whole tree is visible instead of one matching line.
+
+| Target | What was found | Verdict |
+|---|---|---|
+`erikgrinaker/toydb` | `Value` **by hand**: `(Integer(a), Float(b)) => *a as f64 == *b` (line 97), `Ord` agrees via `total_cmp` (line 140), `Hash` writes `discriminant(self)` first (line 111) | 🔴 **live** |
+`RibirX/Ribir` | `FontFace` derives `PartialEq` over `f32`, `impl Eq` (line 28), manual `Hash` over `to_bits()` (33/41/45); `FontRequest` re-derives `Eq`+`Hash` | 🔴 latent (public API) |
+`femtovg/femtovg` | `textlayout.rs:40` derives `Hash, Eq, Ord` on a struct that stores `font_size.to_bits()` as an integer — canonicalised **at store time** | ✅ correct pattern |
+`erikgrinaker/toydb` `ast.rs` | compares `l.to_bits() == r.to_bits()` and hashes the same bits — consistent | ✅ correct pattern |
+`facet-rs/facet` | checkout blocked by a stale `index.lock`; not examined this pass | ⏸ not inspected |
+
+**`toydb` is the first live case in this line.** Two of the three traits call `Integer(1)` and `Float(1.0)`
+equal and the third does not, and the disagreement sits on a production path: `src/sql/execution/join.rs`
+builds `HashMap<Value, Vec<Row>>` (line 118), fills it with `entry(value)` (line 145) and probes it with
+`self.right.get(&left[self.left_column])` (line 166) — a hash lookup with no `Ord` re-check and no linear
+fallback. `executor.rs:133` shows the node carries plain column indexes, so nothing coerces the two sides.
+Joining an `INTEGER` column with a `FLOAT` column drops the matching rows.
+
+Reproduced with `rustc -O` on the two trait bodies: `eq = true`, `get(Integer(1)) = None` on a map keyed by
+`Float(1.0)`, and the mirror image. The four rows of the naive expectation are wrong in exactly the way the
+defect predicts.
+
+**What this pass did not do:** it did not run the SQL statement against a live `toydb`. The claim is built
+from the call graph, and it is written that way in the report.
+
+**Gap recorded, not hidden:** KERN's `eq-hash` law matches *derived* `PartialEq` plus `to_bits()` hashing.
+`toydb` writes `PartialEq` by hand and hashes a discriminant first, so the law never fired — this case came
+from reading the file. Counting it as detector coverage would be a false claim.
+
+Reports drafted, nothing sent: `docs/upstream/ISSUE_toydb_value_hash.md`,
+`docs/upstream/ISSUE_ribir_fontface.md`.

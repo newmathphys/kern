@@ -672,6 +672,61 @@ consumer keying on it will hit it) and in the `Eq` promise itself.
 **Status:** report drafted, NOT sent — [`ISSUE_webrender_premultiplied_color.md`](upstream/ISSUE_webrender_premultiplied_color.md).
 Sending is a human action.
 
+## Case AA — `erikgrinaker/toydb`: `Integer(1) == Float(1.0)` but they hash apart, and the hash join probes that map
+
+This is the first case in the `Eq`/`Hash` line that is **live**, not latent. `src/sql/types/value.rs`:
+
+* `PartialEq` is written **by hand** and says `(Integer(a), Float(b)) => *a as f64 == *b` (line 97);
+* `Ord` agrees — `(*a as f64).total_cmp(b)` returns `Ordering::Equal` for `1` vs `1.0` (line 140);
+* `Hash` writes `core::mem::discriminant(self)` **first** (line 111), so the two variants land in
+  different parts of the hash space.
+
+`Hash` requires `k1 == k2 ⇒ hash(k1) == hash(k2)`; two of the three traits say the values are equal and the
+third says they are not. The module comment shows the intent is cross-type equality ("`String >
+Integer/Float > Boolean > Null`") — `Hash` is the outlier.
+
+The bite is in `src/sql/execution/join.rs`: `right: HashMap<Value, Vec<Row>>` (line 118), built with
+`entry(value)` (line 145) and probed with `self.right.get(&left[self.left_column])` (line 166) — a hash
+lookup with **no** `Ord` re-check and no linear fallback. `executor.rs:133` shows the node carries plain
+column indexes, so no coercion happens between the two sides. Joining an `INTEGER` column with a `FLOAT`
+column therefore drops the matching rows: silently in an inner join, NULL-extended in an outer join.
+
+Reproduced with `rustc -O` on the two trait bodies: `eq = true`, `get(Integer(1)) = None` on a map keyed by
+`Float(1.0)`, and the mirror image. Source:
+[`docs/upstream/repro_toydb_value.rs`](upstream/repro_toydb_value.rs).
+
+**Honest scope:** each of the three traits is individually reproducible by reading it; the SQL-level
+statement above is derived from the call graph (build line 145, probe line 166, no coercion at
+`executor.rs:133`), not executed against a running `toydb`. The existing join scripts
+(`src/sql/testscripts/queries/join_*`) only join on `INTEGER`/`STRING` keys, so no test covers the pair.
+
+**Found by:** reading the file — KERN's `eq-hash` law matches *derived* `PartialEq` with `to_bits()`
+hashing and does **not** fire on a hand-written `PartialEq` plus a `discriminant` hash. Recorded as a gap,
+not as coverage.
+
+**Status:** report drafted, NOT sent — [`ISSUE_toydb_value_hash.md`](upstream/ISSUE_toydb_value_hash.md).
+
+## Case AB — `RibirX/Ribir`: `FontFace` declares `Eq`, `Eq`/`Hash` disagree, and `FontRequest` derives both
+
+`text/src/font.rs` (lines 20–46): `#[derive(Clone, Debug, PartialEq)]` over `f32`-backed fields
+(`stretch.ratio()`, `weight.value()`), `impl Eq for FontFace {}` on line 28, and a manual `Hash` that
+writes `to_bits()` on lines 33, 41 and 45. The same two breaks as Case Z: `0.0 == -0.0` is true while the
+bits differ, and `f32::NAN != f32::NAN` makes the empty `Eq` impl unsound.
+
+Worse than Case Z structurally: `FontRequest { pub face: FontFace }` (line 65) is
+`#[derive(Debug, Clone, PartialEq, Eq, Hash, Default)]`, so the marker and the hash are re-exported one
+level up in the public API.
+
+Reproduced with `rustc -O` on the type alone: `eq(pos,neg) = true`,
+`bits 0x00000000 / 0x80000000`, `contains(neg) = false`, `eq(nan,nan) = false`. Source:
+[`docs/upstream/repro_ribir_fontface.rs`](upstream/repro_ribir_fontface.rs).
+
+**Honest scope:** `HashMap<FontFace, _>` does not occur in the repository (the only `HashMap` in
+`text/src/parley_backend.rs` is keyed by `FontFaceId`, a `u64`/`u32` pair), so nothing in-tree is broken
+today; the defect is in the public API of the published crate and in the `Eq` promise itself.
+
+**Status:** report drafted, NOT sent — [`ISSUE_ribir_fontface.md`](upstream/ISSUE_ribir_fontface.md).
+
 ## Upstream outcomes
 
 Latest verified state of the reports above:
@@ -693,6 +748,8 @@ Latest verified state of the reports above:
 | Closed (by design) | `typst` | the maintainer replied that the behaviour is intentional; the live `cargo test` reproduced the trait-level split, but intentional semantics are not a defect |
 | PR open | `plotters` | [#750](https://github.com/plotters-rs/plotters/pull/750) (issue [#749](https://github.com/plotters-rs/plotters/issues/749)) — `Quartiles::new` no longer panics on `NaN`; regression test added, before/after measured with `cargo test` |
 | **Drafted, not sent** | `webrender` | [`ISSUE_webrender_premultiplied_color.md`](upstream/ISSUE_webrender_premultiplied_color.md) — `PremultipliedColorF` declares `Eq` while `Eq`/`Hash` disagree on `-0.0` and `Eq` is not reflexive for `NaN`; reproduced with `rustc -O` |
+| **Drafted, not sent** | `toydb` | [`ISSUE_toydb_value_hash.md`](upstream/ISSUE_toydb_value_hash.md) — **live**: `Value` calls `Integer(1)` and `Float(1.0)` equal (`PartialEq` line 97, `Ord` line 140) but hashes the variant first (line 111), and the hash join probes exactly that map (`join.rs:118/166`); reproduced with `rustc -O` |
+| **Drafted, not sent** | `ribir` | [`ISSUE_ribir_fontface.md`](upstream/ISSUE_ribir_fontface.md) — `FontFace` declares `Eq` while `Eq`/`Hash` disagree on `-0.0` and `Eq` is not reflexive for `NaN`; `FontRequest` re-derives both; reproduced with `rustc -O` |
 
 ## Summary
 

@@ -19,3 +19,6 @@ lance-format/lance                # фикс влит через #11345
 atilaahmettaner/tradingview-mcp   # #46: period=0 — контракт вызывающего, не противоречие
 kernc/backtesting.py              # #46: только NOT_REPLAYABLE (import_failed)
 plotters-rs/plotters              # #749 + PR #750 (nan-sort в Quartiles::new)
+erikgrinaker/toydb                # Value Eq/Hash: отчёт составлен, НЕ отправлен (docs/upstream/ISSUE_toydb_value_hash.md)
+RibirX/Ribir                      # FontFace Eq/Hash: отчёт составлен, НЕ отправлен (docs/upstream/ISSUE_ribir_fontface.md)
+servo/webrender                   # PremultipliedColorF: отчёт составлен, НЕ отправлен
