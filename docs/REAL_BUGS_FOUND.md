@@ -727,6 +727,33 @@ today; the defect is in the public API of the published crate and in the `Eq` pr
 
 **Status:** report drafted, NOT sent — [`ISSUE_ribir_fontface.md`](upstream/ISSUE_ribir_fontface.md).
 
+## Case AC — `erikgrinaker/toydb`: `MIN / -1` and `MIN % -1` panic, while `+ - * ^` return a clean error
+
+Same module as Case AA, a different defect. Five of the six arithmetic operators in
+`src/sql/types/value.rs` use `checked_*` and report `"integer overflow"` (`add` 189, `mul` 222, `pow` 246,
+`sub` 284). `checked_div` (204) and `checked_rem` (264) guard only the **zero divisor** and then use raw
+`/` and `%` (lines 209 and 269).
+
+In Rust `i64::MIN / -1` and `i64::MIN % -1` are **unconditional** overflow checks — they panic in release
+builds too. `i64::MIN` is reachable by ordinary SQL through a guarded path, `(-9223372036854775807 - 1)`,
+and `expression.rs:164` / `:184` route `/` and `%` straight to these two functions. So a plain `SELECT`
+panics instead of returning a SQL error, and there is **no `catch_unwind` anywhere in `src/`** (grepped).
+
+Reproduced with `rustc -O` on the two upstream function bodies copied verbatim:
+
+```
+MIN reachable via checked_sub: -9223372036854775808
+MIN / -1 -> PANIC    MIN % -1 -> PANIC
+MIN - 1  -> clean error    1 / 0 -> clean error
+```
+
+Source: [`docs/upstream/repro_toydb_div_overflow.rs`](upstream/repro_toydb_div_overflow.rs).
+
+**Honest scope:** the panic is shown on the upstream bodies compiled standalone, not against a running
+server; the routing claim comes from `expression.rs:164/:184`.
+
+**Status:** report drafted, NOT sent — [`ISSUE_toydb_div_overflow.md`](upstream/ISSUE_toydb_div_overflow.md).
+
 ## Upstream outcomes
 
 Latest verified state of the reports above:
@@ -749,6 +776,7 @@ Latest verified state of the reports above:
 | PR open | `plotters` | [#750](https://github.com/plotters-rs/plotters/pull/750) (issue [#749](https://github.com/plotters-rs/plotters/issues/749)) — `Quartiles::new` no longer panics on `NaN`; regression test added, before/after measured with `cargo test` |
 | **Drafted, not sent** | `webrender` | [`ISSUE_webrender_premultiplied_color.md`](upstream/ISSUE_webrender_premultiplied_color.md) — `PremultipliedColorF` declares `Eq` while `Eq`/`Hash` disagree on `-0.0` and `Eq` is not reflexive for `NaN`; reproduced with `rustc -O` |
 | **Drafted, not sent** | `toydb` | [`ISSUE_toydb_value_hash.md`](upstream/ISSUE_toydb_value_hash.md) — **live**: `Value` calls `Integer(1)` and `Float(1.0)` equal (`PartialEq` line 97, `Ord` line 140) but hashes the variant first (line 111), and the hash join probes exactly that map (`join.rs:118/166`); reproduced with `rustc -O` |
+| **Drafted, not sent** | `toydb` | [`ISSUE_toydb_div_overflow.md`](upstream/ISSUE_toydb_div_overflow.md) — **live**: `checked_div`/`checked_rem` guard only a zero divisor and use raw `/` and `%`, so `MIN / -1` and `MIN % -1` panic (unconditional checks in Rust), while `+ - * ^` return `"integer overflow"`; reached from `expression.rs:164/184`, no `catch_unwind` in `src/`; reproduced with `rustc -O` |
 | **Drafted, not sent** | `ribir` | [`ISSUE_ribir_fontface.md`](upstream/ISSUE_ribir_fontface.md) — `FontFace` declares `Eq` while `Eq`/`Hash` disagree on `-0.0` and `Eq` is not reflexive for `NaN`; `FontRequest` re-derives both; reproduced with `rustc -O` |
 
 ## Summary

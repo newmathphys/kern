@@ -393,3 +393,22 @@ from reading the file. Counting it as detector coverage would be a false claim.
 
 Reports drafted, nothing sent: `docs/upstream/ISSUE_toydb_value_hash.md`,
 `docs/upstream/ISSUE_ribir_fontface.md`.
+
+**The same file gave a second, different defect.** Looking for why `Value` has three comparison traits, the
+arithmetic block next to them turned out to be inconsistent with itself: five of six operators use
+`checked_*` and report `"integer overflow"` (`add` 189, `mul` 222, `pow` 246, `sub` 284), while
+`checked_div` (204) and `checked_rem` (264) guard only a **zero divisor** and then use raw `/` and `%`
+(lines 209, 269). In Rust `i64::MIN / -1` and `i64::MIN % -1` are unconditional overflow checks — they
+panic in release builds. `i64::MIN` is reachable by plain SQL through a guarded path
+(`(-9223372036854775807 - 1)`), and `expression.rs:164` / `:184` route `/` and `%` straight to these two
+functions; no `catch_unwind` exists in `src/`.
+
+Reproduced with `rustc -O` on the two upstream function bodies copied verbatim:
+`MIN / -1 -> PANIC`, `MIN % -1 -> PANIC`, while `MIN - 1` and `1 / 0` return a clean error. Report:
+`docs/upstream/ISSUE_toydb_div_overflow.md`.
+
+**Why it matters for the hunt, not just for `toydb`:** the yield here came from reading one module
+completely, not from a pattern query. The `Eq`/`Hash` query found the trait-level promise; the arithmetic
+defect next to it had **no** pattern that a grep would have picked up — only the contrast "five siblings
+use `checked_*`, two do not". Recorded because it suggests where the next trophies are: in the *asymmetry*
+inside a single file, which no single-pattern search can express.
