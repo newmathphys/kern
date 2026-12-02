@@ -340,3 +340,20 @@ finding, as it must.
 
 Measured after the fix: those three files → `checked 3 .rs, findings 0`; `plotters` → still 1 finding;
 selftest 13/13 (two new two-sided points).
+
+**Sixth pass — the eq/hash class on `webrender` (2026-12-02). One trophy, drafted not sent.**
+
+Search for `to_bits().hash(state)` gave five candidates; four were clean and are recorded with the
+reason: `gfx-rs/wgpu` compares `to_bits()` on **both** sides (the correct pattern — `Eq` and `Hash`
+agree), `iced-rs/iced` and `tracel-ai/burn` declare `PartialEq` over `f32` but **no `Eq`**, so the type
+cannot be keyed in the first place (latent, not reportable), and `servo/webrender`'s`ColorF` has no
+`Hash` at all.
+
+The fifth is a defect: **`webrender_api::PremultipliedColorF`** derives `PartialEq` over `f32`,
+hashes `to_bits()`, and declares `impl Eq`. Physical reproduction with `rustc -O` on the type alone:
+`0.0 == -0.0` is true while `HashSet::contains(&neg)` returns **false**, and `NaN != NaN` makes the
+`Eq` promise unsound. Honest scope: no in-tree map is keyed by this type (checked by search), so the
+impact is the public API of a published crate plus the `Eq` promise.
+
+The report is drafted at `docs/upstream/ISSUE_webrender_premultiplied_color.md` with the reproducer
+next to it; nothing was sent — sending is a human action.

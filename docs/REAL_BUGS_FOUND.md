@@ -652,6 +652,26 @@ a hit inside `#[cfg(test)] mod tests`, and a hit signed with a foreign function 
 
 Upstream: [#749](https://github.com/plotters-rs/plotters/issues/749) — issue; PR [#750](https://github.com/plotters-rs/plotters/pull/750) implements the one-line fix plus the regression test, with the before/after measured on the crate itself (`cargo test -p plotters --lib data::quartiles`).
 
+
+## Case Z — `servo/webrender`: `PremultipliedColorF` declares `Eq`, but `Eq`/`Hash` disagree (drafted)
+
+`webrender_api/src/color.rs`: `PartialEq` is **derived over `f32`** (numeric), `Hash` is **manual over
+`to_bits()`**, and `impl Eq` is declared in between. Two breaks, both physical:
+
+* `0.0 == -0.0` is true while the bit patterns are `0x00000000` / `0x80000000` → equal values hash
+  apart, so `HashSet::contains` misses an equal key;
+* `f32::NAN == f32::NAN` is **false**, so `impl Eq` (which promises reflexivity) is unsound.
+
+Reproduced with `rustc -O` on the type alone: `eq = true`, `contains = false`, `eq(nan,nan) = false`.
+Source: [`docs/upstream/repro_webrender_premultiplied.rs`](upstream/repro_webrender_premultiplied.rs).
+
+**Honest scope:** a search of the repository finds no in-tree map keyed by this type, so nothing in
+webrender itself is broken today; the defect is in the public API of a published crate (any downstream
+consumer keying on it will hit it) and in the `Eq` promise itself.
+
+**Status:** report drafted, NOT sent — [`ISSUE_webrender_premultiplied_color.md`](upstream/ISSUE_webrender_premultiplied_color.md).
+Sending is a human action.
+
 ## Upstream outcomes
 
 Latest verified state of the reports above:
@@ -672,6 +692,7 @@ Latest verified state of the reports above:
 | Closed (no path) | `gleam` | the report showed a trait-level mismatch without an end-to-end user-visible path; that gap is now a rule for new reports |
 | Closed (by design) | `typst` | the maintainer replied that the behaviour is intentional; the live `cargo test` reproduced the trait-level split, but intentional semantics are not a defect |
 | PR open | `plotters` | [#750](https://github.com/plotters-rs/plotters/pull/750) (issue [#749](https://github.com/plotters-rs/plotters/issues/749)) — `Quartiles::new` no longer panics on `NaN`; regression test added, before/after measured with `cargo test` |
+| **Drafted, not sent** | `webrender` | [`ISSUE_webrender_premultiplied_color.md`](upstream/ISSUE_webrender_premultiplied_color.md) — `PremultipliedColorF` declares `Eq` while `Eq`/`Hash` disagree on `-0.0` and `Eq` is not reflexive for `NaN`; reproduced with `rustc -O` |
 
 ## Summary
 
