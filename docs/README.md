@@ -56,6 +56,7 @@
 | **[RELEASE_NOTES_v2.8.29.md](RELEASE_NOTES_v2.8.29.md)** | Заметки релиза 2.8.29: срез больше не обвиняется как индекс (дефект #652, найденный самоприменением) |
 | **[КАК_ПОЛЬЗОВАТЬСЯ.md](КАК_ПОЛЬЗОВАТЬСЯ.md)** | Памятка для человека без внутреннего жаргона: четыре команды (`kerna папка`, `--delta`, `--anti-cheat`, контракт `@kern:`), реальные выводы и три честных предупреждения |
 | **[HOW_TO_USE.md](HOW_TO_USE.md)** | English version of the same memo: the archive, four commands with real output, `KERN.md` as one project law, the three honest warnings, and the two modes (`@kern:` = proof vs `--xray` = hint) |
+| **[README.en.md](README.en.md)** | **English mirror of this map** (#653): the same sections, the same links and the same numbers, plus the measured language coverage — so an English reader can navigate the project instead of guessing |
 | **[ПАСПОРТ_ВОЗМОЖНОСТЕЙ.md](ПАСПОРТ_ВОЗМОЖНОСТЕЙ.md)** | **Генеральный паспорт**: 8 столпов — что умеет, чем доказано, одна команда проверки, где квитанция; сводка «доказано / доказано самим собой / названная граница» |
 | **[UPSTREAM_ISSUES.md](UPSTREAM_ISSUES.md)** | Готовые тексты двух обращений в апстрим (TigerBeetle, xxHash) с точными строками, замерами и контрольным экспериментом; плюс команды независимой приёмки |
 | **[REAL_BUGS_FOUND.md](REAL_BUGS_FOUND.md)** | **Реальные дефекты в чужом коде** с патчами и ссылками в апстрим: `boltons` (A, B), QuixBugs (C), **live ordering defect в `tigerbeetle` `test_conformance.py:6169`** (D) |
@@ -71,7 +72,7 @@
 | **[TESTING_AND_SPEED_GUIDE.en.md](TESTING_AND_SPEED_GUIDE.en.md)** | **English mirror** of the testing guide (33 methods, speed-ups, defect→test map) |
 | **[TESTING_AND_SPEED_GUIDE.md](TESTING_AND_SPEED_GUIDE.md)** | **Канонический гид по тестированию**: 8 разделов / 33 метода, таблица ускорений (`/dev/shm`, Fail-Fast, `--jobs`), хронология дефектов #123–#157 (какой тест поймал какой) |
 | **[RULE_THEOREM_MATRIX.md](RULE_THEOREM_MATRIX.md)** | **Матрица «правило пруф-чекера ↔ теорема Lean 4»**: 17 функций `verify*`/`check*` × 147 теорем; честно указаны 3 правила, обоснованные ядром Lean, и структурное `intro-def` |
-| **[METRICS.md](METRICS.md)** | Журнал всех измерений по итерациям (§1–§220): тесты, бенчмарки, мутации, производительность, **реестр дефектов #1–#<!-- fact:max_defect -->653**, разбор «почему просела скорость», предрелизная ревизия витрины (§75), закрытие K1/K2 |
+| **[METRICS.md](METRICS.md)** | Журнал всех измерений по итерациям (§1–§220): тесты, бенчмарки, мутации, производительность, **реестр дефектов #1–#<!-- fact:max_defect -->654**, разбор «почему просела скорость», предрелизная ревизия витрины (§75), закрытие K1/K2 |
 | **[BELNAP_SOURCES.md](BELNAP_SOURCES.md)** · **[references.bib](references.bib)** | **Формальная база**: источники (25 записей, `verified`/`secondary`/`unverified`), сверка «теория → код» по `src/путь:строка`, §6 «чего в KERN нет», §7 расхождения черновиков; `make citations-check` |
 | **[THREAT_MODEL.md](THREAT_MODEL.md)** · **[KEY_MANAGEMENT.md](KEY_MANAGEMENT.md)** · **[INCIDENT_RESPONSE.md](INCIDENT_RESPONSE.md)** | **Документы доверия**: активы и противники, границы TCB, бэкап/ротация/отзыв ключа, порядок действий при ложном `T` |
 | **[PLATFORMS.md](PLATFORMS.md)** | **Матрица платформ**: что проверено прогонами, что собирается, что **не поддерживается** (Windows: 3 POSIX-блокера + sqlite3; macOS: только `libkern`) |
@@ -88,7 +89,7 @@
 | **[EXECUTION_RUNNER.md](EXECUTION_RUNNER.md)** | Как заявление `N` становится `T`: авто-дискавери тестов, анти-вакуум, маскирование секретов |
 | **[SPEC_ANCHORS_DEMO.md](SPEC_ANCHORS_DEMO.md)** | Мост «текст → контракт»: якоря `@kern:spec` превращают фразу из Markdown в `e=1` |
 | **[KERN_TERMINOLOGY_v0.1.md](KERN_TERMINOLOGY_v0.1.md)** | Нормативная терминология (что такое квант, Врата, свидетельство) |
-| **[CAPABILITY_STATUS.md](CAPABILITY_STATUS.md)** · **[.en](CAPABILITY_STATUS.en.md)** | **Журнал дефектов #1–#<!-- fact:max_defect -->653** (RU == EN): каждый — причина, действие, эффект, свидетельство |
+| **[CAPABILITY_STATUS.md](CAPABILITY_STATUS.md)** · **[.en](CAPABILITY_STATUS.en.md)** | **Журнал дефектов #1–#<!-- fact:max_defect -->654** (RU == EN): каждый — причина, действие, эффект, свидетельство |
 | **[OWNERSHIP.md](OWNERSHIP.md)** | Гигиена авторства и владения репозиторием |
 | **[CAPABILITY_MAP.md](CAPABILITY_MAP.md)** · **[.ru](CAPABILITY_MAP.ru.md)** | **Карта CHECK-ЦЕЛЕЙ** (СГЕНЕРИРОВАНА из `registry.py`+`canfail.py`): цель → кейс «может упасть» → какие дефекты защищает → команда. Гейт `capability-map-check` краснеет, если карта разошлась с реестром |
 | **[LIMITS.md](LIMITS.md)** · **[.ru](LIMITS.ru.md)** | **ЧЕГО KERN НЕ ДОКАЗЫВАЕТ**: `trusted > 0` для BV, QF_FP, инварианты циклов, известные ложные обвинения, межпроцедурный анализ — с числами и командой проверки |

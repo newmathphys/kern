@@ -161,6 +161,19 @@ def _strip_code(text: str) -> str:
     return text
 
 
+def _strip_links(text: str) -> str:
+    """Убрать ЦЕЛИ markdown-ссылок: `[текст](путь)` -> `[текст]`.
+
+    ДЕФЕКТ #654 (нашли на `docs/README.en.md`): гейт считал кириллицей ИМЕНА
+    ФАЙЛОВ в ссылках — `[АНАТОМИЯ_ДОКАЗАТЕЛЬСТВА.md](АНАТОМИЯ_ДОКАЗАТЕЛЬСТВА.md)`.
+    Путь — это ИДЕНТИФИКАТОР, а не проза: документ с русским именем файла нельзя
+    переименовать, не сломав все ссылки на него. Текст ссылки остаётся под
+    проверкой, цель — нет. Тот же класс, что «гейт мерил не то, что думал»:
+    правило звучало «кириллица в ПРОЗЕ», а считались идентификаторы.
+    """
+    return re.sub(r"\]\([^)]*\)", "]", text)
+
+
 def cyrillic_in_en_docs(paths: list | None = None) -> list[str]:
     out: list[str] = []
     if paths is not None:
@@ -177,7 +190,7 @@ def cyrillic_in_en_docs(paths: list | None = None) -> list[str]:
             rel = path.name
         if rel in EN_DOCS_MIRRORS_ALLOWED:
             continue
-        prose = _strip_code(path.read_text(encoding="utf-8", errors="replace"))
+        prose = _strip_links(_strip_code(path.read_text(encoding="utf-8", errors="replace")))
         n = len(CYR.findall(prose))
         if n:
             try:
