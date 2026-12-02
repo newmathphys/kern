@@ -1,11 +1,11 @@
 {
  "schema": "kern.contract/1",
- "generated_at": "2026-12-02T10:58:42Z",
+ "generated_at": "2026-12-02T11:59:26Z",
  "generator": "tools/gen_contract.py",
  "sources": [
   {
    "path": "docs/facts.json",
-   "sha256": "e96d6173f7b35b46e5c22fe1fedef2be6f6a0c006bcc7b07c7748d3807d6f745"
+   "sha256": "8b17a11e5fcc7f1fa21912172a1f65a8547ae1b7c018e7565733b185ad4433d1"
   },
   {
    "path": "docs/CAPABILITY_STATUS.md",
@@ -43,7 +43,7 @@
   }
  },
  "facts": {
-  "version": "v2.8.28",
+  "version": "v2.8.29",
   "core_tests": 471,
   "next_tests": 53,
   "catalog": 502,
