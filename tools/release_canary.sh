@@ -59,6 +59,24 @@ printf 'def f(a, b):\n    if b == 0:\n        raise ValueError("b")\n    return 
 DEMO_SHA=$(gh api repos/newmathphys/kern-gate-demo/commits/main -q '.sha[0:12]' 2>/dev/null || echo "")
 if [ -n "$DEMO_SHA" ]; then say "демо-репозиторий доступен" "$DEMO_SHA"; else say "демо-репозиторий доступен" "НЕТ (пропуск)"; fi
 
+# 4. Срез не обвиняется (дефект #652, найденный самоприменением). Обещание продукта:
+#    `txt[:limit]` — легальный Python при любой длине, включая пустую строку.
+mkdir -p "$WORK/slice"
+printf 'def f(txt, limit=90):\n    return txt if len(txt) <= limit else txt[:limit] + "..."\n' > "$WORK/slice/s.py"
+SL_OUT="$("$K" --xray "$WORK/slice" 2>&1)"
+if echo "$SL_OUT" | grep -q 'BOUNDS PATH'; then
+  say "срез не обвиняется (#652)" "ЛОЖНОЕ [BOUNDS PATH] на срезе"; FAIL=1
+else
+  say "срез не обвиняется (#652)" "OK"
+fi
+# Контроль: детектор границ ЖИВ (иначе тишина на срезе означала бы глушение).
+# ВАЖНО: длину нужно ОБЪЯВИТЬ — без `# @kern:len` детектор честно отвечает «длина
+# неизвестна» (класс N), и контроль был бы ВАКУУМНЫМ (проверено: первый вариант
+# канарейки падал именно так — гейт мерил не то, что думал).
+printf '# @kern:len(xs) = 3\ndef g(xs):\n    return xs[5]\n' > "$WORK/slice/i.py"
+IX_OUT="$("$K" --xray "$WORK/slice/i.py" 2>&1)"
+if echo "$IX_OUT" | grep -q 'BOUNDS PATH'; then say "индекс по-прежнему обвиняется" "OK"; else say "индекс по-прежнему обвиняется" "МОЛЧАНИЕ (детектор заглушен)"; FAIL=1; fi
+
 echo "--------------------------------------------------------------"
 if [ "$FAIL" = 0 ]; then echo "[OK] канарейка $TAG: витрина ведёт себя как обещано"; exit 0; fi
 echo "[!] канарейка $TAG: дефект ВИТРИНЫ (см. пункты выше) — это не «шум», это провал продукта"; exit 1

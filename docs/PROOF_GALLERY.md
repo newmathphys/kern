@@ -84,7 +84,9 @@ released tag.
 
 **This page's own promise is now checked every night:** `bash tools/release_canary.sh` (a stage of the
 nightly full contour) re-downloads the current release, verifies its SHA-256, runs `--doctor`, requires
-the Go SKIP, and requires the delta codes `0 / 1 / 2`. Before this, exactly these defects survived a
+the Go SKIP, the delta codes `0 / 1 / 2`, and that a slice is NOT accused while an index with a
+declared length still IS (two-sided, so the check cannot be a silencing). Eight checks,
+`rc=0` on `v2.8.29`. Before this, exactly these defects survived a
 whole day of review.
 
 **And the same honesty, turned inward:** `--xray` on KERN's own `tools/` produced one accusation — `[BOUNDS PATH] _short: txt[limit]` with the counterexample `limit = -1` — and that accusation was **false**: a slice was being checked with the obligation of an index, while `txt[:-1]` is legal Python at any length. Fixed as defect **#652** (`v2.8.29` line): a slice now yields only an honest note `[BOUNDS SLICE]` (class N), and the neighbouring index is still accused — the two-sided regression is in `make xray-check`.
