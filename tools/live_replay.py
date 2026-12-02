@@ -403,7 +403,17 @@ def resolve(mod, sig):
 
 ART_MSGS = ("is not iterable", "is not subscriptable", "has no len()",
             "object is not", "cannot be interpreted as an integer",
-            "unsupported operand type", "not supported between instances")
+            "unsupported operand type", "not supported between instances",
+            # ИЗМЕРЕНО 2026-12-02 (ffn, ночной отчёт): мы подставили скаляр 0 там, где
+            # ждут DataFrame, и получили `'int' object has no attribute 'columns'`.
+            # Классификатор такого не знал, и АРТЕФАКТ конструктора уезжал в отчёт как
+            # `SMT_CANDIDATE`. Берём ТОЛЬКО «контейнерные» атрибуты: они не бывают у
+            # int/float/ndarray, поэтому правило узкое и настоящую находку не съест.
+            "has no attribute 'columns'", "has no attribute 'index'",
+            "has no attribute 'values'", "has no attribute 'shape'",
+            "has no attribute 'pct_change'", "has no attribute 'shift'",
+            "has no attribute 'resample'", "has no attribute 'to_frame'",
+            "has no attribute 'iteritems'")
 
 
 def _is_type_artifact(got, msg, kwargs):
@@ -608,7 +618,18 @@ def selftest():
             bad += 1
         else:
             print("[OK] %-14s %-4s -> %s" % (name, fn, verdict))
-    print("[LIVE-REPLAY-SELFTEST] точек %d | провалов %d" % (len(CASES) + 3, bad))
+    # 6-я точка (ИЗМЕРЕНО 2026-12-02, отчёт по ffn): АРТЕФАКТ КОНСТРУКТОРА должен
+    # узнаваться по «контейнерному» атрибуту, а посторонний AttributeError — нет.
+    _art = _is_type_artifact("AttributeError",
+                             "'int' object has no attribute 'columns'", {"df": 0})
+    _not_art = _is_type_artifact("AttributeError",
+                                 "'Foo' object has no attribute 'bar'", {"df": 0})
+    if _art and not _not_art:
+        print("[OK] artifact: скаляр вместо DataFrame -> TYPE_ARTIFACT, чужой атрибут -> нет")
+    else:
+        print("[FAIL] artifact: классификатор ошибся (%s, %s)" % (_art, _not_art))
+        bad += 1
+    print("[LIVE-REPLAY-SELFTEST] точек %d | провалов %d" % (len(CASES) + 4, bad))
     return 0 if bad == 0 else 1
 
 
