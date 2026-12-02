@@ -13,7 +13,7 @@
  "cross_arch_passed": 443,
  "cross_arch_skipped": 8,
  "anchors": 228,
- "max_defect": 651,
+ "max_defect": 652,
  "lean_theorems": 147,
  "quixbugs": {
   "smt": 6,

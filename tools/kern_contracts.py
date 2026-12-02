@@ -7739,13 +7739,20 @@ def _bounds_one(sub, path, params, lens, kernc, found, fname, syms, in_while,
         # Python-кода был слепым. Теперь граница берётся напрямую из AST (deepcopy,
         # без unparse->parse), а для среза проверяется только верхняя граница —
         # и это ЯВНО объявлено заметкой, чтобы не выдать частичную проверку за полную.
+        # ДЕФЕКТ #652 (нашёл `--xray` НА СЕБЕ: `tools/live_replay.py:525`): СРЕЗ
+        # ОБВИНЯЛСЯ КАК ИНДЕКС. Ветка #699 брала верхнюю границу среза и
+        # подставляла её в обязательство ИНДЕКСА `0 <= b < len(arr)`, поэтому
+        # `txt[:limit]` при `limit = -1` объявлялся `[BOUNDS PATH]` — хотя в Python
+        # срез НЕ бросает: `txt[:-1]`, `txt[:999]`, `txt[-5:]` легальны при любой
+        # длине, включая пустую строку. Срез нельзя проверять обязательством
+        # индекса НИКОГДА, поэтому здесь только честная заметка (класс N):
+        # что именно НЕ смоделировано, названо, а обвинения нет.
         if isinstance(sub.slice, ast.Slice):
             _note(f"[BOUNDS SLICE] {fname}: `{arr}[срез]` (строка {sub.lineno}) — "
-                  f"проверяется только верхняя граница среза (нижняя и шаг НЕ моделируются)")
-            _bound = sub.slice.upper if sub.slice.upper is not None else sub.slice.lower
-            if _bound is None:
-                return
-            _sl = _rw.visit(copy.deepcopy(_bound))
+                  f"срез не обвиняется: Python обрезает сам (отрицательная и "
+                  f"превышающая длина границы легальны), шаг и нижняя граница "
+                  f"НЕ моделируются — это НЕОПРЕДЕЛЁННОСТЬ (N), не находка")
+            return
         else:
             _sl = _rw.visit(copy.deepcopy(sub.slice))
         ast.fix_missing_locations(_sl)

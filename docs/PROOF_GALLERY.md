@@ -87,6 +87,8 @@ nightly full contour) re-downloads the current release, verifies its SHA-256, ru
 the Go SKIP, and requires the delta codes `0 / 1 / 2`. Before this, exactly these defects survived a
 whole day of review.
 
+**And the same honesty, turned inward:** `--xray` on KERN's own `tools/` produced one accusation — `[BOUNDS PATH] _short: txt[limit]` with the counterexample `limit = -1` — and that accusation was **false**: a slice was being checked with the obligation of an index, while `txt[:-1]` is legal Python at any length. Fixed as defect **#652** (`v2.8.29` line): a slice now yields only an honest note `[BOUNDS SLICE]` (class N), and the neighbouring index is still accused — the two-sided regression is in `make xray-check`.
+
 **Honest boundary of this row:** the canary checks the *published artifact*, not the source tree; and it
 proves the codes, not the absence of other defects — which is why the third defect above was found by a
 human putting the gate in a real pull request and not by the canary.
