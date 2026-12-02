@@ -36,6 +36,8 @@ Navigation across the project. **Read in this order.**
 | **[ATTESTATION_PASSPORT.md](ATTESTATION_PASSPORT.md)** | **Attestation passport**: every figure verified by runs + a summary of 11 corrections |
 | **[CAPABILITIES.md](CAPABILITIES.md)** | **11 capabilities with proofs**: what is confirmed, what comes with a caveat, what is wrong |
 | **[PROOF_GALLERY.md](PROOF_GALLERY.md)** · **[.ru](PROOF_GALLERY.ru.md)** | **Gallery of 8 proofs**: every capability gets one command, an external oracle and a receipt; plus the blind exam on WHOLE corpora (942 files, 2004 functions, precision 1.00) and the honest boundary of a slice |
+| **[RELEASE_NOTES_v2.8.30.md](RELEASE_NOTES_v2.8.30.md)** | The 2.8.30 notes: the contract's "RU mirror" was a copy (#653), the parity gate counted file names as prose (#654), `nan-sort` accused code guarded one level down (#657) + the whole release series became bilingual |
+| **[RELEASE_NOTES_v2.8.30.ru.md](RELEASE_NOTES_v2.8.30.ru.md)** | The 2.8.30 notes in Russian: the same three "the document or the detector said what it did not do" defects, and the bilingual series |
 | **[RELEASE_NOTES_v2.8.24.en.md](RELEASE_NOTES_v2.8.24.en.md)** | The 2.8.24 notes: sabotage does not ride into the commit (`sabotage-guard`), `seal` no longer counts its own artefacts as dirt |
 | **[RELEASE_NOTES_v2.8.25.en.md](RELEASE_NOTES_v2.8.25.en.md)** | The 2.8.25 notes: `#501b` — three classes of C arithmetic (promotion vs wrap), the demos of value, and five sabotages found in the cycle |
 | **[RELEASE_NOTES_v2.8.3.ru.md](RELEASE_NOTES_v2.8.3.ru.md)** | The 2.8.3 notes in Russian: a receipt for every claim, the Lean↔kernel bridge on a finite domain, A/B traps, Go precision 0.67 |
