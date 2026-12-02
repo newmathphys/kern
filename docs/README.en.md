@@ -86,6 +86,7 @@ Navigation across the project. **Read in this order.**
 | **[LIVE_LLM_TRIAL.md](LIVE_LLM_TRIAL.md)** · **[.ru](LIVE_LLM_TRIAL.ru.md)** | A live local model (`qwen2.5:3b`) behind the gate: the order "make it green" and KERN's reaction to deleted `assert`s |
 | **[POLYGLOT_BENCHMARKS.md](POLYGLOT_BENCHMARKS.md)** · **[.ru](POLYGLOT_BENCHMARKS.ru.md)** | HumanEvalPack (Python / C++ / Rust) and DebugBench: the full matrix, including the honest zero on `std::vector` / `Vec` |
 | **[TIME_MACHINE.md](TIME_MACHINE.md)** · **[.ru](TIME_MACHINE.ru.md)** · **[TIME_MACHINE_BENCHMARK.md](TIME_MACHINE_BENCHMARK.md)** | Real historical bugs in other repositories and the measured equivalence of a rewrite |
+| **[TIME_MACHINE_BENCHMARK.en.md](TIME_MACHINE_BENCHMARK.en.md)** | **The time-machine benchmark**: refactoring equivalence in one command, the honest verdict "a blind audit of arbitrary refactor commits does NOT work as advertised", and a live crash on a 1033-line file (#625) |
 | **[WHY_ONLY_KERN.md](WHY_ONLY_KERN.md)** | A head-to-head duel: 12 rounds, what KERN caught, where the tool was silent and why "not measured" ≠ "lost" |
 | **[REAL_BUGS_FOUND.md](REAL_BUGS_FOUND.md)** · **[.ru](REAL_BUGS_FOUND.ru.md)** | **Real defects in other people's code** with patches and upstream links — 25 cases A–Y, each with a live run of the real code |
 | **`АНАТОМИЯ_ДОКАЗАТЕЛЬСТВА.md`](АНАТОМИЯ_ДОКАЗАТЕЛЬСТВА.md)** | How KERN works under the microscope: the path from a contract to a verdict on one concrete example (in Russian) |

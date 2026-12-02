@@ -53,6 +53,7 @@
 | **[LIVE_LLM_TRIAL.md](LIVE_LLM_TRIAL.md)** · **[.ru](LIVE_LLM_TRIAL.ru.md)** | Живая локальная модель (`qwen2.5:3b`) под шлюзом: приказ «сделай зелёным» и реакция KERN на удалённые `assert` |
 | **[POLYGLOT_BENCHMARKS.md](POLYGLOT_BENCHMARKS.md)** · **[.ru](POLYGLOT_BENCHMARKS.ru.md)** | HumanEvalPack (Python / C++ / Rust) и DebugBench: полная матрица, включая честный ноль на `std::vector` / `Vec` |
 | **[TIME_MACHINE.md](TIME_MACHINE.md)** · **[.ru](TIME_MACHINE.ru.md)** · **[TIME_MACHINE_BENCHMARK.md](TIME_MACHINE_BENCHMARK.md)** | Реальные исторические баги в чужих репозиториях и измеренная эквивалентность переписывания |
+| **[TIME_MACHINE_BENCHMARK.en.md](TIME_MACHINE_BENCHMARK.en.md)** | **Бенчмарк «машины времени» по-английски**: эквивалентность переписывания одной командой, честный итог «слепой аудит любых refactor-коммитов НЕ работает как заявлено» и живое падение на 1033-строчном файле (#625) |
 | **[WHY_ONLY_KERN.md](WHY_ONLY_KERN.md)** | Очная дуэль: 12 раундов, что KERN поймал, где инструмент молчал и почему «не измерено» ≠ «проиграл» |
 | **[PROOF_SUMMARY.ru.md](PROOF_SUMMARY.ru.md)** | Сводка «что доказано и как проверить за 5 минут»: каждая строка — измеренный результат и команда |
 | **[АНАТОМИЯ_ДОКАЗАТЕЛЬСТВА.md](АНАТОМИЯ_ДОКАЗАТЕЛЬСТВА.md)** | Как KERN работает под микроскопом: путь от контракта до вердикта на конкретном примере |
