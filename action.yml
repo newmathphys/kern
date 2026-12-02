@@ -47,7 +47,7 @@ inputs:
     required: false
     default: '.'
   base:
-    description: 'Git ref to compare against (e.g. origin/main). Empty = empty tree, so EVERY finding counts as new.'
+    description: 'Branch or commit to compare against (e.g. main). Both `main` and the `origin/main` form work — the input is normalised. Empty = empty tree, so EVERY finding counts as new.'
     required: false
     default: ''
   sarif-file:
@@ -116,9 +116,26 @@ runs:
         mkdir -p "$base_dir"
         ref="${{ inputs.base }}"
         if [ -n "$ref" ]; then
-          git fetch --no-tags --depth=1 origin "$ref"
+          # ИЗМЕРЕНО 2026-12-02 (демо-репозиторий, PR #1): ПРИМЕР ИЗ ЭТОЙ ЖЕ
+          # ДОКУМЕНТАЦИИ — `base: origin/main` — ПАДАЛ: `git fetch origin origin/main`
+          # даёт «fatal: couldn't find remote ref origin/main» и exit 128. То есть
+          # пользователь, скопировавший пример, получал красный гейт на пустом месте.
+          # Причина: `origin/main` — это ЛОКАЛЬНАЯ ссылка, а fetch ждёт ref на remote.
+          # Нормализуем все три формы (ветка, refs/heads/ветка, origin/ветка) и,
+          # если ветки нет, честно пробуем сырую ссылку (SHA).
+          norm="$ref"
+          case "$norm" in refs/heads/*) norm="${norm#refs/heads/}" ;; esac
+          case "$norm" in origin/*) norm="${norm#origin/}" ;; esac
+          got=0
+          for cand in "refs/heads/$norm" "$ref" "$norm"; do
+            if git fetch --no-tags --depth=1 origin "$cand" 2>/dev/null; then got=1; break; fi
+          done
+          if [ "$got" != 1 ]; then
+            echo "::error::KERN: базу '$ref' получить не удалось. Назовите ВЕТКУ (main) или SHA коммита; 'origin/main' тоже понимается."
+            exit 2
+          fi
           git archive --format=tar FETCH_HEAD | tar -x -C "$base_dir"
-          echo "[i] база: $ref (файлов: $(find "$base_dir" -type f | wc -l))"
+          echo "[i] база: $ref -> $cand (файлов: $(find "$base_dir" -type f | wc -l))"
         else
           echo "[i] база не задана: пустое дерево, КАЖДАЯ находка считается новой"
         fi
