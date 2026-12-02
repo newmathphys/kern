@@ -1,8 +1,8 @@
 {
   "schema": "kern-trust-scorecard/1",
   "repo": "kern",
-  "commit": "a33edef5",
-  "code_hash": "sha256:da33419bead1a0931c2c1b9edca5f2c6017dcc8e782cdca8ba083770728c8f1b",
+  "commit": "2f4e47e1",
+  "code_hash": "sha256:88c6e1ffe129f1660b601730cbde6090cea3874ca07619162048e6d2f8a92b56",
   "score": 100,
   "grade": "A+",
   "breakdown": {
@@ -69,7 +69,7 @@
     "build": true,
     "sarif": true,
     "llms": true,
-    "docs_md": 173,
+    "docs_md": 174,
     "injection_markers": 0,
     "dup_guard": true
   },

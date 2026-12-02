@@ -94,6 +94,7 @@ Navigation across the project. **Read in this order.**
 
 | **`КАК_ПРОВЕРИТЬ_ЗАКОН.md`](КАК_ПРОВЕРИТЬ_ЗАКОН.md)** | Three commands with which the reader checks KERN's own law without taking anyone's word (in Russian) |
 | **`ПРОВЕРКА_ЧУЖИХ_ПРОЕКТОВ_2026-11-11.md`](ПРОВЕРКА_ЧУЖИХ_ПРОЕКТОВ_2026-11-11.md)** | Projects from the r/opensource "Contributors wanted" thread: what KERN confirmed, what it rejected, and with which counterexample (in Russian) |
+| **[OSS_PROJECTS_REVIEW_2026-11-11.md](OSS_PROJECTS_REVIEW_2026-11-11.md)** | **The review of other people's projects**: 4 r/opensource repositories, TWO false alarms in my own tool (empty range, JS division semantics), 0 reports sent, and laws over their functions with exact counterexamples |
 | **[capabilities_receipts.json](capabilities_receipts.json)** | **A machine-readable index of receipts**: claim → command → file → mandatory markers. Checked by `make receipts-check` (the file exists, is not empty, the markers are present, nothing is a stub) |
 | **`КАК_ПОЛЬЗОВАТЬСЯ.md`](КАК_ПОЛЬЗОВАТЬСЯ.md)** · **[HOW_TO_USE.md](HOW_TO_USE.md)** | The memo for a person without internal jargon: four commands (`kerna folder`, `--delta`, `--anti-cheat`, the `@kern:` contract), real output, three honest warnings — in Russian and in English |
 | **[UPSTREAM_ISSUES.md](UPSTREAM_ISSUES.md)** | Ready-to-send texts of two upstream reports (TigerBeetle, xxHash) with exact lines, measurements and a control experiment; plus the commands of independent acceptance |
