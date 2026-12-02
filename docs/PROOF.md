@@ -1,5 +1,7 @@
 # KERN in one page: what it checks, why you can trust it, how to see it fail
 
+> Русская версия: [`PROOF.ru.md`](PROOF.ru.md).
+
 This is the **proof story**, not documentation. Every claim points to something you can run.
 
 ## 1. What it checks

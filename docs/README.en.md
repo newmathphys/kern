@@ -52,6 +52,7 @@ Navigation across the project. **Read in this order.**
 | **[BELNAP_SOURCES.md](BELNAP_SOURCES.md)** · **[references.bib](references.bib)** | **The formal basis**: sources (25 entries, `verified`/`secondary`/`unverified`), a "theory → code" check by `src/path:line`, §6 "what KERN lacks", §7 divergences between drafts; `make citations-check` |
 | **[THREAT_MODEL.md](THREAT_MODEL.md)** · **[KEY_MANAGEMENT.md](KEY_MANAGEMENT.md)** · **[INCIDENT_RESPONSE.md](INCIDENT_RESPONSE.md)** | **Trust documents**: assets and adversaries, TCB boundaries, key backup/rotation/revocation, and the procedure after a false `T` |
 | **[PLATFORMS.md](PLATFORMS.md)** | **The platform matrix**: what is verified by runs, what builds, what is **not supported** (Windows: 3 POSIX blockers + sqlite3; macOS: `libkern` only) |
+| **[PLATFORMS.en.md](PLATFORMS.en.md)** | the platform matrix: verified, builds, NOT supported (EN) |
 | **[VERIFICATION_GOLD_STANDARDS.md](VERIFICATION_GOLD_STANDARDS.md)** | World benchmarks: SWE-bench, HumanEval+, QuixBugs, Refactory, CyberSecEval, mutations |
 | **[VERIFICATION_0_17.md](VERIFICATION_0_17.md)** | **Verification on Zig 0.17.0**: a 2026-10-13 snapshot — build, 308 tests, ARM64/PPC64 (QEMU), SLSA, a full map of ~300 API edits |
 | **[MIGRATION_REPORT_0_17.md](MIGRATION_REPORT_0_17.md)** | The 0.13→0.17 migration report: the exact change map and the two-track strategy |
@@ -84,6 +85,7 @@ Navigation across the project. **Read in this order.**
 | **[capabilities_receipts.json](capabilities_receipts.json)** | **A machine-readable index of receipts**: claim → command → file → mandatory markers. Checked by `make receipts-check` (the file exists, is not empty, the markers are present, nothing is a stub) |
 | **`КАК_ПОЛЬЗОВАТЬСЯ.md`](КАК_ПОЛЬЗОВАТЬСЯ.md)** · **[HOW_TO_USE.md](HOW_TO_USE.md)** | The memo for a person without internal jargon: four commands (`kerna folder`, `--delta`, `--anti-cheat`, the `@kern:` contract), real output, three honest warnings — in Russian and in English |
 | **[UPSTREAM_ISSUES.md](UPSTREAM_ISSUES.md)** | Ready-to-send texts of two upstream reports (TigerBeetle, xxHash) with exact lines, measurements and a control experiment; plus the commands of independent acceptance |
+| **[UPSTREAM_ISSUES.en.md](UPSTREAM_ISSUES.en.md)** | ready-to-send upstream drafts and the rule "no live bug — no report" (EN) |
 
 ### The machinery and its fixes
 
@@ -91,7 +93,9 @@ Navigation across the project. **Read in this order.**
 |:--|:--|
 | **[KERN_FIXES_v1_3.md](KERN_FIXES_v1_3.md)** | 16 eliminated defects with proofs ("before → after") |
 | **[EXECUTION_RUNNER.md](EXECUTION_RUNNER.md)** | How a statement `N` becomes `T`: test auto-discovery, anti-vacuity, secret masking |
+| **[EXECUTION_RUNNER.en.md](EXECUTION_RUNNER.en.md)** | Execution Runner: how `empirical N` becomes `tested T`; anti-vacuity and secret scrubbing (EN) |
 | **[SPEC_ANCHORS_DEMO.md](SPEC_ANCHORS_DEMO.md)** | The "text → contract" bridge: `@kern:spec` anchors turn a sentence from Markdown into `e=1` |
+| **[SPEC_ANCHORS_DEMO.en.md](SPEC_ANCHORS_DEMO.en.md)** | the "text → contract" bridge: `@kern:spec` anchors give `e=1`, plain text gives `e=0` (EN) |
 | **[KERN_TERMINOLOGY_v0.1.md](KERN_TERMINOLOGY_v0.1.md)** | Normative terminology (what a quantum, a Gate, a witness are) |
 | **[CAPABILITY_STATUS.md](CAPABILITY_STATUS.md)** · **[.en](CAPABILITY_STATUS.en.md)** | **The defect journal #1–#<!-- fact:max_defect -->653** (RU == EN): every entry is cause, action, effect, evidence |
 | **[OWNERSHIP.md](OWNERSHIP.md)** | Authorship and repository-ownership hygiene |
@@ -130,6 +134,7 @@ Navigation across the project. **Read in this order.**
 | **[AI_TRAPS_SHOWCASE.md](AI_TRAPS_SHOWCASE.md)** · **[.ru](AI_TRAPS_SHOWCASE.ru.md)** | 6 traps against AI cheating: interception by an exact marker + an honest twin |
 | **[HIGH_STAKES_USE_CASES.md](HIGH_STAKES_USE_CASES.md)** | High-cost use cases (an AMM, a parser, money in cents) confirmed by a compiler |
 | **[LIVE_MODEL_EVAL.md](LIVE_MODEL_EVAL.md)** | An evaluation of **live** models: contracts, iterative repair, a lock against spec substitution |
+| **[LIVE_BUGS_DISCOVERED.ru.md](LIVE_BUGS_DISCOVERED.ru.md)** | **The live bug hunt** (Russian): 45 real modules, 0 findings — and why that is plausible rather than a broken run |
 | **[LIVE_BUGS_DISCOVERED.md](LIVE_BUGS_DISCOVERED.md)** · **[REAL_BUGS_FOUND.md](REAL_BUGS_FOUND.md)** | What was found in live code (including honest "nothing found") |
 | **[SELF_VERIFICATION.md](SELF_VERIFICATION.md)** · **[.ru](SELF_VERIFICATION.ru.md)** | Self-application: KERN on itself, the Gates of Truth give `e=0` on 73 of its own 74 claims |
 | **[ALL_CAPABILITIES_LIVE_GUIDE.md](ALL_CAPABILITIES_LIVE_GUIDE.md)** · **[.ru](ALL_CAPABILITIES_LIVE_GUIDE.ru.md)** | A guide to 10 capabilities, **generated** by `make demo-all` from live output |
@@ -143,6 +148,8 @@ Navigation across the project. **Read in this order.**
 |:--|:--|
 | **[CHARTER.md](CHARTER.md)** · **[.ru](CHARTER.ru.md)** | **The charter**: laws of three classes (algebraic / process / policy); every law names its checker, and the checker runs |
 | **[SEMVER.md](SEMVER.md)** | The versioning policy: what MAJOR/MINOR/PATCH mean, the tag cadence, a published tag is never moved |
+| **[PROOF.ru.md](PROOF.ru.md)** | **The one-page proof story** (Russian): what is checked, three things that are visible rather than asserted, how to reproduce in 1/5/10 minutes, and how to SEE IT FAIL (three refusals you can trigger) |
+| **[SEMVER.ru.md](SEMVER.ru.md)** | the versioning policy: MAJOR/MINOR/PATCH, tag cadence, known deviations (RU) |
 | **[NEXT_SESSION.md](NEXT_SESSION.md)** · **[.ru](NEXT_SESSION.ru.md)** | The next session's plan: what is closed, what remains, how it is measured |
 | **[PLAN_v2.5.3.md](PLAN_v2.5.3.md)** · **[PLAN_v2.6.4.md](PLAN_v2.6.4.md)** · **[PLAN_v2.7.2.md](PLAN_v2.7.2.md)** | Historical cycle plans, each with a DONE status |
 | **[PLAN_takt22.md](PLAN_takt22.md)** · **[.ru](PLAN_takt22.ru.md)** | Cycle 2.2 (DONE): the honest coverage funnel (#405) and a pointwise widening of `--xray` — 7 steps with acceptance, 3 fuses and the rules of work |

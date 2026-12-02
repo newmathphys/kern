@@ -1,5 +1,7 @@
 # Versioning policy
 
+> Русская версия: [`SEMVER.ru.md`](SEMVER.ru.md).
+
 KERN follows [Semantic Versioning 2.0.0](https://semver.org/spec/v2.0.0.html).
 This document exists because the rule was previously **implicit** — and an
 implicit rule drifts. Measured before this document was written: **8 tags in two

@@ -61,6 +61,7 @@
 | **[README.en.md](README.en.md)** | **English mirror of this map** (#653): the same sections, the same links and the same numbers, plus the measured language coverage — so an English reader can navigate the project instead of guessing |
 | **[ПАСПОРТ_ВОЗМОЖНОСТЕЙ.md](ПАСПОРТ_ВОЗМОЖНОСТЕЙ.md)** | **Генеральный паспорт**: 8 столпов — что умеет, чем доказано, одна команда проверки, где квитанция; сводка «доказано / доказано самим собой / названная граница» |
 | **[UPSTREAM_ISSUES.md](UPSTREAM_ISSUES.md)** | Готовые тексты двух обращений в апстрим (TigerBeetle, xxHash) с точными строками, замерами и контрольным экспериментом; плюс команды независимой приёмки |
+| **[UPSTREAM_ISSUES.en.md](UPSTREAM_ISSUES.en.md)** | готовые тексты обращений в апстрим и правило «нет живого бага — нет заявки» (EN) |
 | **[REAL_BUGS_FOUND.md](REAL_BUGS_FOUND.md)** | **Реальные дефекты в чужом коде** с патчами и ссылками в апстрим: `boltons` (A, B), QuixBugs (C), **live ordering defect в `tigerbeetle` `test_conformance.py:6169`** (D) |
 | **[REAL_BUGS_FOUND.ru.md](REAL_BUGS_FOUND.ru.md)** | **Русская версия реестра трофеев** (25 случаев A–Y, EN↔RU): тот же текст, те же коммиты, те же квитанции — переведён целиком, а не пересказан |
 | **[METRICS.en.md](METRICS.en.md)** · **[CAPABILITIES.en.md](CAPABILITIES.en.md)** · **[ATTESTATION_PASSPORT.en.md](ATTESTATION_PASSPORT.en.md)** · **[CAPABILITY_STATUS.en.md](CAPABILITY_STATUS.en.md)** | **English mirrors** ключевых документов (для внешнего читателя): витрина `README.md` уже полностью английская |
@@ -79,6 +80,7 @@
 | **[BELNAP_SOURCES.md](BELNAP_SOURCES.md)** · **[references.bib](references.bib)** | **Формальная база**: источники (25 записей, `verified`/`secondary`/`unverified`), сверка «теория → код» по `src/путь:строка`, §6 «чего в KERN нет», §7 расхождения черновиков; `make citations-check` |
 | **[THREAT_MODEL.md](THREAT_MODEL.md)** · **[KEY_MANAGEMENT.md](KEY_MANAGEMENT.md)** · **[INCIDENT_RESPONSE.md](INCIDENT_RESPONSE.md)** | **Документы доверия**: активы и противники, границы TCB, бэкап/ротация/отзыв ключа, порядок действий при ложном `T` |
 | **[PLATFORMS.md](PLATFORMS.md)** | **Матрица платформ**: что проверено прогонами, что собирается, что **не поддерживается** (Windows: 3 POSIX-блокера + sqlite3; macOS: только `libkern`) |
+| **[PLATFORMS.en.md](PLATFORMS.en.md)** | матрица платформ: что проверено, что собирается, что НЕ поддерживается (EN) |
 | **[ROADMAP.md](ROADMAP.md)** | **План v2.5** (40 пунктов, 8 эшелонов) + **ИЗМЕРЕННАЯ инвентаризация**: какие пункты уже реализованы (5 теорий SMT, песочница Z3, guardrail-прокси), какие частично, какие новые — с доказательствами прогонами |
 | **[VERIFICATION_GOLD_STANDARDS.md](VERIFICATION_GOLD_STANDARDS.md)** | Мировые бенчмарки: SWE-bench, HumanEval+, QuixBugs, Refactory, CyberSecEval, мутации |
 | **[VERIFICATION_0_17.md](VERIFICATION_0_17.md)** | **Верификация на Zig 0.17.0**: снимок 2026-10-13: сборка, 308 тестов, ARM64/PPC64 (QEMU), SLSA, полная карта ~300 API-правок |
@@ -90,7 +92,9 @@
 |:--|:--|
 | **[KERN_FIXES_v1_3.md](KERN_FIXES_v1_3.md)** | 16 устранённых дефектов с доказательствами («было → стало») |
 | **[EXECUTION_RUNNER.md](EXECUTION_RUNNER.md)** | Как заявление `N` становится `T`: авто-дискавери тестов, анти-вакуум, маскирование секретов |
+| **[EXECUTION_RUNNER.en.md](EXECUTION_RUNNER.en.md)** | Execution Runner: как `empirical N` становится `tested T`; анти-вакуум и маскирование секретов (EN) |
 | **[SPEC_ANCHORS_DEMO.md](SPEC_ANCHORS_DEMO.md)** | Мост «текст → контракт»: якоря `@kern:spec` превращают фразу из Markdown в `e=1` |
+| **[SPEC_ANCHORS_DEMO.en.md](SPEC_ANCHORS_DEMO.en.md)** | мост «текст → контракт»: якоря `@kern:spec` дают `e=1`, простой текст — `e=0` (EN) |
 | **[KERN_TERMINOLOGY_v0.1.md](KERN_TERMINOLOGY_v0.1.md)** | Нормативная терминология (что такое квант, Врата, свидетельство) |
 | **[CAPABILITY_STATUS.md](CAPABILITY_STATUS.md)** · **[.en](CAPABILITY_STATUS.en.md)** | **Журнал дефектов #1–#<!-- fact:max_defect -->654** (RU == EN): каждый — причина, действие, эффект, свидетельство |
 | **[OWNERSHIP.md](OWNERSHIP.md)** | Гигиена авторства и владения репозиторием |
@@ -128,6 +132,7 @@
 | **[AI_TRAPS_SHOWCASE.md](AI_TRAPS_SHOWCASE.md)** · **[.ru](AI_TRAPS_SHOWCASE.ru.md)** | 6 ловушек против читерства ИИ: перехват по точному маркеру + честный близнец |
 | **[HIGH_STAKES_USE_CASES.md](HIGH_STAKES_USE_CASES.md)** | Кейсы высокой цены (AMM, парсер, деньги в центах) с подтверждением компилятором |
 | **[LIVE_MODEL_EVAL.md](LIVE_MODEL_EVAL.md)** | Оценка **живых** моделей: контракты, итеративный ремонт, замок против подмены ТЗ |
+| **[LIVE_BUGS_DISCOVERED.ru.md](LIVE_BUGS_DISCOVERED.ru.md)** | **Охота на живые дефекты** (RU): 45 настоящих модулей, 0 находок — и почему это правдоподобно, а не сломанный прогон |
 | **[LIVE_BUGS_DISCOVERED.md](LIVE_BUGS_DISCOVERED.md)** · **[REAL_BUGS_FOUND.md](REAL_BUGS_FOUND.md)** | Что найдено на живом коде (включая честные «не найдено») |
 | **[SELF_VERIFICATION.md](SELF_VERIFICATION.md)** · **[.ru](SELF_VERIFICATION.ru.md)** | Самоприменение: KERN на себе, Врата Истины дают `e=0` на 73 из 74 своих заявлений |
 | **[ALL_CAPABILITIES_LIVE_GUIDE.md](ALL_CAPABILITIES_LIVE_GUIDE.md)** · **[.ru](ALL_CAPABILITIES_LIVE_GUIDE.ru.md)** | Путеводитель по 10 возможностям, **генерируется** `make demo-all` из живого вывода |
@@ -140,6 +145,8 @@
 |:--|:--|
 | **[CHARTER.md](CHARTER.md)** · **[.ru](CHARTER.ru.md)** | **Устав**: законы трёх классов (алгебраические / процессные / политика); каждый закон называет проверяющего, и он запускается |
 | **[SEMVER.md](SEMVER.md)** | Политика версий: что MAJOR/MINOR/PATCH, каденция тегов, опубликованный тег не двигаем |
+| **[PROOF.ru.md](PROOF.ru.md)** | **Одна страница доказательства**: что проверяется, три вещи, которые видны (а не заявлены), как воспроизвести за 1/5/10 минут и как УВИДЕТЬ ОТКАЗ (три отказа, которые можно вызвать) |
+| **[SEMVER.ru.md](SEMVER.ru.md)** | политика версий: MAJOR/MINOR/PATCH, каденция тегов, известные отклонения (RU) |
 | **[NEXT_SESSION.md](NEXT_SESSION.md)** · **[.ru](NEXT_SESSION.ru.md)** | План следующей сессии: что закрыто, что осталось, чем измерено |
 | **[PLAN_v2.5.3.md](PLAN_v2.5.3.md)** · **[PLAN_v2.6.4.md](PLAN_v2.6.4.md)** · **[PLAN_v2.7.2.md](PLAN_v2.7.2.md)** | Планы циклов (исторические), со статусами ВЫПОЛНЕН |
 | **[PLAN_takt22.md](PLAN_takt22.md)** · **[.ru](PLAN_takt22.ru.md)** | Такт 2.2 (ВЫПОЛНЕН): честная воронка покрытия (#405) и точечное расширение `--xray` — 7 шагов с приёмкой, 3 предохранителя и правила работы |

@@ -1,5 +1,7 @@
 # Live bug hunt in current HEAD (TheAlgorithms/Python @ 6e03a48)
 
+> Русская версия: [`LIVE_BUGS_DISCOVERED.ru.md`](LIVE_BUGS_DISCOVERED.ru.md).
+
 > Goal: find a **fresh, unhandled crash** in the current state of a real
 > repository - not a historical bug that the author already fixed.
 
