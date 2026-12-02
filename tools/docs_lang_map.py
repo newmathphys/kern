@@ -38,6 +38,13 @@ GENERATED = {
     "CAPABILITY_STATUS": "журнал дефектов, растёт с каждым фиксом",
     "TEST_CATALOG": "генерируется `tools/gen_test_catalog.py`",
     "STATUS": "генерируется `tools/gen_status.py`",
+    # СГЕНЕРИРОВАННЫЕ инструментами: перевод руками разъехался бы на первом же
+    # прогоне — это дефект #653 с другого бока. Их двуязычность делается ПЕРЕВОДОМ
+    # ГЕНЕРАТОРА (как #655 для галереи трофеев), а не копией текста.
+    "COMPATIBILITY": "генерируется `tools/env_snapshot.py` (снимок окружения)",
+    "WHY_ONLY_KERN": "генерируется `make head-to-head` (вердикты конкурентов)",
+    "CONTRACT": "генерируется `tools/gen_contract.py` (уже двуязычен, #653)",
+
 }
 
 
@@ -86,12 +93,23 @@ def lang_of(path: Path) -> tuple[str, float]:
     return "MIX", share
 
 
+# ПАРЫ С РАЗНЫМИ ИМЕНАМИ В РАЗНЫХ ЯЗЫКАХ. Без этой карты `АНАТОМИЯ_ДОКАЗАТЕЛЬСТВА`
+# и `ANATOMY_OF_A_PROOF` считаются двумя разными документами, и число
+# «не хватает перевода» ЗАВЫШАЕТСЯ — то есть замер снова врёт, только тише.
+NAME_ALIASES = {
+    "АНАТОМИЯ_ДОКАЗАТЕЛЬСТВА": "ANATOMY_OF_A_PROOF",
+    "ГАЛЕРЕЯ_ТРОФЕЕВ_И_ДОКАЗАТЕЛЬСТВ": "TROPHY_GALLERY",
+    "КАК_ПОЛЬЗОВАТЬСЯ": "HOW_TO_USE",
+}
+
+
 def stem_of(name: str) -> str:
     s = name[:-3] if name.endswith(".md") else name
     for suf in (".ru", ".en"):
         if s.endswith(suf):
-            return s[: -len(suf)]
-    return s
+            s = s[: -len(suf)]
+            break
+    return NAME_ALIASES.get(s, s)
 
 
 def declared_lang(name: str) -> str | None:
