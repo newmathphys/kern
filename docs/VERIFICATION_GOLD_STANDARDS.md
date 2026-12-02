@@ -1,5 +1,7 @@
 # KERN: проверка по трём «золотым стандартам»
 
+> English version: [`VERIFICATION_GOLD_STANDARDS.en.md`](VERIFICATION_GOLD_STANDARDS.en.md).
+
 **Дата:** 2026-10-10 · **Принцип:** только измеренные числа; всё, что заменено
 или не применимо напрямую, помечено честно.
 

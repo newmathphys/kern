@@ -84,6 +84,7 @@
 | **[PLATFORMS.en.md](PLATFORMS.en.md)** | матрица платформ: что проверено, что собирается, что НЕ поддерживается (EN) |
 | **[ROADMAP.md](ROADMAP.md)** | **План v2.5** (40 пунктов, 8 эшелонов) + **ИЗМЕРЕННАЯ инвентаризация**: какие пункты уже реализованы (5 теорий SMT, песочница Z3, guardrail-прокси), какие частично, какие новые — с доказательствами прогонами |
 | **[VERIFICATION_GOLD_STANDARDS.md](VERIFICATION_GOLD_STANDARDS.md)** | Мировые бенчмарки: SWE-bench, HumanEval+, QuixBugs, Refactory, CyberSecEval, мутации |
+| **[VERIFICATION_GOLD_STANDARDS.en.md](VERIFICATION_GOLD_STANDARDS.en.md)** | **Английская версия** проверки по трём «золотым стандартам»: мутационный скор 97.2%, официальный EvalPlus, стресс и фаззинг - с честными ⚠️ там, где метрика держится по построению |
 | **[VERIFICATION_0_17.md](VERIFICATION_0_17.md)** | **Верификация на Zig 0.17.0**: снимок 2026-10-13: сборка, 308 тестов, ARM64/PPC64 (QEMU), SLSA, полная карта ~300 API-правок |
 | **[MIGRATION_REPORT_0_17.md](MIGRATION_REPORT_0_17.md)** | Отчёт о миграции 0.13→0.17: точная карта изменений, стратегия двух треков |
 
