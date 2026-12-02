@@ -304,3 +304,5 @@ is why the 14 hits above are refused by JUDGEMENT and not yet by the tool — th
 stop honouring `div0_verdict` for parameter divisors, and that is the next change.
 
 **Gap closed the same day:** a parameter divisor no longer consults `div0_verdict` — `PY_DIV0_PARAM_ZERO` is returned ALWAYS (nested `(durations / one_year)` included), so the 14 quantstats/ffn hits are suppressed by the TOOL, not by a human. The trophy stays with data divisors: `sum(xs)/len(xs)` -> CONFIRMED.
+
+**Third pass (empyrical / ffn / quantstats): 13 hits, all `param`, 0 trophies.** The new predicate did the classification without me: `annual_volatility(alpha)`, `gpd_loglikelihood_scale_only(scale)`, `annualize(one_year)`, `deannualize(nperiods)`, `_annual_excess_return(nperiods)` — every one `-> param -> DEGENERATE`. Not a single divisor coming from data. Consequence for strategy: the returns/money Python corpus is EXHAUSTED for the div0 class — the divisor there is almost always a period/parameter; this kind of trophy has to be hunted where the denominator is actually assembled from data (`total / df["volume"].sum()`), which is a rarer shape.
