@@ -412,3 +412,33 @@ completely, not from a pattern query. The `Eq`/`Hash` query found the trait-leve
 defect next to it had **no** pattern that a grep would have picked up — only the contrast "five siblings
 use `checked_*`, two do not". Recorded because it suggests where the next trophies are: in the *asymmetry*
 inside a single file, which no single-pattern search can express.
+
+## Eighth pass (2026-12-02): mutation-checking someone else's regression test (`boa` PR #5702)
+
+The contributor carried the report to a pull request and added a test; the useful thing to do was not to
+approve it but to ask whether the test can fail. Built `boa` at `7f05a3a` with `rustc 1.100.0`
+(`cargo test -p boa_engine --lib value::tests::hash_rational`) and reverted pieces of the fix:
+
+| Build | State of `hash.rs` | Result |
+|---|---|---|
+default (`nan_boxed`) | as in the PR | PASS |
+default (`nan_boxed`) | whole fix reverted (`same_value` + raw `to_bits`) | **FAIL** at `tests.rs:126`, `hash(+0.0)=13646096770106105413` vs `hash(-0.0)=17224059632725561478` |
+default (`nan_boxed`) | **only** the NaN normalisation removed | **PASS** |
+`--features jsvalue-enum` | as in the PR | PASS |
+`--features jsvalue-enum` | **only** the NaN normalisation removed | **FAIL** |
+
+Two facts came out of that table:
+
+* the `-0.0` half is a real regression test on the default build — good, the PR is mergeable in substance;
+* the `NaN` payload assertion is **vacuous** there, because the default backend already collapses NaNs at
+  construction (`nan_boxed.rs`: `tag_f64` → `f64::NAN.to_bits()`), and only bites with
+  `--features jsvalue-enum` (`legacy.rs` stores `Float64(value)` raw).
+
+Which also makes the PR's own comment ("NaN values are canonicalized during construction") true for one
+backend and false for the other — and that line is load-bearing *for the backend where it is false*.
+
+**The general lesson, recorded because it is the same one as #652/#654/#656:** a test that passes is not
+evidence until you have seen it fail. Here a mutation run separated "the assertion that catches the defect"
+from "the assertion that reads like it does". Posted as a review comment
+([7356671832](https://github.com/boa-dev/boa/pull/5702#issuecomment-7356671832)), not as an approval.
+

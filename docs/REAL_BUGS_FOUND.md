@@ -769,6 +769,7 @@ Latest verified state of the reports above:
 | Open PR | `lance` | an automated fixer opened a pull request that normalises the sign of zero in the Hilbert hashes |
 | Confirmed (bug) | `lance` | labelled `bug` by the maintainers |
 | Triaged | `databend`, `boa` | assigned to an engineer / claimed by a contributor |
+| Verified by mutation | `boa` | independent check of PR [#5702](https://github.com/boa-dev/boa/pull/5702) at `7f05a3a` (comment [7356671832](https://github.com/boa-dev/boa/pull/5702#issuecomment-7356671832)): reverting the whole fix fails `tests.rs:126` (`hash(+0.0)=13646096770106105413` vs `hash(-0.0)=17224059632725561478`), so the `-0.0` coverage is real; removing **only** the NaN normalisation still **passes** on the default `nan_boxed` backend (`bits::tag_f64` collapses NaNs at construction) and **fails** with `--features jsvalue-enum`, so that one assertion is vacuous unless the enum backend is built |
 | Confirmed (duplicate) | `abacus` | closed by the maintainer as a duplicate of their own tracking issue |
 | Closed (policy) | `swc` | static-analysis findings are routed to a separate repository by their `AGENTS.md` |
 | Closed (no path) | `gleam` | the report showed a trait-level mismatch without an end-to-end user-visible path; that gap is now a rule for new reports |
