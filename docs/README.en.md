@@ -109,6 +109,7 @@ Navigation across the project. **Read in this order.**
 | **[SPEC_ANCHORS_DEMO.md](SPEC_ANCHORS_DEMO.md)** | The "text → contract" bridge: `@kern:spec` anchors turn a sentence from Markdown into `e=1` |
 | **[SPEC_ANCHORS_DEMO.en.md](SPEC_ANCHORS_DEMO.en.md)** | the "text → contract" bridge: `@kern:spec` anchors give `e=1`, plain text gives `e=0` (EN) |
 | **[KERN_TERMINOLOGY_v0.1.md](KERN_TERMINOLOGY_v0.1.md)** | Normative terminology (what a quantum, a Gate, a witness are) |
+| **[KERN_TERMINOLOGY_v0.1.en.md](KERN_TERMINOLOGY_v0.1.en.md)** | **The terminology dictionary**: 31 canonical ontology terms, 10 forbidden conflations (claim/evidence/verdict, unknown/false, error/failed/blocked), the verdicts and 17 pipeline stages |
 | **[CAPABILITY_STATUS.md](CAPABILITY_STATUS.md)** · **[.en](CAPABILITY_STATUS.en.md)** | **The defect journal #1–#<!-- fact:max_defect -->653** (RU == EN): every entry is cause, action, effect, evidence |
 | **[OWNERSHIP.md](OWNERSHIP.md)** | Authorship and repository-ownership hygiene |
 | **[CAPABILITY_MAP.md](CAPABILITY_MAP.md)** · **[.ru](CAPABILITY_MAP.ru.md)** | **The map of CHECK targets** (GENERATED from `registry.py` + `canfail.py`): target → its "can fail" case → which defects it protects → the command. The gate `capability-map-check` goes red if the map drifts from the registry |

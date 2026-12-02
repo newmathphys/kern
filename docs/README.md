@@ -107,6 +107,7 @@
 | **[SPEC_ANCHORS_DEMO.md](SPEC_ANCHORS_DEMO.md)** | Мост «текст → контракт»: якоря `@kern:spec` превращают фразу из Markdown в `e=1` |
 | **[SPEC_ANCHORS_DEMO.en.md](SPEC_ANCHORS_DEMO.en.md)** | мост «текст → контракт»: якоря `@kern:spec` дают `e=1`, простой текст — `e=0` (EN) |
 | **[KERN_TERMINOLOGY_v0.1.md](KERN_TERMINOLOGY_v0.1.md)** | Нормативная терминология (что такое квант, Врата, свидетельство) |
+| **[KERN_TERMINOLOGY_v0.1.en.md](KERN_TERMINOLOGY_v0.1.en.md)** | **Словарь терминов по-английски**: 31 канонический термин онтологии, 10 запрещённых смешений (claim/evidence/verdict, unknown/false, error/failed/blocked), вердикты и 17 стадий конвейера |
 | **[CAPABILITY_STATUS.md](CAPABILITY_STATUS.md)** · **[.en](CAPABILITY_STATUS.en.md)** | **Журнал дефектов #1–#<!-- fact:max_defect -->656** (RU == EN): каждый — причина, действие, эффект, свидетельство |
 | **[OWNERSHIP.md](OWNERSHIP.md)** | Гигиена авторства и владения репозиторием |
 | **[CAPABILITY_MAP.md](CAPABILITY_MAP.md)** · **[.ru](CAPABILITY_MAP.ru.md)** | **Карта CHECK-ЦЕЛЕЙ** (СГЕНЕРИРОВАНА из `registry.py`+`canfail.py`): цель → кейс «может упасть» → какие дефекты защищает → команда. Гейт `capability-map-check` краснеет, если карта разошлась с реестром |
