@@ -493,6 +493,81 @@ EPOCH = {"E1": "1 · память и арифметика", "E2": "2 · пове
          "E7": "7 · доменные эксплойты", "E8": "8 · закон проекта KERN.md",
          "E9": "9 · анти-чит / SARIF / MCP", "E10": "10 · система (.kimg, wasm)"}
 
+# АНГЛИЙСКОЕ ИЗДАНИЕ ГАЛЕРЕИ (#655). Переводится только КАРКАС (заголовки, легенда,
+# статусы, эшелоны): `kern`/`judge` — это вердикты инструментов, то есть квитанции,
+# и они остаются дословными. Ручной перевод сгенерированного документа разъехался бы
+# на первом же `make trophy-bank` — это ровно дефект #653, только в другую сторону,
+# поэтому EN-версию рендерит ТОТ ЖЕ генератор из тех же ROWS.
+STATUS_EN = {"ЖИВОЙ": "LIVE", "ОПРОВЕРГНУТО": "REFUTED", "ЧАСТИЧНО": "PARTIAL",
+             "ГРАНИЦА": "BOUNDARY", "ПРОПУСК": "SKIPPED", "НЕТ": "ABSENT"}
+EPOCH_EN = {"E1": "1 · memory and arithmetic", "E2": "2 · behavioural delta",
+            "E3": "3 · full certificates", "E4": "4 · native Zig",
+            "E5": "5 · Hoare loops", "E6": "6 · physical oracles",
+            "E7": "7 · domain exploits", "E8": "8 · the KERN.md project law",
+            "E9": "9 · anti-cheat / SARIF / MCP", "E10": "10 · system (.kimg, wasm)"}
+
+
+def render_md_en() -> str:
+    """English edition of the gallery — same ROWS, English frame, verbatim receipts."""
+    cnt: dict[str, int] = {}
+    for r in ROWS:
+        cnt[r[4]] = cnt.get(r[4], 0) + 1
+    out = [
+        "# KERN — the gallery of trophies and proofs",
+        "",
+        "Built automatically by `make trophy-bank` → `tools/trophy_proof_bank.py`. "
+        "Log: `docs/evidence/trophy_proof_bank.log`, machine-readable: "
+        "`docs/evidence/trophy_proof_bank.json`. Russian original: "
+        "[`ГАЛЕРЕЯ_ТРОФЕЕВ_И_ДОКАЗАТЕЛЬСТВ.md`](ГАЛЕРЕЯ_ТРОФЕЕВ_И_ДОКАЗАТЕЛЬСТВ.md).",
+        "",
+        f"**Cases: {len(ROWS)}** · {STATUS_EN['ЖИВОЙ']} {cnt.get('ЖИВОЙ', 0)} · "
+        f"{STATUS_EN['ОПРОВЕРГНУТО']} {cnt.get('ОПРОВЕРГНУТО', 0)} · "
+        f"{STATUS_EN['ЧАСТИЧНО']} {cnt.get('ЧАСТИЧНО', 0)} · "
+        f"{STATUS_EN['ГРАНИЦА']} {cnt.get('ГРАНИЦА', 0)} · "
+        f"{STATUS_EN['ПРОПУСК']} {cnt.get('ПРОПУСК', 0)} · "
+        f"{STATUS_EN['НЕТ']} {cnt.get('НЕТ', 0)}",
+        "",
+        "**How to read the statuses** (this is what separates a gallery from advertising):",
+        "",
+        "| Status | Meaning |",
+        "|:--|:--|",
+        "| LIVE | the external judge was really executed (gcc/ASan, UBSan, kerna, Z3, "
+        "sqlite3, node) |",
+        "| REFUTED | KERN found a violation and produced a counterexample with numbers |",
+        "| PARTIAL | a verdict exists but it is **not** `trusted: 0`: no full certificate |",
+        "| BOUNDARY | the loop is outside the subset, but the REASON IS NAMED (e.g. `break`) |",
+        "| SKIPPED | no `@kern:invariant` — the check did not run |",
+        "| ABSENT | the case is not in this slice (no corpus/toolchain) — with a verbatim reason |",
+        "",
+        "## The cases",
+        "",
+        "| # | Echelon | Case | KERN verdict | Judge verdict | Status |",
+        "|--:|:--|:--|:--|:--|:--|",
+    ]
+    for i, (eid, title, kern, judge, status, ev) in enumerate(ROWS, 1):
+        ep = EPOCH_EN.get(eid.split("-")[0], eid.split("-")[0])
+        cell = lambda s: str(s).replace("|", "\\|")[:104]  # noqa: E731
+        out.append(f"| {i:02d} | {ep} | {cell(title)} | {cell(kern)} | "
+                   f"{cell(judge)} | {STATUS_EN.get(status, status)} |")
+    out += ["", "## What this slice does NOT include (and why)", "",
+            "* The Go corpus is not cloned and `go` is absent from `PATH` — no Go cases "
+            "are claimed. ",
+            "* Rust cases are not from a corpus clone but from 8-line functions compiled by "
+            "`rustc` ON THIS MACHINE (overflow checks on): that is a measurement of the "
+            "compiler, not a reading of the code. ",
+            "* Behavioural-delta pairs come from the local fixture "
+            "`tests/fixtures/trophy_quixbugs.py` (10 QuixBugs-inspired pairs), because the "
+            "QuixBugs corpus is not in this slice. ",
+            "* Heavy end-to-end gates (`kerna-check`, `canfail`) are not part of the bank: "
+            "they run in the full contour `make ci`. ",
+            "* `PARTIAL` cases are formulas where the proof checker did NOT confirm every "
+            "step (`[PROOF PARTIAL]`); they are not presented as certificates. ",
+            "",
+            "_Statuses and echelon names are translated; the KERN verdict and the judge "
+            "verdict columns are verbatim tool output (receipts), so they stay in the "
+            "language the tool printed._", ""]
+    return "\n".join(out)
+
 
 def render_md() -> str:
     """Галерея строится из фактического прогона, а не переписывается руками."""
@@ -505,6 +580,8 @@ def render_md() -> str:
         "Собрано автоматически: `make trophy-bank` → `tools/trophy_proof_bank.py`.",
         "Лог: `docs/evidence/trophy_proof_bank.log`, машинный вид: "
         "`docs/evidence/trophy_proof_bank.json`.",
+        "Английское издание (тот же генератор, тот же прогон): "
+        "[`TROPHY_GALLERY.md`](TROPHY_GALLERY.md).",
         "",
         f"**Кейсов: {len(ROWS)}** · ЖИВОЙ {cnt.get('ЖИВОЙ', 0)} · "
         f"ОПРОВЕРГНУТО {cnt.get('ОПРОВЕРГНУТО', 0)} · "
@@ -551,12 +628,28 @@ def render_md() -> str:
 def main() -> int:
     say("БАНК ТРОФЕЕВ И ДОКАЗАТЕЛЬСТВ KERN — живые кейсы по эшелонам")
     say(f"срез: {ROOT} | tmp: {TMP}")
-    for fn in (e1_memory, e2_delta, e3_certificates, e4_zig, e5_loops, e8_kern_md,
-               e2_e6_e7_e9_e10, e9_e10_system):
-        try:
-            fn()
-        except Exception as e:                                    # noqa: BLE001
-            say(f"  [СБОЙ СЕКЦИИ] {fn.__name__}: {e}")
+    # ПЕРЕРЕНДЕР ИЗ КВИТАНЦИИ (#655): `--from-json` наполняет ROWS из уже снятого
+    # JSON и НЕ запускает 94 живых кейса (gcc/ASan/UBSan/node). Это нужно, чтобы
+    # EN-издание галереи можно было получить и проверить, не прогоняя весь банк
+    # заново; данные при этом те же самые, а не переписанные руками.
+    from_json = None
+    for i, a in enumerate(sys.argv):
+        if a == "--from-json" and i + 1 < len(sys.argv):
+            from_json = Path(sys.argv[i + 1])
+    if from_json:
+        rows = json.loads(from_json.read_text(encoding="utf-8"))
+        ROWS.clear()
+        for r in rows:
+            ROWS.append((r["id"], r["case"], r["kern"], r["judge"],
+                         r["status"], r.get("evidence", "")))
+        say(f"[перерендер] ROWS из {from_json}: {len(ROWS)} кейсов (кейсы НЕ перезапускались)")
+    else:
+        for fn in (e1_memory, e2_delta, e3_certificates, e4_zig, e5_loops, e8_kern_md,
+                   e2_e6_e7_e9_e10, e9_e10_system):
+            try:
+                fn()
+            except Exception as e:                                # noqa: BLE001
+                say(f"  [СБОЙ СЕКЦИИ] {fn.__name__}: {e}")
     live_n = sum(1 for r in ROWS if r[4] == "ЖИВОЙ")
     opp_n = sum(1 for r in ROWS if r[4] == "ОПРОВЕРГНУТО")
     part_n = sum(1 for r in ROWS if r[4] == "ЧАСТИЧНО")
@@ -587,6 +680,14 @@ def main() -> int:
         md_path.parent.mkdir(parents=True, exist_ok=True)
         md_path.write_text(render_md(), encoding="utf-8")
         say(f"[записано] {md_path}")
+    md_en = None
+    for i, a in enumerate(sys.argv):
+        if a == "--md-en" and i + 1 < len(sys.argv):
+            md_en = Path(sys.argv[i + 1])
+    if md_en:
+        md_en.parent.mkdir(parents=True, exist_ok=True)
+        md_en.write_text(render_md_en(), encoding="utf-8")
+        say(f"[записано] {md_en}")
     return 0
 
 

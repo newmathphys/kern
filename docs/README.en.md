@@ -76,6 +76,8 @@ Navigation across the project. **Read in this order.**
 | **[ANATOMY_OF_A_PROOF.md](ANATOMY_OF_A_PROOF.md)** | **The anatomy in English**: the same seven cases, the same verbatim outputs, the honest `[PROOF PARTIAL]` history, and the table that shows the difference between "safe" and "possible" |
 
 | **`ГАЛЕРЕЯ_ТРОФЕЕВ_И_ДОКАЗАТЕЛЬСТВ.md`](ГАЛЕРЕЯ_ТРОФЕЕВ_И_ДОКАЗАТЕЛЬСТВ.md)** | The trophy gallery: what exactly was found in other people's code and what confirms it (in Russian) |
+| **[TROPHY_GALLERY.md](TROPHY_GALLERY.md)** | **The English edition of the trophy gallery** (same generator, same bank run): the frame is translated, the tool verdicts are verbatim — translating a verdict would pass a translation off as a receipt |
+
 | **`КАК_ПРОВЕРИТЬ_ЗАКОН.md`](КАК_ПРОВЕРИТЬ_ЗАКОН.md)** | Three commands with which the reader checks KERN's own law without taking anyone's word (in Russian) |
 | **`ПРОВЕРКА_ЧУЖИХ_ПРОЕКТОВ_2026-11-11.md`](ПРОВЕРКА_ЧУЖИХ_ПРОЕКТОВ_2026-11-11.md)** | Projects from the r/opensource "Contributors wanted" thread: what KERN confirmed, what it rejected, and with which counterexample (in Russian) |
 | **[capabilities_receipts.json](capabilities_receipts.json)** | **A machine-readable index of receipts**: claim → command → file → mandatory markers. Checked by `make receipts-check` (the file exists, is not empty, the markers are present, nothing is a stub) |

@@ -770,7 +770,7 @@ anatomy-live:
 # Недоступный кейс печатается как [НЕТ] с дословной причиной — успех не изображается.
 trophy-bank:
 	@python3 tools/trophy_proof_bank.py --write docs/evidence/trophy_proof_bank.log \
-	  --md "docs/ГАЛЕРЕЯ_ТРОФЕЕВ_И_ДОКАЗАТЕЛЬСТВ.md"
+	  --md "docs/ГАЛЕРЕЯ_ТРОФЕЕВ_И_ДОКАЗАТЕЛЬСТВ.md" --md-en docs/TROPHY_GALLERY.md
 
 
 # ЭШЕЛОН 4, ПУНКТ 22: модель IEEE-754 с NaN (trusted: 0 | holes: 0).
