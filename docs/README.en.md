@@ -5,6 +5,9 @@ Navigation across the project. **Read in this order.**
 > Russian mirror of the canonical map: [`README.md`](README.md) is the source of truth (Russian);
 > this file is a full translation of it, section for section.
 
+
+> **What is bilingual here and what is not (named, not implied).** The showcase is bilingual. Internal working notes (session handoffs and cycle plans: `NEXT_SESSION`, `PLAN_*`) exist in the author's language and are NOT translated: they are rewritten whole every session, so a translation would be stale the same day, and an outside reader does not open them. Coverage is counted by `tools/docs_lang_map.py`, and internal notes are excluded from it.
+
 ---
 
 ## Where to start

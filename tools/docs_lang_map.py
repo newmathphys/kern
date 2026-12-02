@@ -29,6 +29,25 @@ import re
 import sys
 from pathlib import Path
 
+# ВНУТРЕННИЕ РАБОЧИЕ ЗАПИСИ — НЕ ВИТРИНА. Вопрос «зачем нам история сессий на GitHub»
+# справедлив: это handoff-записи и планы тактов. Они полезны тому, кто продолжает
+# работу (это запись МЕТОДА, а не реклама), но переводить их бессмысленно дважды:
+#   (а) они переписываются целиком каждую сессию — перевод устареет в тот же день;
+#   (б) это 200+ КБ текста, который внешний читатель не открывает.
+# Поэтому они названы явно и НЕ считаются пробелом покрытия. Молча исключить их
+# было бы тем же враньём, что и молча их переводить.
+INTERNAL = {
+    "NEXT_SESSION": "handoff-запись сессии (переписывается целиком каждую сессию)",
+    "PLAN_NEXT": "план следующего такта (рабочая запись)",
+    "PLAN_takt22": "план такта 2.2 (историческая рабочая запись)",
+    "PLAN_takt23": "план такта 2.3 (рабочая запись)",
+    "PLAN_takt24": "план такта 2.4 (рабочая запись)",
+    "PLAN_v2.5.3": "план цикла (историческая рабочая запись)",
+    "PLAN_v2.6.4": "план цикла (историческая рабочая запись)",
+    "PLAN_v2.7.2": "план цикла (историческая рабочая запись)",
+}
+
+
 CYR = re.compile("[А-Яа-яЁё]")
 DOCS = Path(__file__).resolve().parent.parent / "docs"
 
@@ -139,6 +158,8 @@ def main(argv: list[str]) -> int:
     only_ru, only_en, pairs = [], [], []
     for stem, langs in sorted(by_stem.items()):
         gen = next((why for key, why in GENERATED.items() if key in stem), None)
+        if gen is None:
+            gen = next((why for key, why in INTERNAL.items() if key == stem), None)
         if "RU" in langs and "EN" in langs:
             pairs.append(stem)
         elif "RU" in langs:
@@ -150,7 +171,8 @@ def main(argv: list[str]) -> int:
     print(f"[RU без EN] {len(only_ru)} · [EN без RU] {len(only_en)}")
     ru_work = [x for x in only_ru if not x[2]]
     en_work = [x for x in only_en if not x[2]]
-    print(f"  из них РАБОТЫ (без генерируемых): RU->EN {len(ru_work)} "
+    print(f"  внутренние рабочие записи (переводить не нужно): {len([x for x in only_ru + only_en if x[2]])}")
+    print(f"  из них РАБОТЫ (без генерируемых и внутренних): RU->EN {len(ru_work)} "
           f"({sum(x[1] for x in ru_work) // 1024} КБ), EN->RU {len(en_work)} "
           f"({sum(x[1] for x in en_work) // 1024} КБ)")
     for stem, size, _ in sorted(en_work, key=lambda x: -x[1])[:5]:
