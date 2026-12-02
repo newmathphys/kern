@@ -1,5 +1,7 @@
 # KERN v2.5.0 — release notes
 
+> English version: [`RELEASE_NOTES_v2.5.0.en.md`](RELEASE_NOTES_v2.5.0.en.md).
+
 > **ПРИМЕЧАНИЕ О ЛИЦЕНЗИИ (добавлено 2026-11-30).** PolyForm Noncommercial 1.0.0 относится ТОЛЬКО к v2.5.x.
 > Начиная с v2.8.x KERN распространяется под **AGPL-3.0-or-later ИЛИ коммерческой
 > лицензией** — см. `LICENSE` и `LICENSE-COMMERCIAL.md`. Старые заметки о релизе плюс

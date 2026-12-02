@@ -1,5 +1,7 @@
 # KERN v2.8.23 — проверка чужих проектов и две снятые ложные тревоги
 
+> English version: [`RELEASE_NOTES_v2.8.23.en.md`](RELEASE_NOTES_v2.8.23.en.md).
+
 ## Главное: инструмент проверен на чужом коде, а не на своих примерах
 
 Взяты четыре проекта из ветки r/opensource «Contributors wanted» и один большой (`Aletheore`),
