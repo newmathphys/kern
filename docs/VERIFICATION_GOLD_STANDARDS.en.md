@@ -37,7 +37,7 @@ python3 tools/mutate_zig.py --max 40 --seed 7
 - `kernfs_router.zig` `hasPath`: the `HAS_LOGICAL_PATH` flag was not checked;
 - `kernfs_router.zig` `/raw/` and `/claims/`: the object's `type_id` was not checked.
 
-**The remaining 1 mutant is EQUIVALENT:** `getString: offset >= len` → `>` gives the same result
+**The single remaining mutant is EQUIVALENT:** `getString: offset >= len` → `>` gives the same result
 (at `offset == len` both branches return `""`). Such mutants are unkillable by definition.
 
 **Effective score: 100% (37/37 non-equivalent).**
