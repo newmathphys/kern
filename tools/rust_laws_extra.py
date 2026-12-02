@@ -132,6 +132,36 @@ def _window(src: str, pos: int, before: int = 4, after: int = 1) -> str:
     return "".join(lines[max(0, idx - before): idx + after + 1])
 
 
+def _fn_body(src: str, pos: int) -> str:
+    """Тело функции, содержащей позицию: от `{` после её заголовка до парной `}`.
+
+    Нужно, чтобы отличить «сортируем то, что пришло аргументом» от «сортируем то,
+    что вернул хелпер»: во втором случае защита (`is_finite`) может стоять ВНУТРИ
+    хелпера, и обвинение без чтения вызываемого кода — догадка.
+    """
+    head = src.rfind("fn ", 0, pos)
+    if head < 0:
+        return ""
+    open_brace = src.find("{", head)
+    if open_brace < 0:
+        return ""
+    depth = 0
+    for i in range(open_brace, min(len(src), open_brace + 20000)):
+        ch = src[i]
+        if ch == "{":
+            depth += 1
+        elif ch == "}":
+            depth -= 1
+            if depth == 0:
+                return src[open_brace:i + 1]
+    return ""
+
+
+_SORT_RECV = re.compile(r"([A-Za-z_][A-Za-z0-9_]*)\s*\.\s*sort(?:_unstable)?_by")
+# `let mut xs = helper(...)` / `let xs = helper(...)` / `xs = helper(...)`
+_CALL_ASSIGN = r"^\s*(?:let\s+(?:mut\s+)?%s\s*=|%s\s*=)\s*[A-Za-z_][\w:]*\s*(?:::<[^>]*>)?\s*\("
+
+
 def nan_sort(src: str) -> list:
     out = []
     src = strip_test_mods(src)     # тестовые хелперы — не публичный API (kurbo: mod tests)
@@ -145,6 +175,23 @@ def nan_sort(src: str) -> list:
             continue                      # уже защищено или unwrap_or(Equal)
         if _NO_NAN_TYPES.search(ctx):
             continue                      # Instant/Duration: NaN невозможен
+        # ДЕФЕКТ #657 (найдено охотой на greptimedb/polars/qdrant): ЗАЩИТА НА
+        # УРОВЕНЬ НИЖЕ. `collect_window_values(...)` отфильтровал `is_finite()`
+        # внутри себя, и `partial_cmp().unwrap()` над его результатом безопасен.
+        # Детектор без межпроцедурного чтения обвинял — три ложных срабатывания
+        # на трёх живых проектах подряд. Теперь это ЗАМЕТКА (класс N) с названной
+        # причиной, а не находка: честнее сказать «слайс пришёл из вызова, проверьте
+        # фильтр внутри», чем обвинить верный код.
+        recv = _SORT_RECV.search(src[max(0, m.start() - 200): m.end()])
+        body = _fn_body(src, m.start())
+        if recv and body:
+            var = re.escape(recv.group(1))
+            if re.search(_CALL_ASSIGN % (var, var), body, re.M):
+                out.append({"law": "nan-sort", "line": line, "symbol": fn,
+                            "note": "слайс `%s` получен ВЫЗОВОМ функции: фильтр "
+                                    "`is_finite` может стоять внутри неё — это "
+                                    "НЕОПРЕДЕЛЁННОСТЬ (N), не находка" % recv.group(1)})
+                continue
         out.append({"law": "nan-sort", "line": line, "symbol": fn,
                     "detail": "partial_cmp().unwrap() над float в публичной "
                               "функции: NaN даёт None → паника в сортировке"})
@@ -242,6 +289,23 @@ mod tests {
 """
 # 2) Находка внутри метода трейта: старая версия подписывала её ЧУЖИМ именем
 #    (`solve_monotonic_for_y`), потому что брала любую `pub fn` выше по файлу.
+# ДЕФЕКТ #657: слайс пришёл из ВЫЗОВА хелпера (внутри может стоять `is_finite`) —
+# это заметка N, а не находка. Форма взята из greptimedb iqr.rs (охота 2026-12-02).
+_HELPER_GUARD = """pub fn iqr(array: &Float64Array, range: &Range<usize>) -> Result<f64> {
+    let mut window_values = collect_window_values(array, range);
+    window_values.sort_unstable_by(|a, b| a.partial_cmp(b).unwrap());
+    Ok(window_values[0])
+}
+"""
+# Двусторонний контроль: срез ИЗ АРГУМЕНТА публичной функции (как plotters quartiles.rs)
+# обязан остаться находкой — иначе «починка» была бы глушением детектора.
+_RAW_ARG = """pub fn new<T: Into<f64> + Copy + PartialOrd>(s: &[T]) -> Self {
+    let mut s = s.to_vec();
+    s.sort_unstable_by(|a, b| a.partial_cmp(b).unwrap());
+    Self { s }
+}
+"""
+
 _ATTR = """pub struct Bez;
 
 pub fn earlier_helper(x: f64) -> f64 {
@@ -287,7 +351,17 @@ def _selftest() -> int:
     _attr = nan_sort(_ATTR)
     ok(len(_attr) == 1 and _attr[0]["symbol"] == "extrema",
        "nan-sort: символ — объемлющая extrema, а не earlier_helper (kurbo cubicbez.rs:974)")
-    print(f"[RUST-LAWS-SELFTEST] точек 11 | провалов: {bad}")
+    # ДЕФЕКТ #657 (охота на greptimedb/polars/qdrant, 2026-12-02): ЗАЩИТА НА УРОВЕНЬ
+    # НИЖЕ. Слайс пришёл из `collect_window_values(...)`, а `is_finite` стоит ВНУТРИ
+    # хелпера — детектор без межпроцедурного чтения обвинял верный код (три проекта
+    # подряд). Теперь это заметка (N), а НЕ находка. Двусторонне: plotters (срез из
+    # аргумента публичной функции) обязан остаться находкой.
+    ok(len([x for x in nan_sort(_HELPER_GUARD) if "detail" in x]) == 0
+       and len([x for x in nan_sort(_HELPER_GUARD) if "note" in x]) == 1,
+       "nan-sort: слайс из вызова -> заметка N, не находка (greptimedb iqr.rs:153)")
+    ok(len([x for x in nan_sort(_RAW_ARG) if "detail" in x]) == 1,
+       "nan-sort: срез из аргумента -> по-прежнему находка (plotters quartiles.rs:48)")
+    print(f"[RUST-LAWS-SELFTEST] точек 13 | провалов: {bad}")
     return 0 if bad == 0 else 1
 
 

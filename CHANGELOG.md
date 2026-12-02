@@ -6,6 +6,10 @@ this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Every number below is produced by a command in the repository — see
 [`docs/METRICS.md`](docs/METRICS.md) and [`docs/evidence/`](docs/evidence/).
 
+## [2.8.30]
+
+- **Детектор `nan-sort` перестал обвинять код, защищённый на уровень ниже.** Охота по трём свежим целям (greptimedb, polars, qdrant) дала 0 находок и 3 защиты: `is_finite` стоял ВНУТРИ хелпера `collect_window_values` (greptimedb), строкой выше через `polars_ensure!` (polars) и вообще в тестовом теле (qdrant). Без межпроцедурного чтения это было ЛОЖНОЕ ОБВИНЕНИЕ ПО ПОСТРОЕНИЮ. Теперь слайс из ВЫЗОВА -> заметка N с причиной; срез из АРГУМЕНТА публичной функции по-прежнему находка (`plotters quartiles.rs:48` остаётся). selftest 13/13.
+
 ## [2.8.29]
 
 - **Срез обвинялся как индекс** — нашёл `--xray` НА СЕБЕ (`tools/live_replay.py`, `_short`): ветка срезов брала ВЕРХНЮЮ ГРАНИЦУ и подставляла её в обязательство ИНДЕКСА `0 <= b < len(arr)`, поэтому `txt[:limit]` объявлялся `[BOUNDS PATH]` с контрпримером `limit = -1`. В Python срез не бросает никогда (`txt[:-1]`, `txt[:999]`, `txt[-5:]` легальны при любой длине, включая пустую строку) — обвинение ложно ПО ПОСТРОЕНИЮ. Теперь срез даёт только честную заметку `[BOUNDS SLICE]` (класс N: шаг и нижняя граница не моделируются), индекс обвиняется как прежде. ИЗМЕРЕНО: `--xray tools/live_replay.py` находок 1 -> 0. Двусторонняя регрессия #652 в `make xray-check`: срез — не находка, соседний `data[i]` — находка.

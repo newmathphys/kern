@@ -316,3 +316,27 @@ stop honouring `div0_verdict` for parameter divisors, and that is the next chang
 * `fundsp` `Event` — `eq-ord-btree`: `Eq` compares `start_time ==` while `Ord` goes through `total_cmp`; the type is `pub(crate)`, i.e. NOT public API, and the drift needs a NaN start time. By our rule — not a trophy.
 
 Conclusion: the Rust class is still productive (3 merged fixes historically) but these particular targets give 0 reports; and 2 of 5 hits turned out to be defects of OUR detector — which is better recorded with an address than hidden behind a word like "found something".
+
+**Fifth pass — the guarded-by-a-helper class (greptimedb / polars / qdrant, 2026-12-02).** Three fresh
+targets, chosen from GitHub code search for `sort_unstable_by(|a, b| a.partial_cmp(b).unwrap())`, all
+NOT in `hunt_blocklist.txt`: **0 findings, 3 of them guarded**, and the guards were in three different
+places:
+
+* `GreptimeTeam/greptimedb` `anomaly/iqr.rs:153` — `window_values.sort_unstable_by(... unwrap())`, but
+  `window_values` comes from `collect_window_values`, which filters `is_finite()` **inside itself**;
+* `pola-rs/polars` `polars-ops/src/series/ops/cut.rs:138` — guarded **one line above** by
+  `polars_ensure!(!breaks.iter().any(|x| x.is_nan()), "breaks cannot be NaN")`; the `qcut` path
+  (line 196) is guarded the same way;
+* `qdrant/qdrant` `lib/quantization/src/p_square.rs:612` — the hit is inside a `#[cfg(test)]`-style
+  test body, i.e. not public API.
+
+**The result is about the detector, not about them.** `nan-sort` reported the first case as a finding,
+which is a **false accusation by construction**: the guard exists, one call level down. That is the
+same limitation already documented for `parry`/`rustybuzz`, met three more times in one pass. Fixed as
+**defect #657**: a sorted slice that is assigned from a *call* now yields a note (class N, named
+reason) instead of a finding, and the two-sided control says the detector must STILL flag the case
+where the slice comes from an argument of a public function — `plotters` `quartiles.rs:48` remains a
+finding, as it must.
+
+Measured after the fix: those three files → `checked 3 .rs, findings 0`; `plotters` → still 1 finding;
+selftest 13/13 (two new two-sided points).
