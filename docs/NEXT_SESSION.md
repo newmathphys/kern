@@ -19,6 +19,27 @@ times** on checks that a local run would have caught instantly — the showcase 
 `scorecard.json` `code_hash` four times over the project's life. Each time the local gate
 set looked green, because it was the wrong set.
 
+**2026-12-02, twice more, same class.** The hunt commits touched `tools/*.py` and added
+three `.rs` reproducers under `docs/upstream/`; the published `docs/evidence/scorecard.json`
+went stale (`code_hash`, and the `rust` count 20→23), and `KERN CI` at `2bf70a38` went red on
+`scorecard: паспорт == реестр`. Locally I had run `docs-parity`/`docs-map-check`/`readme-link`
+and not `ci.sh --fast` — the wrong set again. Fix is one command, and it is the one the gate
+itself prints:
+
+```bash
+python3 tools/trust_scorecard.py --json docs/evidence/scorecard.json
+```
+
+Also measured the same evening: **a push-triggered run can appear with a large delay**
+(~9 minutes between `git push` and the run being created). A `gh workflow run ci.yml` issued
+in that window does **not** help — `concurrency: cancel-in-progress` kills the manual run the
+moment the push run appears, so the manual dispatch is a wasted run. If the run is missing,
+wait; do not dispatch.
+
+A second red that evening was **not ours**: `pages build and deployment` failed on
+`docker pull ghcr.io/actions/jekyll-build-pages` with `failed to copy: … EOF`. `gh run rerun
+--failed` was enough; no code change.
+
 > **CURRENT STATE (v2.8.2, 2026-11-07).** Release `v2.8.2` is published; `HEAD` is sealed and the
 > attestation verifies with the external key. **`KERN CI` is GREEN** (`verify` success, CAN-FAIL
 > `ВАКУУМНЫХ 0` — both blind cases closed as `#514`). Open technical defects: **0** (`#555` CLOSED: the cause was the GLOBAL limit uplift from `#536`, not the watchdog; after `#554` made it explicit, `kernc prove cwe22_good.smt2` takes 74-77 ms and `make cwe-twins-check` gives J = 1.00, 36/36 in 27 s).
