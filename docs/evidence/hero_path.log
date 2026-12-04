@@ -4,6 +4,6 @@ HERO PATH — одна цепочка, исполняемая целиком
 [PASS] 1. находка (xray) — xray: [BOUNDS PATH] найден
 [PASS] 2. воспроизведение (confirm_c) — confirm_c: RUNTIME_CONFIRMED (<tmp>:6:14: runtime error: signe)
 [PASS] 3. отчёт (SARIF 2.1.0) — SARIF 2.1.0, результатов 1
-[PASS] 4. блокировка merge (delta rc) — merge заблокирован на регрессе (rc=2) и разрешён на неизменном (rc=0)
+[PASS] 4. блокировка merge (delta rc) — merge заблокирован на регрессе (rc=1) и разрешён на неизменном (rc=0)
 
 ИТОГ: ЦЕПОЧКА ПРОЙДЕНА

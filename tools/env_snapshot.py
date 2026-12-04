@@ -13,6 +13,7 @@
 from __future__ import annotations
 
 import json
+import os
 import platform
 import re
 import shutil
@@ -216,8 +217,35 @@ def main(argv: list[str]) -> int:
             if cur.get(key) != d.get(key):
                 bad.append("docs/compatibility.json:%s" % key)
         v_cur, v_new = cur.get("versions", {}), d.get("versions", {})
+        # ДЕФЕКТ #659 (2026-12-04, нашёл ночной полный контур): гейт сравнивал
+        # ВСЕ версии, включая версии ХОСТА, и потому не мог быть зелёным в CI —
+        # на раннере GitHub другие gcc/python/rustc/cargo, чем на машине, где
+        # матрицу сняли. Гейт, который не может быть зелёным, приучает игнорировать
+        # красное: за двое суток он тянул за собой ещё и `flake-check` («цель красная
+        # во ВСЕХ прогонах»), и красный контур перестал читаться.
+        #
+        # Разделение по ПРИРОДЕ версии:
+        #   PINNED — выбирает сам проект (kernc собран из этого дерева, Zig задан
+        #            setup-zig'ом). Расхождение = матрица описывает другую сборку -> FAIL.
+        #   HOST   — имущество машины. Расхождение печатается как класс «окружение»
+        #            и НЕ валит гейт; строгий режим для машины-владельца матрицы —
+        #            KERN_ENV_STRICT=1.
+        PINNED_VERSIONS = ("kernc",)
+        HOST_VERSIONS = ("python", "gcc", "rustc", "cargo", "z3 (cli)")
+        strict = os.environ.get("KERN_ENV_STRICT") == "1"
+        env_diff = []
         for k in set(v_cur) & set(v_new):
-            if k != "platform" and v_cur[k] and v_new[k] and v_cur[k] != v_new[k]:
+            if k == "platform":
+                continue
+            if not (v_cur[k] and v_new[k]) or v_cur[k] == v_new[k]:
+                continue
+            if k in PINNED_VERSIONS:
+                bad.append("docs/compatibility.json:versions.%s" % k)
+            elif k in HOST_VERSIONS:
+                env_diff.append("%s: %s -> %s" % (k, v_cur[k], v_new[k]))
+                if strict:
+                    bad.append("docs/compatibility.json:versions.%s (KERN_ENV_STRICT=1)" % k)
+            else:
                 bad.append("docs/compatibility.json:versions.%s" % k)
         md = ROOT / "docs" / "COMPATIBILITY.md"
         if not md.is_file() or "Compatibility matrix" not in md.read_text(encoding="utf-8"):
@@ -225,6 +253,10 @@ def main(argv: list[str]) -> int:
         if bad:
             print("[FAIL] матрица разошлась с окружением: %s — `make matrix`" % ", ".join(bad))
             return 1
+        if env_diff:
+            print("[i] окружение отличается (класс «окружение», НЕ провал): %s"
+                  % "; ".join(env_diff))
+            print("    матрица снята на другой машине; строгая проверка — KERN_ENV_STRICT=1")
         if d.get("out_of_policy"):
             print("[FAIL] окружение ВНЕ политики совместимости: %s" % "; ".join(d["out_of_policy"]))
             return 1
