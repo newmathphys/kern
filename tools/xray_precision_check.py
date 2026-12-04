@@ -43,10 +43,16 @@ DEAD_FIELD = ROOT / "tests" / "fixtures" / "precision_dead_field"
 DEDUPE = ROOT / "tests" / "fixtures" / "precision_dedupe"
 EXT = Path.home() / ".cache" / "kern" / "repos" / "QuixBugs" / "correct_python_programs"
 
-# Ожидаемое число находок на «багованном» корпусе (5 функций, каждая обязана найтись).
-EXPECTED_BUGGY = 5
+# Ожидаемое число находок на «багованном» корпусе (каждая обязана найтись).
+# ДЕФЕКТ #663: +4 к прежним 5 — `const_num_div_rs`, `const_num_mod_rs`,
+# `const_num_div_c`, `const_num_mod_c`. Это КОНСТАНТНЫЙ числитель: до правки
+# `_RE_CLIKE_DIV` такие деления не извлекались, функция уходила в `trivial`,
+# и молчание читалось как «чисто». Гейт требует, чтобы они находились всегда.
+EXPECTED_BUGGY = 9
 REQUIRED_FOUND = ("div_unguarded", "idx_unguarded_literal", "mod_unguarded",
-                  "div_unguarded_rs", "mod_unguarded_rs")
+                  "div_unguarded_rs", "mod_unguarded_rs",
+                  "const_num_div_rs", "const_num_mod_rs",
+                  "const_num_div_c", "const_num_mod_c")
 # Известные ложные обвинения (ретаргет #476): РОВНО столько и НИКАКИХ других.
 # #495 (найдено ТРОФЕЙНОЙ ОХОТОЙ на cmark-gfm): гард `if (closing <= opening) { return; }`
 # в `switch`-ветви НЕ сужает путь, если `link_end` переприсваивался в цикле -> ЛОЖНЫЙ
@@ -223,7 +229,11 @@ def main() -> int:
     if bad:
         print(f"[FAIL] #475: провалов {len(bad)}")
         return 1
-    print("[OK] #475: защищённый код молчит (0), 5/5 ошибок найдены, "
+    # ДЕФЕКТ #663 (нашёл себя): здесь стояло ЛИТЕРАЛОМ «5/5», и после расширения
+    # корпуса до 9 лог печатал «5/5», хотя проверено 9 — сообщение врало ровно тем
+    # способом, от которого проект защищается. Теперь число берётся из константы.
+    print(f"[OK] #475: защищённый код молчит (0), {EXPECTED_BUGGY}/{EXPECTED_BUGGY} "
+          f"ошибок найдены, "
           f"ретаргет #476 = {EXPECTED_KNOWN_FP}, внешний корпус на базе "
           f"{EXT_FP_BASELINE} (цель 0)")
     return 0
