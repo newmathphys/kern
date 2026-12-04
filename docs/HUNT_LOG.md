@@ -442,3 +442,32 @@ evidence until you have seen it fail. Here a mutation run separated "the asserti
 from "the assertion that reads like it does". Posted as a review comment
 ([7356671832](https://github.com/boa-dev/boa/pull/5702#issuecomment-7356671832)), not as an approval.
 
+### Detector validation on the real engine (measured 2026-12-04)
+
+Until now the `derive-ord-mismatch` law had been calibrated on the files it found, never **back-tested**
+against the fixed version of the same code. `boa` now offers exactly that control, because the fix is in
+the PR and the base commit is reachable (`2d8a534c`, PR base):
+
+| Slice | `law_hunter.py --rust` |
+|---|---|
+base `core/` (before the fix), 652 `.rs` | **1 finding** — `RationalHashable::Hash :: to_bits() inside impl Hash while PartialEq is numeric: -0.0 == 0.0 but the bits differ` |
+PR head `7f05a3a`, 652 `.rs` | **0 findings** |
+
+So on 652 files of a real JavaScript engine the law has **precision 1/1**: it fires on the one genuine
+defect and on nothing else, and it goes silent once the defect is fixed. That is the two-sided property the
+project demands of every gate, demonstrated on foreign code instead of on a fixture.
+
+Two honest limits of the same measurement:
+
+* `tools/rust_laws_extra.py --rs` (the `eq-hash` / `nan-sort` pair) found **0** on both slices — it matches
+  *derived* `PartialEq` plus `to_bits()`, while `boa` writes `PartialEq` by hand. The catch came from
+  `law_hunter`, not from that tool; recorded so the two are not confused.
+* `--xray` on the same code is nearly blind by construction: `core/engine/src/value` gave **2 checked of
+  412** functions (13 skips are `f32`/`f64` arithmetic, outside the QF_FP model) and `core/parser/src/lexer`
+  gave **0 checked of 117** (no integer parameters to symbolise). Zero findings there means "nothing was
+  proved", not "nothing is wrong" — which is why the `[REPO SUMMARY]` line prints the funnel.
+* `kerna --delta` base→head reports crash findings **+0** and then says, for both changed files,
+  «поведенческое сравнение НЕ ВЫПОЛНЕНО — rc=2 исполнитель вернул код 2 без вердикта». The gate refuses to
+  call that "behaviour unchanged", which is the whole point of the `0/1/2` contract.
+
+
