@@ -54,13 +54,22 @@ def _git(*args: str) -> str:
 
 
 _VOLATILE = re.compile(r"20\d\d-\d\d-\d\dT\d\d:\d\d:\d\dZ")
+# ДЕФЕКТ #674 (нашёл чистый контур 2026-12-05, FULL_RC=1 на `d540133c`): пакет
+# ВСТРАИВАЕТ хеш коммита (`repository.head`) и имя ветки, поэтому после любого
+# коммита `--check` краснел на `project.json`/`START_HERE` — курица-и-яйцо:
+# хеш коммита зависит от содержимого пакета, а пакет зависит от хеша. Поле
+# остаётся в файлах (человеку полезно), но из СРАВНЕНИЯ исключено — как
+# `generated_at`. Маска — ТОЛЬКО 40-символьные hex (это git-хеш): sha256 файлов
+# в `docs_index`/`INDEX.json` 64-символьные и под маску НЕ попадают.
+_VOLATILE_HEAD = re.compile(r"\b[0-9a-f]{40}\b")
 
 
 def _norm(text: str) -> str:
     """Убрать ВОЛАТИЛЬНОЕ поле `generated_at`: иначе `--check` краснеет на каждом
     прогоне, и гейт перестают читать (та же ошибка, что у гейтов, которые
     сравнивали дату вместо содержимого)."""
-    return _VOLATILE.sub("<generated_at>", text)
+    text = _VOLATILE.sub("<generated_at>", text)
+    return _VOLATILE_HEAD.sub("<head>", text)
 
 
 def _sha256(path: Path) -> str:
