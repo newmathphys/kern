@@ -2463,6 +2463,23 @@ def _strip_c_casts(s: str) -> str:
     # («int64_t b[i-1] обвиняется») ломается. Помечаем только чистый скаляр:
     # за именем НЕ следует `[`, `.` или `(`.
     s = re.sub(_s_cast + r"\s*([A-Za-z_]\w*)(?!\s*[\[.(]|\s*\w)", r"__kern_scast__(\1)", s)
+    # ДЕФЕКТ #667 (нашёл прогон `--xray` по `zstd/lib`): ВЕЩЕСТВЕННЫЕ касты
+    # стирались молча в пробел, и `(double)nbDmers / (double)maxDictSize`
+    # превращалось в ЦЕЛОЧИСЛЕННОЕ `nbDmers / maxDictSize`, после чего выносилось
+    # `[CRASH PATH] … деление на ноль: maxDictSize == 0`. В C/C++ каст к
+    # `double`/`float` переводит операцию в IEEE-754, где деление на ноль даёт
+    # `inf`/`NaN`, а НЕ аппаратное исключение. ИЗМЕРЕНО:
+    # `zstd/lib/dictBuilder/cover.c:735 COVER_warnOnSmallCorpus` — ложное
+    # обвинение, воспроизведено минимальной функцией.
+    # Дисциплина та же, что у `__kern_ucast__` (#592) и `__kern_scast__` (#666):
+    # помечаем терм, он НЕ переводится в SMT — названный пропуск безопаснее
+    # ложного обвинения (#178/#183).
+    _f_cast = (r"\(\s*(?:const\s+)?(?:float|double|float32|float64|"
+               r"long\s+double)\s*\*?\s*\)")
+    # `(double)(a + b)` -> `__kern_fcast__((a + b))`
+    s = re.sub(_f_cast + r"\s*\(([^()]*)\)", r"__kern_fcast__(())", s)
+    # `(double)x` / `(double)42` -> `__kern_fcast__(x)`
+    s = re.sub(_f_cast + r"\s*([A-Za-z_]\w*|\d+)", r"__kern_fcast__()", s)
     prev = None
     while prev != s:
         prev = s
@@ -10081,6 +10098,13 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
         # накопление «после» цикла давало 2031 при независимо измеренных 2032.
         _smt_calls_file += _SMT_CALLS[0]
         _SMT_CALLS[0] = 0
+        # ДЕФЕКТ #669 (нашёл разбор флакистости, 2026-12-05): ТАЙМАУТ ВЫГЛЯДЕЛ КАК
+        # «ЧИСТО». ИЗМЕРЕНО: тот же файл с двумя настоящими находками при
+        # `--func-timeout 1` давал `находок 0`, а сводка всё равно печатала
+        # `проверено 2 / 2` — то есть нерешённый запрос сливался с отсутствием
+        # находок. По трёхзначной логике это N (неизвестно), и оно обязано быть
+        # НАЗВАНО (правило проекта #184).
+        _tmo_before = _SMT_TIMEOUTS[0]
         proven = 0
         # ДЕФЕКТ #400: причина, по которой функция НЕ попала в `checked`.
         skip_why: list[str] = []
@@ -10560,6 +10584,13 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
         if float_names or re.search(r"\b[0-9]+\.[0-9]+", body_mask):
             float_names |= {m2.group(1) for m2 in _RE_CLIKE_LOCAL.finditer(body_mask)}
         for dm in _RE_CLIKE_DIV.finditer(body_mask):
+            # ДЕФЕКТ #667: вещественный каст в операндах -> деление IEEE-754, а НЕ
+            # целочисленное: деление на ноль даёт inf/NaN, падения нет. Приговор
+            # снимается НАЗВАННОЙ заметкой, а не молчанием.
+            if "__kern_fcast__" in dm.group(0):
+                _bump_note("вещественное деление (каст к `double`/`float`) — "
+                           "деление на ноль даёт inf/NaN, а не падение (#667)")
+                continue
             if dm.group(1) is not None:
                 den = body[dm.start(2):dm.end(2)]
             elif dm.group(3) is not None:
@@ -10964,6 +10995,9 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
         # ИЗМЕРЕНО до правки: `ratio` и `add32` из `audits/codecheck` (НОЛЬ
         # ветвлений) ДАВАЛИ находки, но числились `skipped` — воронка занижала
         # охват на 126 (C) и 337 (TS) функций.
+        if _SMT_TIMEOUTS[0] > _tmo_before:
+            _bump_note(f"решатель не решил {_SMT_TIMEOUTS[0] - _tmo_before} "
+                       f"запрос(ов) за отведённое время — вердикт НЕ «чисто» (N, #669)")
         if _SMT_CALLS[0] > 0:
             checked += 1
             if skip_why:
