@@ -10126,6 +10126,12 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
         # `(>= len 0)` для знакового `long`.
         # Зажим нужен ТОЛЬКО проверке границ — там он и применяется, локально.
         _idx_nonneg = set(_idx_params) if ranges else set()
+        # ДЕФЕКТ #672: зажатые диапазоны нужны ДВУМ обязанностям — границам
+        # массива и переполнению `r - l` (контроль #617: у индексов домен
+        # 0 <= l <= r, поэтому разность НЕ переполняется). Достижимость ветвей
+        # (`path_conds`) их НЕ получает — иначе ветвь выше индекса «мертвеет».
+        _rng_idx = ({_k: (max(0, _v[0]), _v[1]) if _k in _idx_nonneg else _v
+                    for _k, _v in ranges.items()} if ranges else {})
         # ДЕФЕКТ #405 (найден при правке): счётчик вызовов решателя ОБЯЗАН
         # обнуляться на КАЖДУЮ функцию. Он глобальный, и без сброса первая же
         # функция с обязательством делала `_SMT_CALLS[0] > 0` для ВСЕХ
@@ -10193,6 +10199,12 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
         # в redis/config.c пропадало при подмешивании).
         path_conds: list[str] = [f"(and (>= {p} {lo}) (<= {p} {hi}))"
                                  for p, (lo, hi) in (ranges or {}).items()]
+        _n_range_conds = len(path_conds)   # #672: первые N — диапазоны типов
+        # Те же диапазоны, но в виде УСЛОВИЙ — для запросов границ и переполнения.
+        # Остальные условия пути (requires/assert) сохраняются как есть.
+        _path_bounds = ([f"(and (>= {_p} {_lo}) (<= {_p} {_hi}))"
+                         for _p, (_lo, _hi) in (_rng_idx or {}).items()]
+                        + path_conds[_n_range_conds:])
         # ДЕФЕКТ #318: `path_conds` — условия БЕЗ привязки к позиции (диапазоны
         # типов, requires, assert). Условия из `if` зависят от ПОЗИЦИИ, поэтому
         # хранятся отдельно: `if_blocks` (границы блоков и позиционные условия).
@@ -10888,9 +10900,15 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
                 # ДЕФЕКТ #672: неотрицательность ИНДЕКСНЫХ параметров добавляем
                 # ЛОКАЛЬНО, только в запрос границ (раньше это приходило через
                 # общий `path_conds` и убивало ветви выше индекса).
-                _neg_conds = [f"(>= {_np} 0)" for _np in sorted(_idx_nonneg)]
+                # ДЕФЕКТ #672: воспроизводим ПРЕЖНЕЕ поведение границ ТОЧНО —
+                # нижняя граница индексных параметров зажата в 0, — но только
+                # в ЭТОМ запросе. Общие `path_conds` (достижимость ветвей) при
+                # этом остаются с ИСТИННЫМИ диапазонами типа.
+                # ИЗМЕРЕНО: замена на `(>= p 0)` для параметров НЕ покрывала
+                # случай, когда индекс — ЛОКАЛЬНАЯ, производная от них
+                # (эталонный бинарный поиск, контроль #617).
                 sat_neg = _smt_sat_guarded(kernc, params,
-                                           path_conds + _neg_conds
+                                           (_path_bounds or path_conds)
                                            + _clike_conds_at(im.start(), if_blocks, body)
                                            + [f"(< {idxs} 0)"], skip_why)
             except Exception as _kern_e_4052:  # noqa: BLE001
@@ -11055,7 +11073,7 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
         # Теперь проверяется КАЖДАЯ бинарная операция под текущим путём —
         # то есть свойство `no-overflow`, а не только итог возврата.
         for _ov_msg in _clike_overflow_findings(
-                name, params, body, ranges, path_conds, if_blocks,
+                name, params, body, _rng_idx or ranges, _path_bounds or path_conds, if_blocks,
                 local_smt, kernc, skip_why):
             if _ov_msg not in found:
                 found.append(_ov_msg)
