@@ -42,7 +42,7 @@ A second red that evening was **not ours**: `pages build and deployment` failed 
 
 > **CURRENT STATE (v2.8.2, 2026-11-07).** Release `v2.8.2` is published; `HEAD` is sealed and the
 > attestation verifies with the external key. **`KERN CI` is GREEN** (`verify` success, CAN-FAIL
-> `ВАКУУМНЫХ 0` — both blind cases closed as `#514`). Open technical defects: **0** (`#665`/`#666` CLOSED: with an unknown type signedness comes from the language table instead of being invented as unsigned; in JS/TS a comparison against a falsy literal yields a NAMED refusal; MEASURED: `earley-boyer.js` 4 findings -> 0, `unsigned x; if (x < 0)` in C stays a finding).
+> `ВАКУУМНЫХ 0` — both blind cases closed as `#514`). Open technical defects: **1** (`#672` OPEN: an array index on a variable narrows its range and kills a branch ABOVE the index; reproduced in 12 lines, mechanism not isolated) (`#665`/`#666` CLOSED: with an unknown type signedness comes from the language table instead of being invented as unsigned; in JS/TS a comparison against a falsy literal yields a NAMED refusal; MEASURED: `earley-boyer.js` 4 findings -> 0, `unsigned x; if (x < 0)` in C stays a finding).
 > `docs/PLAN_NEXT.md`. Numbers below that
 > mention `67a8d43`, `226/226` cases or `68/68` stages are HISTORICAL — the live facts are
 > `docs/facts.json`: core **460**, CHECK **201**, can-fail cases **246**, registry targets **273**,
@@ -79,7 +79,7 @@ A second red that evening was **not ours**: `pages build and deployment` failed 
 | Branch / tree | `main` = `d98953c`, clean |
 | Registry | <!-- fact:registry_targets -->313 targets · **<!-- fact:check_targets -->227/<!-- fact:check_targets -->227 CHECK** · <!-- fact:canfail_cases -->274 non-vacuous cases |
 | Release | `v2.8.0` published (4 assets, `artifact-check` chained, `seal` valid) |
-| Open technical defects | **0** (`#665`/`#666` closed) |
+| Open technical defects | **1** (`#672` — an index narrows the range retroactively) |
 
 ## MILESTONE 2026-11-24 — closed, circuit waits on external replies
 
