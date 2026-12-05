@@ -169,8 +169,10 @@ def collect() -> dict:
 
 _EN = """# KERN — start here
 
-This bundle was generated automatically on {gen} from commit `{head}`
-(branch `{branch}`, {commits} commits, first one {first_date}).
+This bundle was generated automatically on {gen}; the first commit in the
+repository is dated {first_date}. The commit hash and the commit count are
+deliberately NOT embedded: the package is committed into the same repository,
+so any embedded hash would be stale in the very commit that adds it (#674).
 
 ## What this is
 
@@ -253,8 +255,10 @@ License: {license}. Russian versions of documents sit next to the English ones w
 
 _RU = """# KERN — начните здесь
 
-Пакет собран автоматически {gen} из коммита `{head}` (ветка `{branch}`, коммитов
-{commits}, первый — {first_date}).
+Пакет собран автоматически {gen}; первый коммит репозитория — {first_date}.
+Хеш коммита и их число НАМЕРЕННО не встроены: пакет коммитится в тот же
+репозиторий, и любой встроенный хеш устарел бы ровно в том коммите, который
+его добавляет (#674).
 
 ## Что это
 
