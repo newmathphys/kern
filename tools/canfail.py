@@ -643,6 +643,12 @@ FAULTABLE = [
     "tools/gen_contract.py",
     "tools/gen_evidence_index.py",
     "tools/gen_transfer_bundle.py",
+    # #680: кейс `transfer-guard` теперь саботирует САМ АРТЕФАКТ (а не
+    # нормализатор, который после #674 стал структурным и на результат не
+    # влияет). Артефакты обязаны быть в списке, иначе откат их не вернёт
+    # (класс #225).
+    "TRANSFER/INDEX.json",
+    "TRANSFER/MANIFEST.sha256",
     "tools/hero_path.py",
     "tools/env_snapshot.py",
     "tools/nightly_hunter.py",
@@ -4647,32 +4653,37 @@ def case_hunt_filter_guard():
 def case_transfer_guard():
     """ОКНО №38: пакет переноса обязан ловить расхождение с деревом.
 
-    ЛОМАЕМ: нормализация волатильного поля `generated_at` отключена, поэтому
-    `--check` объявляет устаревшим уже собранный пакет. Если `make transfer-check`
-    при этом ЗЕЛЁНЫЙ — значит гейт сравнивает не содержимое, а ничего, и дрейф
-    паспорта проекта пройдёт молча (та же ошибка, что у scorecard трижды).
+    ДЕФЕКТ #680 (найден 2026-12-05 разбором локального полного контура: `ВАКУУМНЫХ 1`,
+    имя стало видно только после #679). Прежний саботаж снимал НОРМАЛИЗАЦИЮ
+    волатильного поля в генераторе. После #674 маскирование стало СТРУКТУРНЫМ
+    (коммит/время маскируются по форме, а не по точному тексту), поэтому такой
+    саботаж перестал менять результат: цель `make transfer-check` оставалась
+    ЗЕЛЁНОЙ, и кейс ничего не проверял — но заметно это было только в полном
+    контуре, где видно `ВАКУУМНЫХ`.
+
+    ЛОМАЕМ САМ АРТЕФАКТ — так же, как `case_contract_guard` (там тот же урок
+    записан раньше): подменяем один хеш в `MANIFEST.sha256`. Это ближе к
+    реальному дрейфу и не зависит от того, как устроена нормализация.
     """
     import subprocess as _sp
     touch("tools/gen_transfer_bundle.py")
+    # Свежий пакет: иначе кейс мерил бы вчерашнюю усталость, а не саботаж.
     _sp.run([__import__("sys").executable, "tools/gen_transfer_bundle.py"],
             cwd=str(ROOT), check=False, capture_output=True, timeout=300)
-    # ДЕФЕКТ #674/#675: якорь был ЛИТЕРАЛОМ и устаревал при каждой правке
-    # `_norm` (после #674 там появилось структурное маскирование, и литерал
-    # перестал существовать). Ровно этот класс чинится ДИНАМИЧЕСКИМ якорем —
-    # так же, как `readme_hash_anchor()`: находим строку нормализации по смыслу,
-    # а не по точному тексту. `--check-anchors` такие якоря пропускает.
-    _g = ROOT / "tools" / "gen_transfer_bundle.py"
-    _old_anchor = _new_anchor = None
-    for _ln in _g.read_text(encoding="utf-8").splitlines():
-        if _ln.strip().startswith("text =") and "_VOLATILE.sub(" in _ln:
-            _old_anchor = _ln
-            _new_anchor = _ln.replace("_VOLATILE.sub(", "(lambda s, *a: s)(", 1)
-            break
-    if _old_anchor is None:
+    _man = ROOT / "TRANSFER" / "MANIFEST.sha256"
+    _lines = _man.read_text(encoding="utf-8").splitlines()
+    if not _lines:
         raise AssertionError(
-            "case_transfer_guard: строка нормализации `_VOLATILE.sub(` не найдена "
-            "в gen_transfer_bundle.py — кейс НЕПРИМЕНИМ (это ошибка кейса, не гейта)")
-    patch("tools/gen_transfer_bundle.py", _old_anchor, _new_anchor)
+            "case_transfer_guard: MANIFEST.sha256 пуст — кейс НЕПРИМЕНИМ "
+            "(это ошибка кейса, не гейта)")
+    _first = _lines[0]
+    # Первые 64 символа строки `sha256sum -c` — хеш; портим ТОЛЬКО его,
+    # чтобы путь остался валидным и проверка дошла до сравнения содержимого.
+    _broken = "0" * 64 + _first[64:]
+    if _broken == _first:
+        raise AssertionError(
+            "case_transfer_guard: хеш уже нулевой — саботаж неотличим от нормы")
+    patch("TRANSFER/MANIFEST.sha256", _first, _broken)
     return "make transfer-check"
 
 
