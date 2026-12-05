@@ -10117,9 +10117,15 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
             if _mdef:
                 _idx_params |= {p for p in params
                                 if re.search(rf"\b{re.escape(p)}\b", _mdef.group(1))}
-        if _idx_params and ranges:
-            ranges = {k: ((max(0, v[0]), v[1]) if k in _idx_params else v)
-                      for k, v in ranges.items()}
+        # ДЕФЕКТ #672 (нашёл прогон по libtomcrypt; изолирован 12 строками):
+        # зажим `max(0, lo)` больше НЕ применяется к общим `ranges`. Раньше он
+        # менял ТИП переменной на всё тело, попадал в `path_conds` и действовал
+        # РЕТРОСПЕКТИВНО: `if (len < 0)` ВЫШЕ индекса объявлялось мёртвым, хотя
+        # ветвь первая (libtomcrypt `rand_prime`, где отрицательная длина —
+        # законный BBS-режим). ИЗМЕРЕНО: в запросе достижимости стояло
+        # `(>= len 0)` для знакового `long`.
+        # Зажим нужен ТОЛЬКО проверке границ — там он и применяется, локально.
+        _idx_nonneg = set(_idx_params) if ranges else set()
         # ДЕФЕКТ #405 (найден при правке): счётчик вызовов решателя ОБЯЗАН
         # обнуляться на КАЖДУЮ функцию. Он глобальный, и без сброса первая же
         # функция с обязательством делала `_SMT_CALLS[0] > 0` для ВСЕХ
@@ -10879,8 +10885,13 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
                 continue
             try:
                 # ДЕФЕКТ #318 (та же причина, секция границ): условия — ПО ПОЗИЦИИ.
+                # ДЕФЕКТ #672: неотрицательность ИНДЕКСНЫХ параметров добавляем
+                # ЛОКАЛЬНО, только в запрос границ (раньше это приходило через
+                # общий `path_conds` и убивало ветви выше индекса).
+                _neg_conds = [f"(>= {_np} 0)" for _np in sorted(_idx_nonneg)]
                 sat_neg = _smt_sat_guarded(kernc, params,
-                                           path_conds + _clike_conds_at(im.start(), if_blocks, body)
+                                           path_conds + _neg_conds
+                                           + _clike_conds_at(im.start(), if_blocks, body)
                                            + [f"(< {idxs} 0)"], skip_why)
             except Exception as _kern_e_4052:  # noqa: BLE001
                 _replay_soft(_kern_e_4052, "kern_contracts.py:4052")

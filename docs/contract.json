@@ -1,6 +1,6 @@
 {
  "schema": "kern.contract/1",
- "generated_at": "2026-12-05T12:03:55Z",
+ "generated_at": "2026-12-05T12:09:07Z",
  "generator": "tools/gen_contract.py",
  "sources": [
   {
@@ -9,7 +9,7 @@
   },
   {
    "path": "docs/CAPABILITY_STATUS.md",
-   "sha256": "17572bf052d0aee8652d94dc511ca567190d524dfa22170bd5740330850a1740"
+   "sha256": "ebc41eb0cec865e3f91e041a216d434b4a1ef5a10ae26fb40137d7f175c718b7"
   },
   {
    "path": "formal/certification/KNOWN_LIMITATIONS.md",
