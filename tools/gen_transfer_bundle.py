@@ -62,6 +62,15 @@ _VOLATILE = re.compile(r"20\d\d-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 # `generated_at`. Маска — ТОЛЬКО 40-символьные hex (это git-хеш): sha256 файлов
 # в `docs_index`/`INDEX.json` 64-символьные и под маску НЕ попадают.
 _VOLATILE_HEAD = re.compile(r"\b[0-9a-f]{40}\b")
+# ДЕФЕКТ #674: короткий git-хеш и счётчик коммитов меняются КАЖДЫМ
+# коммитом, включая тот, что добавляет сам пакет. Маскируем СТРУКТУРНО
+# (по имени поля), иначе после коммита значения на диске и в пересчёте
+# разные, и никакая маска по значению не помогает (проверено).
+_VOLATILE_FIELDS = (
+    (re.compile(r'("head"\s*:\s*")[^"]*(")'), r'\1<head>\2'),
+    (re.compile(r'("commits_total"\s*:\s*)\d+'), r'\1<commits>'),
+    (re.compile(r'("branch"\s*:\s*")[^"]*(")'), r'\1<branch>\2'),
+)
 
 
 def _norm(text: str, volatile: list[str] | None = None) -> str:
@@ -79,6 +88,8 @@ def _norm(text: str, volatile: list[str] | None = None) -> str:
     """
     text = _VOLATILE.sub("<generated_at>", text)
     text = _VOLATILE_HEAD.sub("<head>", text)
+    for _rx, _rep in _VOLATILE_FIELDS:
+        text = _rx.sub(_rep, text)
     for v in (volatile or []):
         if v:
             text = text.replace(str(v), "<volatile>")
