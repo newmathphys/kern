@@ -471,3 +471,45 @@ Two honest limits of the same measurement:
   call that "behaviour unchanged", which is the whole point of the `0/1/2` contract.
 
 
+
+## 2026-12-05 — parser-shaped C libraries: 23 findings, 0 reports sent
+
+Target selection followed the "parser/decoder, plain C, own tests, no OSS-Fuzz harness"
+profile. `kernc --xray` ran over each project's own files. Zero reports left the machine,
+and that is the result, not a failure: every finding was either dismissed with a named
+reason or stayed a candidate with no reproducible input.
+
+| Project | Findings | Dismissed | Reason for dismissal |
+|:--|--:|--:|:--|
+| `codeplea/tinyexpr` | 1 | 0 | `CALLER-CONST`: the bound comes from the caller in the same translation unit |
+| `libtom/libtomcrypt` | 12 | 12 | unsigned wrap is DEFINED; constant-time masks are intended semantics |
+| `stedolan/jq` | 3 | 3 | the guard sits in the caller, in the SAME expression; `days_in_month` is table-bounded |
+| `skvadrik/re2c` | 1 | 1 | **pointer arithmetic** was read as integer arithmetic (defect #676) |
+| `benhoyt/inih` | 0 | — | — |
+| `JuliaStrings/utf8proc` | 1 | 1 | FALSE: bitmask `options & (A \| B)` is not a comparison with zero options |
+| `cktan/tomlc99` | 2 | 2 | unreachable: 2³¹ simultaneous pointers required |
+| **total** | **23** | **20** | 3 stayed candidates, 0 reports |
+
+**What it gave the detector (measured, not assumed).** The `re2c` case is not noise but
+a **class**: the difference of two pointers into the same array is defined by C (6.5.6/9),
+yet the extractor narrowed both operands to the integer range of their base type and
+checked `end - start` as integer subtraction. That produced defect **#676** (separating
+pointer from integer), not a threshold tweak.
+
+### The same arsenal AFTER #676: three new targets (2026-12-05)
+
+| Project | Functions checked | Findings | Triage |
+|:--|--:|--:|:--|
+| `zserge/jsmn` | 0 / 1 (trivial) | 0 | — |
+| `kgabis/parson` | 51 / 144 | 1 | `json_serialize_to_buffer_r`: `level + 1`; dismissed — `level == 2³¹` needs the recursion to survive ~10⁵ frames first |
+| `orangeduck/mpc` | 22 / 273 | 3 | `mpc_and`/`mpca_and`: `n - 1`; dismissed — every call site passes a literal `n ≥ 1`. `mpc_input_new_nstring`: `malloc(size_t + 1)` — FALSE, became defect **#678** |
+
+**The property worth keeping:** #676 added no findings (it was not supposed to) and hid
+none — `precision_buggy` grew from 13 to 16 with controls in the OPPOSITE direction
+(`sub_overflow_c`, `alloc_ints`).
+
+**My own mistake in the same pass, recorded as a rule.** The first `proven_regressions.sh`
+run reported `R1/R2 FAIL`, which was a LAUNCH error, not a code error: `.venv/bin` (where
+`z3` lives) was missing from `PATH`, and `kernc` honestly printed "z3 unavailable". Gates
+run with the same `PATH` as CI (`.venv/bin`, `ZIG_DIR`, `$HOME/.cargo/bin`), otherwise the
+measurement is of the environment, not of the code.

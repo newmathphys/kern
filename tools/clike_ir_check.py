@@ -201,7 +201,7 @@ def ir_of(root: Path) -> dict:
             funcs = K._clike_functions(f)
         except Exception:  # noqa: BLE001
             continue
-        for name, _params, body, ln, _ranges, _reqs in funcs:
+        for name, _params, body, ln, _ranges, _reqs, _ptrs in funcs:
             b = K._strip_c_casts(body)
             mask = K._strip_c_comments_strings(b)
             conds = [b[m.start(1):m.end(1)] for m in K._clike_ifs(mask)]

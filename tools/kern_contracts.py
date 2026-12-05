@@ -8254,6 +8254,53 @@ def _split_top_and(expr: str) -> list[str]:
     return out
 
 
+def _clike_pointer_names(praw: str, body: str = "") -> frozenset:
+    """Имена, объявленные УКАЗАТЕЛЯМИ, а не числами (дефект #676).
+
+    ЗАЧЕМ (ИЗМЕРЕНО охотой 2026-12-05, `skvadrik/re2c`). Разность двух
+    указателей на один массив ОПРЕДЕЛЕНА стандартом C (6.5.6/9) и даёт
+    `ptrdiff_t`; переполнения `int` там нет. Экстрактор же снимал `*` с типа
+    (`_clike_param_ranges` делает `ty.replace("*", " ")`) и проверял
+    `end - start` как ЦЕЛОЧИСЛЕННОЕ вычитание по диапазону базового типа —
+    отсюда `[OVERFLOW PATH] ... в `end - start`.
+
+    ГРАНИЦА, НАЗВАННАЯ ЧЕСТНО: арифметика указателей здесь НЕ МОДЕЛИРУЕТСЯ
+    вообще (сдвиг на `n` элементов, `p + n`, `p[i]`). Поэтому выражение с
+    указателем-операндом ПРОПУСКАЕТСЯ с причиной, а не обвиняется. Это
+    заужение: находок не прибавляется, ложных обвинений убавляется —
+    тот же урок #178/#183, что и в остальном детекторе.
+
+    Массив в параметре (`int a[]`) — тоже указатель на первый элемент, и
+    `a` в арифметике ведёт себя как указатель, поэтому `[]` считается так же.
+    """
+    names: set[str] = set()
+    for part in (praw or "").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        # `int a[]`, `char buf[16]` — параметр-массив: имя перед `[`
+        am = re.match(r"^(.+?)\s*([A-Za-z_]\w*)\s*\[[^\]]*\]$", part)
+        if am:
+            names.add(am.group(2))
+            continue
+        if "*" not in part:
+            continue
+        # Имя — последний ИДЕНТИФИКАТОР (звёздочки могут быть приклеены к нему:
+        # `const char *end`, `char*end`, `char **argv`).
+        idents = re.findall(r"[A-Za-z_]\w*", part)
+        if not idents:
+            continue
+        cand = idents[-1]
+        # Указатель, только если `*` стоит ПЕРЕД именем (иначе `int *` без имени).
+        if re.search(r"\*\s*" + re.escape(cand) + r"\s*$", part):
+            names.add(cand)
+    # Указатели, объявленные В ТЕЛЕ (`char *p = ...;`): та же причина.
+    for m in re.finditer(r"\b[A-Za-z_]\w*\s*\*+\s*([A-Za-z_]\w*)\s*=",
+                         body or ""):
+        names.add(m.group(1))
+    return frozenset(names)
+
+
 def _clike_param_ranges(praw: str) -> dict:
     """Диапазоны параметров по их объявленным типам (Zig/Rust/Go/C/TS)."""
     out: dict = {}
@@ -8392,7 +8439,8 @@ def _clike_functions(path: Path):
             if rm:
                 req_parts.extend(_split_top_and(rm.group(1).strip()))
         out.append((name, params, "\n".join(body), i + 1,
-                    _clike_param_ranges(praw), req_parts))
+                    _clike_param_ranges(praw), req_parts,
+                    _clike_pointer_names(praw, "\n".join(body))))
     return out
 
 
@@ -9368,6 +9416,10 @@ def _clike_incdec_findings(name: str, body: str, var_ranges: dict,
 
 
 FREE_PATH_REASON = "путь зависит от неизвестной константы (SAT не решаем: #178/#183)"
+PTR_ARITH_REASON = ("операнд объявлен УКАЗАТЕЛЕМ: арифметика указателей не "
+                    "моделируется как целочисленная (#676)")
+SZ64_REASON = ("размер аллокации 64-битный: заворот требует >= 2^63 байт — "
+               "не достижимый вход, обвинение не выносится (#678)")
 
 
 def _free_syms_in_path(asserts: list, params) -> list:
@@ -9460,7 +9512,8 @@ def _early_return_guard_before(body: str, expr_txt: str, names: set[str]) -> str
 def _clike_overflow_findings(name: str, params, body: str, ranges: dict,
                              path_conds: list[str], if_blocks: list,
                              local_smt: dict, kernc,
-                             skip_why: list | None = None) -> list[str]:
+                             skip_why: list | None = None,
+                             ptr_names: frozenset = frozenset()) -> list[str]:
     """[OVERFLOW PATH] для ЛЮБОЙ арифметики `+ - *` в C-like теле.
 
     ПОЧЕМУ ЭТО НУЖНО (дефект #367). До этой правки `--xray` для C имел
@@ -9579,6 +9632,11 @@ def _clike_overflow_findings(name: str, params, body: str, ranges: dict,
             # (`long x = -2147483648 - 1` НЕ переполняется), переменная -> по
             # объявленному типу, результат -> по ШИРОЧАЙШЕМУ операнду.
             names = {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
+            # ДЕФЕКТ #676: УКАЗАТЕЛЬ — не число (см. `_clike_pointer_names`).
+            if ptr_names and any(nm in ptr_names for nm in names):
+                if skip_why is not None and PTR_ARITH_REASON not in skip_why:
+                    skip_why.append(PTR_ARITH_REASON)
+                continue
             if any(nm not in var_ranges for nm in names):
                 continue        # неизвестный символ дал бы свободную переменную
             op_ranges = [_operand_range(o, var_ranges) for o in operands]
@@ -10102,7 +10160,7 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
     # вызова не существует (заявка #1598 закрыта как недействительная).
     # СЛЕДСТВИЕ: при `l >= 0` и `r >= 0` выражения `r - l` и `l + (r-l)/2`
     # в домене int безопасны, а классический баг `(l + r) / 2` остаётся.
-    for name, params, body, _ln, ranges, reqs in funcs:
+    for name, params, body, _ln, ranges, reqs, ptrs in funcs:
         total += 1
         _body = body or ""
         # а) параметр индексируется напрямую: `arr[l]`
@@ -10944,11 +11002,30 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
                     continue
                 if not _mentions_param(size_smt, params) or "__" in size_smt:
                     continue
+                # ДЕФЕКТ #678 (ИЗМЕРЕНО охотой 2026-12-05, `kgabis/parson` и
+                # `orangeduck/mpc`): граница размера была ВСЕГДА 2^31-1, то есть
+                # 32-битный знаковый int, независимо от объявленного типа.
+                # `mpc_input_new_nstring(const char *, size_t length)` давало
+                # `размер в malloc() может переполнить 32-битный знаковый int:
+                #  (+ length 1) > 2147483647` — ЛОЖНОЕ: выражение считается в
+                # `size_t`, и заворот требует length = SIZE_MAX.
+                # Теперь граница берётся из ШИРИНЫ объявленного типа:
+                #   * 32-битный (int/uint32_t) — как раньше (2^31-1 / 2^32-1);
+                #   * 64-битный (size_t/long long) — ПРОПУСК с причиной: заворот
+                #     требует >= 2^63 байт, это не достижимый вход, а арифметика.
+                _sz_names = [nm for nm in re.findall(r"[A-Za-z_]\w*", one)
+                             if nm in _rng]
+                _sz_hi = max((_rng[nm][1] for nm in _sz_names),
+                             default=2147483647)
+                if _sz_hi >= 2 ** 63:
+                    if skip_why is not None and SZ64_REASON not in skip_why:
+                        skip_why.append(SZ64_REASON)
+                    continue
                 try:
                     # ДЕФЕКТ #318: то же — условия ПО ПОЗИЦИИ вызова аллокации.
                     sat_ov = _smt_sat_guarded(kernc, params,
                                               path_conds + _clike_conds_at(am.start(), if_blocks, body)
-                                              + [f"(> {size_smt} 2147483647)"], skip_why)
+                                              + [f"(> {size_smt} {_sz_hi})"], skip_why)
                 except Exception as _kern_e_4077:  # noqa: BLE001
                     _replay_soft(_kern_e_4077, "kern_contracts.py:4077")
                     continue
@@ -11074,7 +11151,7 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
         # то есть свойство `no-overflow`, а не только итог возврата.
         for _ov_msg in _clike_overflow_findings(
                 name, params, body, _rng_idx or ranges, _path_bounds or path_conds, if_blocks,
-                local_smt, kernc, skip_why):
+                local_smt, kernc, skip_why, ptr_names=ptrs):
             if _ov_msg not in found:
                 found.append(_ov_msg)
         # ТРИ КОРЗИНЫ (дефект #405). Разделение идёт по ФАКТУ РАБОТЫ, а не по
