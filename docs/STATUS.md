@@ -40,14 +40,14 @@ Numbered entries: **534**.
 
 | Explicit status | Count |
 | --- | --- |
-| Fixed | 334 |
+| Fixed | 336 |
 | Fix submitted upstream (our patch in someone else's repo) | 2 |
 | Real defect found by KERN in a third-party repo | 3 |
 | Documented limitation (we live with it; it is not a defect) | 0 |
 | Decision: considered and not adopted | 1 |
 | Rows in the earlier journal format (category column, no status) | 192 |
 
-**Open technical defects: 2** — #665, #666
+**Open technical defects: 0**
 
 > The journal spans two table generations: earlier rows carry a *category*
 > (`gate`, `kernel`, ...) and no status at all, later rows carry an explicit

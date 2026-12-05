@@ -42,7 +42,7 @@ A second red that evening was **not ours**: `pages build and deployment` failed 
 
 > **CURRENT STATE (v2.8.2, 2026-11-07).** Release `v2.8.2` is published; `HEAD` is sealed and the
 > attestation verifies with the external key. **`KERN CI` is GREEN** (`verify` success, CAN-FAIL
-> `ВАКУУМНЫХ 0` — both blind cases closed as `#514`). Open technical defects: **2** (`#665` and `#666` OPEN: both are FALSE `[DEAD BRANCH]` on JS, found by scanning the whole `boa` tree. `#665`: unknown signedness (`var`, untyped parameter) -> unsigned shape -> `bvult x 0` -> UNSAT BY CONSTRUCTION, an empty verdict; `#666`: `null`/`undefined`/`false` collapse into 0 in the Int model -> the second arm of a check chain looks dead. `#663` is closed: the numerator may be a literal, `clean 0`, `buggy 9/9`) (`#555` CLOSED: the cause was the GLOBAL limit uplift from `#536`, not the watchdog; after `#554` made it explicit, `kernc prove cwe22_good.smt2` takes 74-77 ms and `make cwe-twins-check` gives J = 1.00, 36/36 in 27 s).
+> `ВАКУУМНЫХ 0` — both blind cases closed as `#514`). Open technical defects: **0** (`#665`/`#666` CLOSED: with an unknown type signedness comes from the language table instead of being invented as unsigned; in JS/TS a comparison against a falsy literal yields a NAMED refusal; MEASURED: `earley-boyer.js` 4 findings -> 0, `unsigned x; if (x < 0)` in C stays a finding).
 > `docs/PLAN_NEXT.md`. Numbers below that
 > mention `67a8d43`, `226/226` cases or `68/68` stages are HISTORICAL — the live facts are
 > `docs/facts.json`: core **460**, CHECK **201**, can-fail cases **246**, registry targets **273**,
@@ -79,7 +79,7 @@ A second red that evening was **not ours**: `pages build and deployment` failed 
 | Branch / tree | `main` = `d98953c`, clean |
 | Registry | <!-- fact:registry_targets -->313 targets · **<!-- fact:check_targets -->227/<!-- fact:check_targets -->227 CHECK** · <!-- fact:canfail_cases -->274 non-vacuous cases |
 | Release | `v2.8.0` published (4 assets, `artifact-check` chained, `seal` valid) |
-| Open technical defects | **2** (`#665`, `#666` — false `[DEAD BRANCH]` on JS) |
+| Open technical defects | **0** (`#665`/`#666` closed) |
 
 ## MILESTONE 2026-11-24 — closed, circuit waits on external replies
 

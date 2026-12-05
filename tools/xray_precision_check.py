@@ -48,11 +48,16 @@ EXT = Path.home() / ".cache" / "kern" / "repos" / "QuixBugs" / "correct_python_p
 # `const_num_div_c`, `const_num_mod_c`. Это КОНСТАНТНЫЙ числитель: до правки
 # `_RE_CLIKE_DIV` такие деления не извлекались, функция уходила в `trivial`,
 # и молчание читалось как «чисто». Гейт требует, чтобы они находились всегда.
-EXPECTED_BUGGY = 9
+# ДЕФЕКТ #665: +1 к прежним 9 — `dead_unsigned_lt_zero` (C, объявленный
+# `unsigned`): контроль В ОБРАТНУЮ СТОРОНУ к знаковому дефолту. Если правка
+# сделает беззнаковое сравнение «недоказуемым» вообще, эта находка пропадёт
+# и гейт покраснеет — то есть пропуск виден так же, как ложное обвинение.
+EXPECTED_BUGGY = 10
 REQUIRED_FOUND = ("div_unguarded", "idx_unguarded_literal", "mod_unguarded",
                   "div_unguarded_rs", "mod_unguarded_rs",
                   "const_num_div_rs", "const_num_mod_rs",
-                  "const_num_div_c", "const_num_mod_c")
+                  "const_num_div_c", "const_num_mod_c",
+                  "dead_unsigned_lt_zero")
 # Известные ложные обвинения (ретаргет #476): РОВНО столько и НИКАКИХ других.
 # #495 (найдено ТРОФЕЙНОЙ ОХОТОЙ на cmark-gfm): гард `if (closing <= opening) { return; }`
 # в `switch`-ветви НЕ сужает путь, если `link_end` переприсваивался в цикле -> ЛОЖНЫЙ

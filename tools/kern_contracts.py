@@ -4860,14 +4860,38 @@ def _needs_bitvec(raw_body: str, req, ens, forced: bool = False) -> bool:
     return any(_BITWISE.search(x or "") for x in (raw_body, req, ens))
 
 
-def _bv_shape(ranges: dict):
-    """(width, signed) из МАШИННЫХ диапазонов: i32 -> (32, True), u64 -> (64, False)."""
+def _bv_shape(ranges: dict, lang: str = ""):
+    """(width, signed) из МАШИННЫХ диапазонов, с падением на семантику ЯЗЫКА.
+
+    ДЕФЕКТ #665 (нашёл прогон `--xray` по всему дереву `boa`): при ПУСТЫХ
+    диапазонах функция возвращала `signed=False`, то есть «тип неизвестен»
+    превращалось в «беззнаковый». В JS `var remainder` и нетипизированный
+    параметр типа не имеют, `<` переводился как `bvult`, а `bvult x 0` ложно
+    ПРИ ЛЮБОМ `x` — значит UNSAT получался ПО ПОСТРОЕНИЮ, и приговор не нёс
+    информации о коде. ИЗМЕРЕНО: 4 находки на 698 файлах boa, все ложные
+    (`benches/scripts/v8-benches/earley-boyer.js: sc_modulo`).
+
+    Теперь три состояния вместо двух:
+      * диапазоны есть и `lo < 0`        -> signed (i32, int);
+      * диапазоны есть и `lo >= 0`       -> unsigned (unsigned, u32, usize) —
+        `unsigned x; if (x < 0)` остаётся НАСТОЯЩЕЙ мёртвой ветвью;
+      * диапазонов нет (тип неизвестен)  -> знаковость берётся ИЗ ТАБЛИЦЫ ЯЗЫКА
+        (`ValueSemantics.signed`), а не выдумывается. Для js/ts/c/rust/zig/go
+        это True: JS-числа знаковые, C без объявления — `int`. Правило проекта:
+        ложное обвинение хуже пропуска (#178/#183).
+    """
     width, signed = 32, False
+    known = bool(ranges)
     for lo, hi in (ranges or {}).values():
         if lo < 0:
             signed = True
         if hi > 2**32 - 1 or lo < -2**31:
             width = 64
+    if not known and lang:
+        try:
+            signed = semantics_for(lang).signed
+        except Unsupported:
+            signed = True
     return width, signed
 
 
@@ -5481,7 +5505,7 @@ def _demo(args) -> int:
                 if use_bv:
                     # УЛУЧШЕНИЕ №15: битовые операции -> QF_BV. Пересобираем тело в BV-теории
                     # ТЕМ ЖЕ разбором операторов (`_exec_clike` с другим `expr_fn`).
-                    w, signed = _bv_shape(meta.get("ranges"))
+                    w, signed = _bv_shape(meta.get("ranges"), meta.get("lang", "zig"))
                     if "@kern:bitvec32" in ftext:
                         w = 32
                     elif "@kern:bitvec64" in ftext:
@@ -8446,6 +8470,29 @@ def _assigned_between(body: str, start: int, end: int) -> set:
 
 _NULL_WORDS = r"(?:nil|null|NULL|None|undefined)"
 
+# ДЕФЕКТ #666 (нашёл прогон по всему дереву `boa`, 2026-12-04): в JS/TS `null`,
+# `undefined`, `false` и `0` РАЗЛИЧНЫ под `===`, а Int-модель сводит все
+# null-слова к одному нулю (`_null_to_zero` ниже). Поэтому цепочка
+# `if (o === null) … else if (o === undefined) …` получает гард `o != 0`, и
+# условие второй ветви `(= o 0)` становится UNSAT -> ЛОЖНЫЙ `[DEAD BRANCH]`.
+# ИЗМЕРЕНО: `benches/scripts/v8-benches/earley-boyer.js` — `sc_hash`,
+# `sc_toWriteString`, `sc_toDisplayString`, 3 из 4 находок прогона.
+#
+# Почему это НЕЛЬЗЯ починить разными константами: `if (o)` — это `o != 0`, и все
+# три значения обязаны быть falsy одновременно, то есть модель физически не
+# различает их. Единственный честный исход — названный отказ, а не приговор.
+_FALSY_JS = re.compile(r"\b(?:null|undefined|false)\b")
+
+
+def _falsy_collapse_unsound(cond_raw: str, lang: str) -> bool:
+    """JS/TS: сравнение с falsy-литералом — недостижимость НЕДОКАЗУЕМА (#666).
+
+    Возвращает True, если приговор о мёртвой ветви был бы следствием схлопывания
+    `null`/`undefined`/`false` в один ноль, а не свойством кода.
+    """
+    return lang in ("js", "ts") and bool(_FALSY_JS.search(cond_raw or ""))
+
+
 
 def _null_to_zero(cond: str):
     """`p == NULL` -> `p == 0`, `!p` -> `p == 0`, голое `p` -> `p != 0`.
@@ -10170,7 +10217,7 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
         # смешиваются: Int-запрос не меняется ни на байт).
         _bv_forms: list = []      # BV-форма условий, зарегистрированных в if_blocks
         _bv_only: list = []       # блоки, переводимые ТОЛЬКО в BV (в Int их нет)
-        _w, _signed = _bv_shape(_rng)
+        _w, _signed = _bv_shape(_rng, lang)
         # ВОРОНКА РЕГИСТРАЦИИ if_blocks (#660). Печатается только под
         # KERN_DEBUG_XRAY_SKIP=1 и отвечает на единственный вопрос, на котором
         # мы дважды обожглись: ГДЕ именно условие теряется. Пять ступеней —
@@ -10420,6 +10467,11 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
                         kernc, params, if_blocks, _bv_forms, _bv_only, body,
                         m.end(), _cond_bv, _w) is False:
                     _bump_note("ветка достижима в BV32 (перенос) — обвинение снято")
+                elif _falsy_collapse_unsound(body[m.start(1):m.end(1)], lang):
+                    # ДЕФЕКТ #666: приговор был бы следствием схлопывания
+                    # null/undefined/false в один ноль, а не свойством кода.
+                    _bump_note("JS/TS: Int-модель схлопывает null/undefined/false "
+                               "в 0 — недостижимость не доказуема (#666)")
                 else:
                     found.append(f"[DEAD BRANCH] {name}: условие НЕДОСТИЖИМО (UNSAT): {cond}")
             # REDUNDANT GUARD для C-like НЕ заявляется: без полного моделирования

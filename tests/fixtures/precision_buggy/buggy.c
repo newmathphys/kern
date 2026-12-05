@@ -10,3 +10,13 @@ int const_num_div_c(int a, int b) {
 int const_num_mod_c(int a, int b) {
     return 100 % b;
 }
+
+// ДЕФЕКТ #665, контроль В ОБРАТНУЮ СТОРОНУ: у объявленного `unsigned` диапазон
+// [0, UINT_MAX], поэтому `x < 0` — НАСТОЯЩАЯ мёртвая ветвь. Если знаковый
+// дефолт «починит» и это, гейт обязан покраснеть (пропуск = потеря сигнала).
+int dead_unsigned_lt_zero(unsigned x) {
+    if (x < 0) {
+        return 1;
+    }
+    return 0;
+}
