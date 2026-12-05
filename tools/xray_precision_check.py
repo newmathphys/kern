@@ -60,13 +60,17 @@ EXT = Path.home() / ".cache" / "kern" / "repos" / "QuixBugs" / "correct_python_p
 # (2 находки: размер в malloc + обычное переполнение). Это КОНТРОЛИ В ОБРАТНУЮ
 # СТОРОНУ: если правка про тип заглушит и их, гейт покраснеет, и пропуск будет
 # виден так же, как ложное обвинение.
-EXPECTED_BUGGY = 16
+# ДЕФЕКТ #681: +2 — `nested_guard` (выход ВЛОЖЕН в чужой `if`: гарантии нет) и
+# `reassigned_guard` (переназначение между гардом и делением снимает гарантию).
+# Это тоже КОНТРОЛИ В ОБРАТНУЮ СТОРОНУ к `precision_clean/early_return_or_guard.c`.
+EXPECTED_BUGGY = 18
 REQUIRED_FOUND = ("div_unguarded", "idx_unguarded_literal", "mod_unguarded",
                   "div_unguarded_rs", "mod_unguarded_rs",
                   "const_num_div_rs", "const_num_mod_rs",
                   "const_num_div_c", "const_num_mod_c",
                   "dead_unsigned_lt_zero", "plain_neg_c", "u16_nowrap_c",
-                  "ternary_div_unguarded", "sub_overflow_c", "alloc_ints")
+                  "ternary_div_unguarded", "sub_overflow_c", "alloc_ints",
+                  "nested_guard", "reassigned_guard")
 # Известные ложные обвинения (ретаргет #476): РОВНО столько и НИКАКИХ других.
 # #495 (найдено ТРОФЕЙНОЙ ОХОТОЙ на cmark-gfm): гард `if (closing <= opening) { return; }`
 # в `switch`-ветви НЕ сужает путь, если `link_end` переприсваивался в цикле -> ЛОЖНЫЙ

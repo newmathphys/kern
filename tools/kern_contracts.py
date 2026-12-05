@@ -8696,8 +8696,74 @@ def _clike_stmt_start(body: str, pos: int) -> int:
     return j + 1
 
 
+def _clike_early_return_conds_at(pos: int, body: str, names: set[str],
+                                 env_names: set[str] | None = None) -> list[str]:
+    """Отрицания условий РАННИХ ВЫХОДОВ верхнего уровня перед `pos` (#681).
+
+    ЗАЧЕМ (ИЗМЕРЕНО 2026-12-05 на `nothings/stb`, `stbi__mul2shorts_valid`):
+        if (b == 0 || b == -1) return 1;   // защита от SHRT_MIN/b
+        ...
+        if ((a >= 0) == (b >= 0)) return a <= SHRT_MAX/b;
+    Гард стоит строкой выше деления, но активные условия собирались только из
+    ОБЪЕМЛЮЩИХ `if`, поэтому делитель `b` считался незащищённым и приходило
+    ЛОЖНОЕ `[CRASH PATH] ... b == 0`. Прежний `_early_return_guard_before`
+    (#667) эту форму не закрывал: он видит только `name op const`, а здесь
+    ДИЗЪЮНКЦИЯ.
+
+    ЗВУЧИМОСТЬ (почему не глушим настоящие находки):
+      * только ВЫХОДЫ ВЕРХНЕГО УРОВНЯ функции (глубина скобок 1). Выход внутри
+        вложенного `if (x) { if (b == 0) return; }` гарантии НЕ даёт, и
+        принимать его за гард значило бы терять настоящий дефект;
+      * все имена условия обязаны быть известны (`names ∪ env_names`) — иначе
+        в SMT попал бы свободный символ;
+      * ни одно имя НЕ ПЕРЕНАЗНАЧЕНО между выходом и `pos` (SSA-ловушка #667):
+        после `b = f();` гарантия `b != 0` снята;
+      * непереводимое условие гарда не даёт — лучше меньше гардов, чем
+        выдуманный.
+    """
+    out: list[str] = []
+    if not body or not names:
+        return out
+    known = set(names) | set(env_names or ())
+    head = body[:pos]
+    pat = re.compile(
+        r"\bif\s*\((?P<cond>[^;{}]{1,160})\)\s*(?P<brace>\{)?\s*(?:return|goto)\b")
+    for m in pat.finditer(head):
+        # ТОЛЬКО верхний уровень функции: иначе выход условен по внешнему `if`.
+        if head[:m.start()].count("{") - head[:m.start()].count("}") > 1:
+            continue
+        cond = m.group("cond").strip()
+        idents = set(re.findall(r"[A-Za-z_]\w*", cond))
+        if not idents or any(i not in known for i in idents):
+            continue
+        tail = head[m.end():]
+        if m.group("brace"):
+            # закрывающая скобка блока выхода — ищем её и смотрим ТОЛЬКО дальше
+            depth, j = 1, 0
+            while j < len(tail):
+                if tail[j] == "{":
+                    depth += 1
+                elif tail[j] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                j += 1
+            tail = tail[j + 1:]
+        if any(re.search(rf"(?<![=!<>])\b{re.escape(nm)}\s*=(?!=)", tail)
+               for nm in idents):
+            continue                     # переназначение сняло гарантию
+        try:
+            smt = expr_smt(clike_to_python(_unwrap_zig_builtins(cond)))
+        except (Unsupported, NoReturn, SyntaxError, KeyError):
+            continue
+        if smt and "__" not in smt:
+            out.append(f"(not {smt})")
+    return out
+
+
 def _clike_while_conds_at(pos: int, body: str, lang: str = "") -> list[str]:
     """Условия ОБЪЕМЛЮЩИХ `while` для позиции `pos` (ДЕФЕКТ #471b).
+
 
     ЗАЧЕМ. `_xray_clike_file` регистрирует в `if_blocks` ТОЛЬКО `if (...)`,
     поэтому тело цикла анализировалось БЕЗ условия цикла. ИЗМЕРЕНО на
@@ -10781,10 +10847,18 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
                 for _pos_c, _neg_c in _el:
                     if _pos_c in _ifc:
                         _ifc.remove(_pos_c)
+                # ДЕФЕКТ #681: РАННИЕ ВЫХОДЫ верхнего уровня — тоже гарды.
+                # ИЗМЕРЕНО на `nothings/stb` (`stbi__mul2shorts_valid`):
+                # `if (b == 0 || b == -1) return 1;` стоял строкой выше деления
+                # `SHRT_MAX/b`, но условия собирались только из ОБЪЕМЛЮЩИХ `if`,
+                # и приходило ЛОЖНОЕ «возможно деление на ноль: b == 0».
+                _early = _clike_early_return_conds_at(
+                    _pos_d, body, set(re.findall(r"[A-Za-z_]\w*", d)), set(params))
                 sat_dz = _smt_sat_guarded(kernc, params,
                                           path_conds + _ifc
                                           + _clike_while_conds_at(_pos_d, body, lang)
                                           + [_neg_c for _p2, _neg_c in _el]
+                                          + _early
                                           + [f"(= {d} 0)"], skip_why)
             except Exception as _kern_e_3982:  # noqa: BLE001
                 _replay_soft(_kern_e_3982, "kern_contracts.py:3982")

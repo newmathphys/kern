@@ -513,3 +513,25 @@ run reported `R1/R2 FAIL`, which was a LAUNCH error, not a code error: `.venv/bi
 `z3` lives) was missing from `PATH`, and `kernc` honestly printed "z3 unavailable". Gates
 run with the same `PATH` as CI (`.venv/bin`, `ZIG_DIR`, `$HOME/.cargo/bin`), otherwise the
 measurement is of the environment, not of the code.
+
+### `nothings/stb`: one false accusation on the MOST hardened code (2026-12-05)
+
+Target chosen for untrusted-byte parsing: `stb_image.h` (7812 lines, 215 functions).
+70 functions checked, 79 named skips, **18** findings.
+
+| Finding | Verdict | Reason |
+|:--|:--|:--|
+| `stbi__mul2shorts_valid`: "division by zero: b == 0" | **DEFECT #681** | the guard `if (b == 0 \|\| b == -1) return 1;` sits one line above, but an early return was not treated as a guard |
+| `stbi__compute_y` / `_16`: `r*77 + g*150 + 29*b` × 10 | dismissed | parameters are declared `int`, yet every call site passes `stbi_uc` (0..255), so the product is bounded by 255·(77+150+29) — CALLER-DOMAIN |
+| `stbi__paeth`: `c*3 - (a+b)` × 3 | dismissed | same 0..255 caller domain; `a`, `b`, `c` are bytes |
+| `stbi__bit_reverse`: `16 - bits` | dismissed | callers pass only 8 or 16 |
+| `stbi__resample_row_hv_2(_simd)`: `w*2-1` | dismissed | `w` is a width, ≥ 1 by construction |
+
+**What this says about the instrument.** The single FALSE accusation landed exactly on the
+function written for safety (`mul2shorts_valid`) — the code where a detector error costs the
+most trust. The class is systemic: a DISJUNCTIVE early return was not a guard for division
+(and, checked separately, not for overflow either). Fixed as defect **#681** with four controls.
+
+**An honest zero.** No genuine size overflow was found in header parsing: `stb_image` guards
+`img_x * img_y * channels` through `stbi__mad4sizes_valid`, and the paired guard is recognised
+as protection. That matches the library's reputation — it has been through OSS-Fuzz many times.
