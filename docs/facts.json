@@ -12,8 +12,8 @@
  "build_targets": 14,
  "cross_arch_passed": 443,
  "cross_arch_skipped": 8,
- "anchors": 228,
- "max_defect": 673,
+ "anchors": 227,
+ "max_defect": 674,
  "lean_theorems": 147,
  "quixbugs": {
   "smt": 6,

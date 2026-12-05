@@ -174,7 +174,7 @@ Rule for tomorrow: no new languages/theories and no «improvements» before T1�
 - catalog <!-- fact:catalog -->502
 - CHECK targets <!-- fact:check_targets -->227
 - can-fail cases <!-- fact:canfail_cases -->274
-- anchors <!-- fact:anchors -->228
+- anchors <!-- fact:anchors -->227
 - registry targets <!-- fact:registry_targets -->313
 - META targets <!-- fact:meta_targets -->63
 - Lean theorems <!-- fact:lean_theorems -->147
