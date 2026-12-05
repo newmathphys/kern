@@ -52,12 +52,15 @@ EXT = Path.home() / ".cache" / "kern" / "repos" / "QuixBugs" / "correct_python_p
 # `unsigned`): контроль В ОБРАТНУЮ СТОРОНУ к знаковому дефолту. Если правка
 # сделает беззнаковое сравнение «недоказуемым» вообще, эта находка пропадёт
 # и гейт покраснеет — то есть пропуск виден так же, как ложное обвинение.
-EXPECTED_BUGGY = 10
+# ДЕФЕКТ #670/#671: +2 к прежним 10 — `plain_neg_c` (унарный минус без гарда)\.
+# и `u16_nowrap_c` (инкремент поля без сброса). Это КОНТРОЛИ В ОБРАТНУЮ
+# СТОРОНУ: если гарды тернарника или wrap-reset «починят» и их, гейт покраснеет.
+EXPECTED_BUGGY = 13
 REQUIRED_FOUND = ("div_unguarded", "idx_unguarded_literal", "mod_unguarded",
                   "div_unguarded_rs", "mod_unguarded_rs",
                   "const_num_div_rs", "const_num_mod_rs",
                   "const_num_div_c", "const_num_mod_c",
-                  "dead_unsigned_lt_zero")
+                  "dead_unsigned_lt_zero", "plain_neg_c", "u16_nowrap_c", "ternary_div_unguarded")
 # Известные ложные обвинения (ретаргет #476): РОВНО столько и НИКАКИХ других.
 # #495 (найдено ТРОФЕЙНОЙ ОХОТОЙ на cmark-gfm): гард `if (closing <= opening) { return; }`
 # в `switch`-ветви НЕ сужает путь, если `link_end` переприсваивался в цикле -> ЛОЖНЫЙ

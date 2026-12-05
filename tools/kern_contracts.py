@@ -9529,7 +9529,38 @@ def _clike_overflow_findings(name: str, params, body: str, ranges: dict,
                              mode="eval").body
         except (SyntaxError, ValueError, Unsupported):
             continue
-        for node in ast.walk(tree):
+        # ДЕФЕКТ #670 (нашёл прогон `--xray` по `libuv`): `ast.walk` СТИРАЕТ
+        # структуру тернарного оператора, поэтому `-x` в `x <= 0 ? x : -x`
+        # проверялся как БЕЗУСЛОВНЫЙ, и приходил контрпример `x = INT_MIN`, который
+        # до ветви `else` физически не доходит (`x <= 0` истинно -> вернётся `x`).
+        # ИЗМЕРЕНО на `libuv/src/unix/core.c:1518` (`uv_translate_sys_error`):
+        # `sys_errno <= 0 ? sys_errno : -sys_errno` -> ложный [OVERFLOW PATH].
+        # Теперь обход НАКАПЛИВАЕТ условия ветвей: для `then` — `cond`, для `else`
+        # — `(not cond)`. Тот же приём, что `_early_return_guard_before` (#667):
+        # гард снимает достижимость, но не отменяет проверку.
+        # Если условие не переводится — НАЗВАННЫЙ пропуск, а не приговор.
+        _pairs: list[tuple[ast.AST, list[str]]] = []
+
+        def _walk_guarded(nd, guards):
+            if isinstance(nd, ast.IfExp):
+                try:
+                    g = expr_smt(nd.test, local_smt)
+                except (Unsupported, NoReturn, SyntaxError):
+                    if skip_why is not None:
+                        _r670 = ("условие тернарного оператора не переводится — "
+                                 "обвинение не выносится (#670)")
+                        if _r670 not in skip_why:
+                            skip_why.append(_r670)
+                    return
+                _walk_guarded(nd.body, guards + [g])
+                _walk_guarded(nd.orelse, guards + [f"(not {g})"])
+                return
+            _pairs.append((nd, guards))
+            for _ch in ast.iter_child_nodes(nd):
+                _walk_guarded(_ch, guards)
+
+        _walk_guarded(tree, [])
+        for node, _branch_guards in _pairs:
             # Проверяются и БИНАРНЫЕ операции, и УНАРНЫЙ МИНУС. Второе — не
             # украшение: `UnaryMinus.c` из SV-COMP это ровно `-minInt - 23`, где
             # переполняется ПОДвыражение `-minInt` (`-(-2147483648) = 2147483648`),
@@ -9617,6 +9648,7 @@ def _clike_overflow_findings(name: str, params, body: str, ranges: dict,
                                for _c in ast.walk(node)):
                 continue
             _ov_path = (path_conds + _clike_conds_at(pos, if_blocks, body)
+                        + list(_branch_guards)   # ДЕФЕКТ #670: условия ветвей `?:`
                         + [f"(or (> {whole} {hi}) (< {whole} {lo}))"])
             # ФЛАГ `free_syms_in_path` (шаг 4 плана). Свободная константа в ПУТИ
             # делает запрос `∃c. path(c) ∧ overflow` СЛАБЕЕ реальности, и Z3 берёт
@@ -10606,6 +10638,17 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
                 continue  # константа/макрос — не 0
             if d.strip() in guarded_divs:
                 continue  # явный assert на делитель — не обвиняем (см. #183)
+            # ДЕФЕКТ #670 (вторая половина, нашёл гейт `xray-precision`):
+            # деление в ELSE-ветви ЗАЩИТНОГО тернарника — `b == 0 ? 0 : a / b`.
+            # Условие `b != 0` действует ровно в той ветви, где стоит деление,
+            # поэтому обвинение ложное. Берём ТОЛЬКО случаи, где деление стоит
+            # ПОСЛЕ `:` (то есть действительно в else): `b == 0 ? a / b : 0` —
+            # это деление в THEN, и оно остаётся находкой.
+            _m670 = re.search(re.escape(d.strip()) + r"[ 	]*==[ 	]*0[ 	]*\?", body_mask)
+            if _m670 and _m670.end() <= dm.start() and ":" in body_mask[_m670.end():dm.start()]:
+                _bump_note("деление в else-ветви защитного тернарника "
+                           "(`b == 0 ? 0 : a / b`) — обвинение не выносится (#670)")
+                continue
             # ДЕФЕКТ #183: делитель, НЕ зависящий от входных параметров — это
             # comptime-поле/константа структуры (`shard_bits`, `slot_count`
             # в tigerbeetle). Значение задано в типе, а не приходит извне;
@@ -10910,6 +10953,27 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
             head = body[:m2.start()]
             if re.search(r"UINT16_MAX|65535|0xFFFF", head):
                 continue  # граница проверяется — не обвиняем
+            # ДЕФЕКТ #671 (нашёл прогон `--xray` по `nng`): ПЕРЕНОС ПО КРУГУ — это
+            # не переполнение. ИЗМЕРЕНО на `nng/src/sp/transport/udp/udp.c`:
+            #   ring->head++;  if (ring->head == ring->size) { ring->head = 0; }
+            # давало ЛОЖНЫЙ [OVERFLOW PATH]. Кольцевой буфер — стандартная идиома
+            # сетевых и системных библиотек; сброс ПОСЛЕ инкремента (или `% size`)
+            # делает переполнение невозможным. Проверяем ОКНО после инкремента —
+            # симметрично проверке границы ДО него.
+            _win = body[m2.end():m2.end() + 400]
+            _wraps = False
+            if "if" in _win:
+                _after_if = _win[_win.find("if"):]
+                if re.search(re.escape(fld) + r"[ 	]*=[ 	]*0", _after_if) or \
+                        re.search(re.escape(fld) + r"[ 	]*=[^;]{0,80}%", _after_if):
+                    _wraps = True
+            if _wraps:
+                if skip_why is not None:
+                    _r671 = (f"поле `{fld}` переносится по кругу (сброс/`%` после "
+                             f"инкремента) — обвинение не выносится (#671)")
+                    if _r671 not in skip_why:
+                        skip_why.append(_r671)
+                continue
             _subj_c.add(fld)
             found.append(
                 f"[OVERFLOW PATH] {name}: поле `{fld}` ({ty}) инкрементируется без "
@@ -11067,6 +11131,23 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
         head = _full_src[:m2.start()]
         if "UINT16_MAX" in head or "65535" in head:
             continue  # граница проверяется — не обвиняем
+        # ДЕФЕКТ #671 (файловый уровень, тот же класс, что в пофункциональном
+        # правиле): ПЕРЕНОС ПО КРУГУ — не переполнение. ИЗМЕРЕНО на `nng`
+        # (`src/sp/transport/udp/udp.c`, 3 ложных [OVERFLOW PATH]).
+        _winf = _full_src[m2.end():m2.end() + 400]
+        _wrapsf = False
+        if "if" in _winf:
+            _afterf = _winf[_winf.find("if"):]
+            if re.search(re.escape(fld) + r"[ 	]*=[ 	]*0", _afterf) or \
+                    re.search(re.escape(fld) + r"[ 	]*=[^;]{0,80}%", _afterf):
+                _wrapsf = True
+        if _wrapsf:
+            if skip_why is not None:
+                _r671f_w = (f"поле `{fld}` переносится по кругу (сброс/`%` после "
+                            f"инкремента) — обвинение не выносится (#671)")
+                if _r671f_w not in skip_why:
+                    skip_why.append(_r671f_w)
+            continue
         # ДЕФЕКТ #413: не дублировать находку правила в цикле.
         if fld in _subj_c:
             continue
