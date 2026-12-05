@@ -1,6 +1,6 @@
 {
  "schema": "kern.contract/1",
- "generated_at": "2026-12-05T11:32:56Z",
+ "generated_at": "2026-12-05T11:59:30Z",
  "generator": "tools/gen_contract.py",
  "sources": [
   {
@@ -9,7 +9,7 @@
   },
   {
    "path": "docs/CAPABILITY_STATUS.md",
-   "sha256": "474f1fcfb9c40982eed2ed530e65b32d27b269b0dec6fa14f0eaa9751a9edf39"
+   "sha256": "4707281366d70fdb18122103fc0e3783f1982592a4793544fa9d313e5b650567"
   },
   {
    "path": "formal/certification/KNOWN_LIMITATIONS.md",
@@ -68,7 +68,7 @@
    "explored": 0
   }
  },
- "capability_rows": 889,
+ "capability_rows": 890,
  "trust_boundaries": [
   "8.1 Дефект, найденный при снятии этого дампа",
   "8.2 Характерные примеры (дословно из условий)",

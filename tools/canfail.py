@@ -47,7 +47,11 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+# Путь К СЕБЕ фиксируется на уровне модуля: `__main__` перезапускает харнесс
+# в git-worktree (`_reexec_in_worktree`), и относительный `__file__` после
+# смены каталога указывал бы в другой файл.
+SELF = Path(__file__).resolve()
+ROOT = SELF.parent.parent
 
 
 def sh(cmd: str, timeout: int = 600) -> int:
@@ -4652,9 +4656,23 @@ def case_transfer_guard():
     touch("tools/gen_transfer_bundle.py")
     _sp.run([__import__("sys").executable, "tools/gen_transfer_bundle.py"],
             cwd=str(ROOT), check=False, capture_output=True, timeout=300)
-    patch("tools/gen_transfer_bundle.py",
-          "    return _VOLATILE.sub(\"<generated_at>\", text)",
-          "    return text  # ЛОМАЕМ (#38): дата снова участвует в сравнении")
+    # ДЕФЕКТ #674/#675: якорь был ЛИТЕРАЛОМ и устаревал при каждой правке
+    # `_norm` (после #674 там появилось структурное маскирование, и литерал
+    # перестал существовать). Ровно этот класс чинится ДИНАМИЧЕСКИМ якорем —
+    # так же, как `readme_hash_anchor()`: находим строку нормализации по смыслу,
+    # а не по точному тексту. `--check-anchors` такие якоря пропускает.
+    _g = ROOT / "tools" / "gen_transfer_bundle.py"
+    _old_anchor = _new_anchor = None
+    for _ln in _g.read_text(encoding="utf-8").splitlines():
+        if _ln.strip().startswith("text =") and "_VOLATILE.sub(" in _ln:
+            _old_anchor = _ln
+            _new_anchor = _ln.replace("_VOLATILE.sub(", "(lambda s, *a: s)(", 1)
+            break
+    if _old_anchor is None:
+        raise AssertionError(
+            "case_transfer_guard: строка нормализации `_VOLATILE.sub(` не найдена "
+            "в gen_transfer_bundle.py — кейс НЕПРИМЕНИМ (это ошибка кейса, не гейта)")
+    patch("tools/gen_transfer_bundle.py", _old_anchor, _new_anchor)
     return "make transfer-check"
 
 
@@ -5346,7 +5364,13 @@ def guard_dirty_faultable() -> int:
 def _case_of_line(lineno: int) -> str:
     """Имя кейса, в теле которого находится строка `lineno` (для диагностики якорей)."""
     import ast as _ast
-    src = Path(__file__).read_text(encoding="utf-8")
+    # ЗАМЕЧАНИЕ (измерено 2026-12-05, стоило часа): в режиме СКРИПТА `__main__`
+    # вызывает `_reexec_in_worktree()`, и вся работа идёт в git-worktree от HEAD.
+    # Значит НЕЗАКОММИЧЕННЫЕ правки здесь НЕ ВИДНЫ: `--check-anchors` сверял якоря
+    # из HEAD с рабочим деревом и печатал «фантомный» якорь, которого в файле уже
+    # нет (`grep -c` = 0), а прямой вызов из импорта отвечал «[OK] 227». Это не
+    # дефект, а следствие re-exec: перед проверкой якорей правки надо КОММИТИТЬ.
+    src = SELF.read_text(encoding="utf-8")   # #675: путь зафиксирован при импорте
     best = "?"
     for node in _ast.walk(_ast.parse(src)):
         if isinstance(node, _ast.FunctionDef) and node.lineno <= lineno <= (node.end_lineno or node.lineno):
