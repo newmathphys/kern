@@ -64,12 +64,25 @@ _VOLATILE = re.compile(r"20\d\d-\d\d-\d\dT\d\d:\d\d:\d\dZ")
 _VOLATILE_HEAD = re.compile(r"\b[0-9a-f]{40}\b")
 
 
-def _norm(text: str) -> str:
-    """Убрать ВОЛАТИЛЬНОЕ поле `generated_at`: иначе `--check` краснеет на каждом
-    прогоне, и гейт перестают читать (та же ошибка, что у гейтов, которые
-    сравнивали дату вместо содержимого)."""
+def _norm(text: str, volatile: list[str] | None = None) -> str:
+    """Убрать ВОЛАТИЛЬНЫЕ значения: иначе `--check` краснеет на каждом прогоне,
+    и гейт перестают читать (та же ошибка, что у гейтов, которые сравнивали дату
+    вместо содержимого).
+
+    ДЕФЕКТ #674: пакет ВСТРАИВАЕТ `repository.head` (короткий git-хеш) и
+    `commits_total`, а оба меняются КАЖДЫМ коммитом — включая тот, который
+    добавляет сам пакет. Это курица-и-яйцо: `--check` не мог быть зелёным после
+    коммита НИКОГДА. ИЗМЕРЕНО на `d540133c`: расхождение ровно в этих двух полях
+    (`head: d540133c` vs `58b17f80`, `commits_total: 1865` vs `1866`).
+    Поэтому значения гасятся ПО ФАКТУ (передаются снаружи), а не по шаблону:
+    шаблон «любой короткий hex» задел бы настоящие идентификаторы.
+    """
     text = _VOLATILE.sub("<generated_at>", text)
-    return _VOLATILE_HEAD.sub("<head>", text)
+    text = _VOLATILE_HEAD.sub("<head>", text)
+    for v in (volatile or []):
+        if v:
+            text = text.replace(str(v), "<volatile>")
+    return text
 
 
 def _sha256(path: Path) -> str:
@@ -377,9 +390,13 @@ def main(argv: list[str]) -> int:
         "START_HERE.ru.md": _start_here(data, ru=True),
     }
     if check:
+        _vol = [data["generated_at"],
+                (data.get("repository") or {}).get("head"),
+                str((data.get("repository") or {}).get("commits_total")),
+                (data.get("repository") or {}).get("branch")]
         bad = [n for n, t in files.items()
                if not (OUT / n).is_file()
-               or _norm((OUT / n).read_text(encoding="utf-8")) != _norm(t)]
+               or _norm((OUT / n).read_text(encoding="utf-8"), _vol) != _norm(t, _vol)]
         if bad:
             print(f"[FAIL] пакет устарел: {', '.join(bad)} — перегенерируйте "
                   "`python3 tools/gen_transfer_bundle.py`")
