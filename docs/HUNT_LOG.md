@@ -584,3 +584,24 @@ reading the call site, not by tuning the detector — and the report must say so
 otherwise the instrument starts muting genuine division by zero.
 Next pass candidate — `CALLER-CONST` calibration: if every in-file call passes a
 literal `> 0`, dismiss the finding mechanically (today it is done by hand).
+
+**`CALLER-CONST` CALIBRATION (defect #683), 2026-12-05.** The boundary from the section
+above is now closed mechanically, not by hand: a "divisor is zero" accusation is dismissed
+only when the function is `static`, in-file calls exist, the function's address is NOT
+taken, and for EVERY call the argument is a non-zero constant (literal or a ternary of
+literals) or an lvalue under a caller guard proving `>= 1`.
+
+| Control | Expected | Measured |
+|:--|--:|--:|
+| `static` + calls `5`, `flag ? 15 : 5`, `10` | 0 | **0** |
+| `static` + call under `if (k > 1)` | 0 | **0** |
+| same `static`, one call passes `0` | 1 | **1** |
+| function WITHOUT `static` (public API) | 1 | **1** |
+| address taken (`static int (*cb)(…) = helper;`) | 1 | **1** |
+| no calls (`[NO-IN-TU-CALLERS]`) | 1 | **1** |
+
+**On real code:** `stb_truetype.h` 6 → **2** findings (all four `kernel_width == 0` gone).
+What remains is `vsubsample` (a local initialised from a TERNARY in the caller — the next
+step: constant propagation from the caller's body) and `pw - padding` (overflow, needs an
+`INT_MIN`-class input). Gate `xray-precision`: 19 → **23** controls; `mxml` and
+`stb_image.h` unchanged.

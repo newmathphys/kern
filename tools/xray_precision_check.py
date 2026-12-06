@@ -65,14 +65,19 @@ EXT = Path.home() / ".cache" / "kern" / "repos" / "QuixBugs" / "correct_python_p
 # Это тоже КОНТРОЛИ В ОБРАТНУЮ СТОРОНУ к `precision_clean/early_return_or_guard.c`.
 # ДЕФЕКТ #682: +1 — `multiline_div`: сигнатура на НЕСКОЛЬКИХ строках. До правки
 # такая функция была НЕВИДИМА (матчер шёл построчно), и файл выглядел чистым.
-EXPECTED_BUGGY = 19
+# ДЕФЕКТ #683 (CALLER-CONST): +4 — четыре fail-closed стороны калибровки:
+# `cc_zero_helper` (вызов передаёт 0), `cc_public` (не static), `cc_addr_helper`
+# (адрес взят -> список вызовов неизвестен), `cc_no_callers` (вызовов нет).
+EXPECTED_BUGGY = 23
 REQUIRED_FOUND = ("div_unguarded", "idx_unguarded_literal", "mod_unguarded",
                   "div_unguarded_rs", "mod_unguarded_rs",
                   "const_num_div_rs", "const_num_mod_rs",
                   "const_num_div_c", "const_num_mod_c",
                   "dead_unsigned_lt_zero", "plain_neg_c", "u16_nowrap_c",
                   "ternary_div_unguarded", "sub_overflow_c", "alloc_ints",
-                  "nested_guard", "reassigned_guard", "multiline_div")
+                  "nested_guard", "reassigned_guard", "multiline_div",
+                  "cc_zero_helper", "cc_public", "cc_addr_helper",
+                  "cc_no_callers")
 # Известные ложные обвинения (ретаргет #476): РОВНО столько и НИКАКИХ других.
 # #495 (найдено ТРОФЕЙНОЙ ОХОТОЙ на cmark-gfm): гард `if (closing <= opening) { return; }`
 # в `switch`-ветви НЕ сужает путь, если `link_end` переприсваивался в цикле -> ЛОЖНЫЙ

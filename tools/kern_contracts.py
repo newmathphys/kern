@@ -8301,6 +8301,146 @@ def _clike_pointer_names(praw: str, body: str = "") -> frozenset:
     return frozenset(names)
 
 
+CALLER_CONST_REASON = ("делитель приходит из ВЫЗЫВАЮЩЕГО кода: все вызовы в этом "
+                       "файле передают ненулевые константы (калибровка CALLER-CONST)")
+_RE_INT_LIT = re.compile(r"^[+-]?\s*(?:0[xX][0-9a-fA-F]+|\d+)\s*[uUlL]*$")
+
+
+def _clike_arg_const_values(arg: str) -> set[int] | None:
+    """Возможные значения аргумента, если он — ЛИТЕРАЛ (или тернарник литералов)."""
+    a = (arg or "").strip()
+    if not a:
+        return None
+    if _RE_INT_LIT.match(a):
+        try:
+            return {int(re.sub(r"[uUlL]+$", "", a.replace(" ", "")), 0)}
+        except ValueError:
+            return None
+    # ДЕФЕКТ #683 (кейс `stb_truetype:3611`): `result->h < 8 ? 15 : 5` —
+    # обе ветви литералы, значит множество значений конечно и известно.
+    m = re.match(r"^\(?\s*[^?()]+\?\s*([^:()]+?)\s*:\s*([^()]+?)\s*\)?$", a)
+    if m:
+        v1, v2 = (_clike_arg_const_values(m.group(1)),
+                  _clike_arg_const_values(m.group(2)))
+        if v1 and v2:
+            return v1 | v2
+    return None
+
+
+def _clike_split_call_args(s: str) -> list[str] | None:
+    """Разбить `(a, b, c)` по запятым ВЕРХНЕГО уровня. None — форма непонятна."""
+    if not s.startswith("("):
+        return None
+    depth, cur, out = 0, "", []
+    for ch in s:
+        if ch == "(":
+            depth += 1
+            if depth == 1:
+                continue
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                out.append(cur)
+                return [x.strip() for x in out]
+        elif ch == "," and depth == 1:
+            out.append(cur)
+            cur = ""
+            continue
+        cur += ch
+    return None
+
+
+def _clike_caller_arg_sets(text: str, fname: str) -> tuple[int, bool, list]:
+    """(вызовов, взят ли адрес, [(позиция, [значения|None по аргументам])]).
+
+    ЗВУЧИМОСТЬ (правила калибровки CALLER-CONST, дефект #683):
+      * считаются ТОЛЬКО вызовы; объявление/прототип в том же файле пропускается;
+      * если имя встречается НЕ как вызов (`= fname`, `{ fname }`, колбэк) —
+        список мест вызова неизвестен -> `addr=True`, подавление запрещено
+        (fail-closed);
+      * непонятная форма аргументов даёт `None` в позиции -> подавление запрещено.
+    """
+    calls: list = []
+    addr = False
+    for m in re.finditer(r"\b" + re.escape(fname) + r"\b", text):
+        line_start = text.rfind("\n", 0, m.start()) + 1
+        prefix = text[line_start:m.start()]
+        rest = text[m.end():]
+        k = 0
+        while k < len(rest) and rest[k] in " \t\r\n":
+            k += 1
+        if k < len(rest) and rest[k] == "(":
+            # Объявление/прототип определяем по префиксу строки — но КЛЮЧЕВЫЕ
+            # слова операторов (`return f(...)`, `else f(...)`) тоже выглядят как
+            # «тип + имя», и наивная проверка выбрасывала НАСТОЯЩИЕ вызовы
+            # (ИЗМЕРЕНО: `return helper2(a, k);` давал calls=0, и правило
+            # CALLER-CONST не срабатывало).
+            _first = prefix.strip().split()[0] if prefix.strip() else ""
+            if (_first not in _STMT_CALL_WORDS
+                    and _first not in {"return", "else", "do", "case", "goto",
+                                       "break", "continue", "default"}
+                    and re.match(r"^\s*(?:(?:static|extern|inline)\b\s*)*"
+                                 r"(?:[A-Za-z_]\w*[\s*]+)+$", prefix)):
+                continue                      # объявление/прототип, не вызов
+            args = _clike_split_call_args(rest[k:])
+            if args is None:
+                calls.append((m.start(), None, None))
+            else:
+                calls.append((m.start(), [_clike_arg_const_values(a) for a in args],
+                              args))
+        else:
+            addr = True
+    return len(calls), addr, calls
+
+
+_RE_IF_ANY = re.compile(r"if\s*\((?P<cond>[^()]{1,160})\)")
+
+
+def _clike_caller_guard_nonzero(text: str, call_start: int, argname: str) -> bool:
+    """Доказывает ли гард ВЫЗЫВАЮЩЕГО, что аргумент `argname` ≠ 0 (дефект #683).
+
+    ЗАЧЕМ (ИЗМЕРЕНО на `stb_truetype`): защита часто стоит ОДНОЙ строкой выше —
+        if (prefilter_x > 1)
+           stbtt__h_prefilter(..., prefilter_x);
+    Внутри вызываемой функции этого не видно, поэтому `total / kernel_width`
+    выглядит незащищённым. Здесь проверяется БЛИЖАЙШИЙ `if` перед вызовом.
+
+    ЗВУЧИМОСТЬ: принимаются только отношения, ДОКАЗЫВАЮЩИЕ ненулевость
+    (`x > K`, `x >= K` при `K >= 1`, `x != 0`, `K < x`, `K <= x` при `K >= 1`).
+    Макроконстанта справа не разбирается — возвращается False (fail-closed):
+    её значение неизвестно, и «наверное, больше нуля» здесь недопустимо.
+    """
+    head = text[max(0, call_start - 400):call_start]
+    best = None
+    for mm in _RE_IF_ANY.finditer(head):
+        # Между гардом и вызовом допустимы ТОЛЬКО пробелы, `{` и ключевое слово
+        # `return`/`goto`. Иначе `if (k > 1) ... k = f();` ложно считалось бы
+        # защищённым вызовом.
+        if re.fullmatch(r"\s*\{?\s*(?:(?:return|goto)\b\s*)?", head[mm.end():]):
+            best = mm                          # ПОСЛЕДНИЙ подходящий if
+    if best is None:
+        return False
+    cond = best.group("cond")
+    nm = re.escape(argname)
+    for mm in re.finditer(rf"\b{nm}\s*(>=|>|!=)\s*(-?\s*\d+)\b", cond):
+        try:
+            v = int(mm.group(2).replace(" ", ""), 0)
+        except ValueError:
+            return False
+        if mm.group(1) == "!=" and v == 0:
+            return True
+        if v >= 1:
+            return True
+    for mm in re.finditer(rf"(-?\s*\d+)\s*(<=|<)\s*\b{nm}\b", cond):
+        try:
+            v = int(mm.group(1).replace(" ", ""), 0)
+        except ValueError:
+            return False
+        if v >= 1:
+            return True
+    return False
+
+
 def _clike_param_ranges(praw: str) -> dict:
     """Диапазоны параметров по их объявленным типам (Zig/Rust/Go/C/TS)."""
     out: dict = {}
@@ -10270,6 +10410,18 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
     # вызова не существует (заявка #1598 закрыта как недействительная).
     # СЛЕДСТВИЕ: при `l >= 0` и `r >= 0` выражения `r - l` и `l + (r-l)/2`
     # в домене int безопасны, а классический баг `(l + r) / 2` остаётся.
+    # ДЕФЕКТ #683: КАЛИБРОВКА `CALLER-CONST`. В C-библиотеках защита часто живёт
+    # в ВЫЗЫВАЮЩЕМ коде: `static` -хелпер делит на параметр, а все вызовы в том же
+    # файле передают литерал (`if (prefilter_x > 1) __h_prefilter(..., prefilter_x)`
+    # в `stb_truetype`, `helper(a, 10)` в tinyexpr, `jq`, `lz4`, `libuv`).
+    # Анализ идёт ПО ФУНКЦИЯМ, поэтому изнутри такой гард не виден, и приходило
+    # ложное «деление на ноль». Здесь строится карта вызовов по файлу — с
+    # fail-closed во всех неизвестных случаях (см. `_clike_caller_arg_sets`).
+    _file_src = _strip_c_comments_strings(
+        path.read_text(encoding="utf-8", errors="replace"))
+    _static_names = {nm for nm in (f[0] for f in funcs)
+                     if re.search(rf"(?m)^\s*static\b[^;{{}}]{{0,240}}?"
+                                  rf"\b{re.escape(nm)}\s*\(", _file_src)}
     for name, params, body, _ln, ranges, reqs, ptrs in funcs:
         total += 1
         _body = body or ""
@@ -10824,6 +10976,53 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
                 continue  # константа/макрос — не 0
             if d.strip() in guarded_divs:
                 continue  # явный assert на делитель — не обвиняем (см. #183)
+            # ДЕФЕКТ #683 (КАЛИБРОВКА `CALLER-CONST`): делитель — ПАРАМЕТР
+            # `static`-функции, и ВСЕ вызовы в этом файле передают ненулевые
+            # константы (литерал или тернарник литералов) -> это защита
+            # вызывающего кода, а не дефект. Fail-closed: адрес функции взят,
+            # вызовов нет, форма аргументов неясна, не static, хотя бы один
+            # вызов передаёт 0 или не-константу — обвинение ОСТАЁТСЯ.
+            if d.strip() in params and name in _static_names:
+                _idx_k = params.index(d.strip())
+                _ncalls, _addr, _calls = _clike_caller_arg_sets(_file_src, name)
+                if _ncalls == 0:
+                    _bump_note(f"делитель `{d.strip()}`: у `static` `{name}` нет "
+                               "вызовов в этой единице трансляции "
+                               "[NO-IN-TU-CALLERS] — обвинение остаётся")
+                elif not _addr:
+                    _ok_cc = True
+                    _vals_cc: set = set()
+                    _guarded_cc = 0
+                    for _cpos, _cvals, _cargs in _calls:
+                        if _cvals is None or _idx_k >= len(_cvals):
+                            _ok_cc = False
+                            break
+                        if _cvals[_idx_k] is None:
+                            # ДЕФЕКТ #683: аргумент — не литерал. Принимаем его
+                            # ТОЛЬКО если гард ВЫЗЫВАЮЩЕГО доказывает `!= 0`
+                            # (`if (prefilter_x > 1) __h_prefilter(..., prefilter_x)`).
+                            _aname = (_cargs[_idx_k] or "").strip()
+                            if (re.fullmatch(r"[A-Za-z_]\w*(?:\s*(?:->|\.)\s*"
+                                            r"[A-Za-z_]\w*)*", _aname)
+                                    and _clike_caller_guard_nonzero(
+                                        _file_src, _cpos, _aname)):
+                                _guarded_cc += 1
+                                continue
+                            _ok_cc = False
+                            break
+                        if 0 in _cvals[_idx_k]:
+                            _ok_cc = False
+                            break
+                        _vals_cc |= _cvals[_idx_k]
+                    if _ok_cc and (_vals_cc or _guarded_cc):
+                        if skip_why is not None and CALLER_CONST_REASON not in skip_why:
+                            _desc = ", ".join(str(x) for x in sorted(_vals_cc))
+                            if _guarded_cc:
+                                _desc = (f"{_desc}; " if _desc else "") + \
+                                    f"{_guarded_cc} вызов(ов) под гардом вызывающего"
+                            skip_why.append(
+                                f"{CALLER_CONST_REASON}: `{d.strip()}` — {_desc}")
+                        continue
             # ДЕФЕКТ #670 (вторая половина, нашёл гейт `xray-precision`):
             # деление в ELSE-ветви ЗАЩИТНОГО тернарника — `b == 0 ? 0 : a / b`.
             # Условие `b != 0` действует ровно в той ветви, где стоит деление,
