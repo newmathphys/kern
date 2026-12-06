@@ -605,3 +605,30 @@ What remains is `vsubsample` (a local initialised from a TERNARY in the caller �
 step: constant propagation from the caller's body) and `pw - padding` (overflow, needs an
 `INT_MIN`-class input). Gate `xray-precision`: 19 → **23** controls; `mxml` and
 `stb_image.h` unchanged.
+
+### The `CALLER-DOMAIN` class (#684): designed, NOT implemented — blocker named (2026-12-05)
+
+**Measured.** In `stb_image.h` 13 of 17 candidates are one class: the parameter is declared
+`int` while EVERY call passes `stbi_uc` (0..255):
+```c
+static stbi_uc stbi__compute_y(int r, int g, int b) { return (r*77+g*150+29*b)>>8; }
+... stbi__compute_y(src[0], src[1], src[2]);   // src: stbi_uc*
+```
+The counterexample `r = -27889399` is unreachable from real calls, so those findings are false.
+
+**The rule is designed** (same fail-closed discipline as #683): a parameter's domain is narrowed
+by the TYPE of the argument at every call site; only `static`, only with in-file calls, only when
+the address is not taken and every argument type is known; narrowing can only shrink the value
+set, so it cannot create findings.
+
+**Why it is NOT enabled.** The implementation hinges on mapping a CALL POSITION to the CALLER'S
+BODY. Verified and rejected by measurement:
+  * the file-wide declaration map — the name `src` is declared with DIFFERENT types across the
+    file and the map correctly refuses, so the type must come from the owning function;
+  * `txt.find(body)` does not give stable spans: the caller's symbol table comes out empty and
+    the domain is None (measured: `domain: None`);
+  * the typedef (`stbi_uc` = `unsigned char`) must be threaded into the body scan from outside,
+    otherwise `stbi_uc *src` stays unknown.
+A half-working detector did NOT go into the tree: the edit was reverted, `xray-precision` is
+`clean 0 / buggy 23/23` again, the tree is clean. The next step is named: bind a call to its
+function STRUCTURALLY (spans from `_clike_functions` + brace balance), not by substring search.
