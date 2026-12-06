@@ -560,3 +560,27 @@ fix: 141 functions visible, 73 checked, 0 findings — now a measured zero.
 **What this changes for hunting.** Libraries in the `mxml` style (libxml2-like parsing, the
 Linux kernel, parts of `curl`) used to be entirely invisible to the instrument. That is why
 such targets reported "0 findings" — not because they were clean.
+
+### `stb_truetype.h`: 6 findings, 0 reports — and a named BOUNDARY (2026-12-05)
+
+5321 lines, 151 functions: 33 checked, 81 named skips, **6** findings.
+
+| Finding | Verdict | Measured reason |
+|:--|:--|:--|
+| `stbtt__rasterize_sorted_edges`: `vsubsample == 0` | dismissed | the only call site (`3611`) passes `result->h < 8 ? 15 : 5` — literals |
+| `stbtt__h_prefilter` / `__v_prefilter`: `kernel_width == 0` (4) | dismissed | EVERY call site is guarded: `if (prefilter_x > 1)` (`4312`/`4316`), `if (spc->h_oversample > 1)` (`4371`/`4376`) |
+| `stbtt_PackBegin`: `pw - padding` | dismissed | needs `pw` or `padding` of `INT_MIN` class; with `pw < padding` the negative `num_nodes` goes to `malloc` and the guard returns 0 |
+
+**A BOUNDARY THAT MUST BE NAMED HONESTLY: `--xray` analyses EACH FUNCTION IN
+ISOLATION.** A guard that lives in the CALLER (`if (prefilter_x > 1) ...
+__h_prefilter(..., prefilter_x)`) is invisible inside the callee, so
+`total / kernel_width` looks unguarded. That is neither an instrument error nor a
+library defect — it is the model boundary: the obligation is stated for the function
+itself, and the caller is outside it. That is why 4 of the 6 findings landed here.
+
+**What it means for hunting.** Targets whose protection lives in the caller (most
+low-level libraries) will produce such findings CONSTANTLY. They are dismissed by
+reading the call site, not by tuning the detector — and the report must say so,
+otherwise the instrument starts muting genuine division by zero.
+Next pass candidate — `CALLER-CONST` calibration: if every in-file call passes a
+literal `> 0`, dismiss the finding mechanically (today it is done by hand).
