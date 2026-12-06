@@ -1,15 +1,15 @@
 {
  "schema": "kern.contract/1",
- "generated_at": "2026-12-05T17:31:17Z",
+ "generated_at": "2026-12-06T07:59:28Z",
  "generator": "tools/gen_contract.py",
  "sources": [
   {
    "path": "docs/facts.json",
-   "sha256": "fbc0a02e88c19be032fd3ecca411cba64168fe915b669f41d1fba5c566db58ab"
+   "sha256": "59a58c1036cb181ded68d376ba15d967d40e8470274d18e5349a7429dbfcac32"
   },
   {
    "path": "docs/CAPABILITY_STATUS.md",
-   "sha256": "da4249b4c1d1715a089949ec9f15f5bb8a0e81d5469325563724229a887fe901"
+   "sha256": "d0162778fdef965b83deb205675f6997ae6d95311da22cfd7f780feb975324f3"
   },
   {
    "path": "formal/certification/KNOWN_LIMITATIONS.md",
@@ -57,7 +57,7 @@
   "cross_arch_passed": 443,
   "cross_arch_skipped": 8,
   "anchors": 227,
-  "max_defect": 681,
+  "max_defect": 682,
   "lean_theorems": 147,
   "quixbugs": {
    "smt": 6,
@@ -68,7 +68,7 @@
    "explored": 0
   }
  },
- "capability_rows": 896,
+ "capability_rows": 897,
  "trust_boundaries": [
   "8.1 Дефект, найденный при снятии этого дампа",
   "8.2 Характерные примеры (дословно из условий)",

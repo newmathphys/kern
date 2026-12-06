@@ -535,3 +535,28 @@ most trust. The class is systemic: a DISJUNCTIVE early return was not a guard fo
 **An honest zero.** No genuine size overflow was found in header parsing: `stb_image` guards
 `img_x * img_y * channels` through `stbi__mad4sizes_valid`, and the paired guard is recognised
 as protection. That matches the library's reputation — it has been through OSS-Fuzz many times.
+
+### `yajl` and `mxml`: a zero that exposed a BLIND SPOT (2026-12-05)
+
+| Project | Lines | Functions visible | Checked | Findings |
+|:--|--:|--:|--:|--:|
+| `lloyd/yajl` (`src/`) | 2683 | 32 | 14 | **0** |
+| `michaelrsweet/mxml` (whole repo) | — | **141** | **73** | **0** |
+
+**The `yajl` zero is honest:** 14 functions genuinely checked by SMT queries, 8 named skips.
+
+**The `mxml` zero was FALSE at first.** The first run reported `checked 0 / 1` on a 2328-line
+file: the library writes
+```c
+static bool  mxml_add_char(mxml_options_t *options,   /* I - Options */
+                           int            ch,
+                           … size_t *bufsize)
+{
+```
+while the function matcher walked LINE BY LINE. So the instrument reported "clean" without
+looking at a single function — its most dangerous failure mode (defect **#682**). After the
+fix: 141 functions visible, 73 checked, 0 findings — now a measured zero.
+
+**What this changes for hunting.** Libraries in the `mxml` style (libxml2-like parsing, the
+Linux kernel, parts of `curl`) used to be entirely invisible to the instrument. That is why
+such targets reported "0 findings" — not because they were clean.

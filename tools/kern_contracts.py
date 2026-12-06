@@ -8356,13 +8356,57 @@ def _clike_functions(path: Path):
     _raw_lines = raw_text.splitlines()
     out = []
     _go_no_numeric: list[str] = []
+
+    _joined: dict[int, str] = {}
+    _skip_cont: set[int] = set()
+    # ДЕФЕКТ #682: склейку начинаем ТОЛЬКО со строки, похожей на объявление
+    # (`static bool`, `const char *`, `size_t`). Иначе продолжение предыдущего
+    # оператора съедало СЛЕДУЮЩУЮ функцию и помечало её строку продолжением —
+    # ИЗМЕРЕНО: `mxml-file.c` давал 201 «функцию» с дублями, а после наивного
+    # пропуска продолжений — 11 вместо ~30 настоящих.
+    _DECL_HEAD = re.compile(r"^\s*(?:(?:static|inline|const|extern|unsigned|signed|"
+                            r"struct|enum|union|volatile)\s+)*"
+                            r"(?:(?:[A-Za-z_]\w*[\s*]+)+[A-Za-z_]\w*\s*(?:\(|$)"
+                            # ДЕФЕКТ #682 (форма `mxml`): строка состоит ТОЛЬКО из
+                            # типа — `static bool`, `const char *`, `int` — а имя и
+                            # параметры идут следующими строками. Без этой ветви
+                            # склейка не начиналась вовсе.
+                            r"|[A-Za-z_]\w*[\s*]*$)")
+    for _i in range(len(lines)):
+        if _i in _skip_cont or ";" in lines[_i]:
+            continue
+        if not _DECL_HEAD.match(lines[_i]):
+            continue
+        _acc = lines[_i]
+        _k = _i
+        while _k + 1 < len(lines) and _k - _i < 12:
+            if ";" in _acc:
+                break                 # оператор закончился — это не сигнатура
+            if _acc.count("(") and _acc.count("(") <= _acc.count(")"):
+                break                 # скобки закрыты — сигнатура собрана
+            _k += 1
+            _acc = _acc.rstrip() + " " + lines[_k].strip()
+        if _k > _i:
+            _joined[_i] = _acc
+            _skip_cont.update(range(_i + 1, _k + 1))
+
     for i, line in enumerate(lines):
+        if i in _skip_cont:
+            # ДЕФЕКТ #682: продолжение уже склеенной сигнатуры. Без этого
+            # пропуска одна функция матчилась на КАЖДОЙ строке сигнатуры —
+            # ИЗМЕРЕНО: `ratio_of` 6 раз, `autolink_delim_fixture` 9 раз.
+            continue
         _ts = path.suffix in {".ts", ".js"}
         m = RE_FN_TS.match(line) if _ts else None
         _via_c = False
         if m is None:
             m = (RE_FN_FN.match(line) or RE_FN_GO.match(line)
                  or RE_FN_C.match(line))
+            # ДЕФЕКТ #682: многострочная сигнатура — склейка продолжений.
+            if m is None and i in _joined:
+                m = (RE_FN_FN.match(_joined[i])
+                     or RE_FN_GO.match(_joined[i])
+                     or RE_FN_C.match(_joined[i]))
             _via_c = m is not None and m.re is RE_FN_C
         if not m:
             continue

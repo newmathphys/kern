@@ -66,7 +66,7 @@ contradicted its own gate**.
 | Lean 4 | **147 theorems, `0 sorry`** |
 | can-fail | **189 non-vacuous / 0 vacuous / 0 case errors** |
 | `--xray tools/` (self-application) | **0 `[BOUNDS PATH]`, 0 `[CRASH PATH]`** |
-| The registry | **<!-- fact:registry_targets -->313 targets**, the highest defect number **<!-- fact:max_defect -->681** |
+| The registry | **<!-- fact:registry_targets -->313 targets**, the highest defect number **<!-- fact:max_defect -->682** |
 | `codecheck` | `TP=6, TN=6, FP=0, FN=0` |
 | An adversarial check of the solver | z3 5.1.0.0 → **5.3.1.0**: `trusted: 0` holds, `proof-tamper` 40 forgeries / 0 accepted |
 
