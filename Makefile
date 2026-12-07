@@ -921,6 +921,25 @@ diff-equiv: build
 		echo "       получили DIVERGED-touched=$$_t, идентичных-untouched=$$_u"; \
 		printf '%s\n' "$$out" | grep -E '^  \[' | head -5; exit 1; fi; \
 	echo "[OK] #720: обвинён только изменённый код (touched), нетронутый (untouched) — нет"
+	@# ДОЛГ #720 ЗАКРЫТ: положительный контроль ЧЕРЕЗ РЕШАТЕЛЬ. Пара написана
+	@# по-разному (`if a < b: return a` против `if b <= a: return b`), семантика
+	@# одна (минимум из двух). Ранние выходы #713/#720 тут не срабатывают,
+	@# поэтому EQUIVALENT может дать ТОЛЬКО SMT. Без этой стадии инструмент,
+	@# который «всегда DIVERGED», проходил гейт: прежний положительный контроль
+	@# использовал побайтово идентичную пару.
+	@out2=$$(PATH="$(CURDIR)/.venv/bin:$$PATH" "$(PYTHON)" tools/kern_contracts.py \
+		--diff-equiv examples/refactor_equiv_alt_before.py examples/refactor_equiv_alt_after.py 2>&1); \
+	rc2=$$?; \
+	if [ $$rc2 -ne 0 ]; then \
+		echo "[FAIL] SMT-контроль: эквивалентная пара объявлена НЕ эквивалентной (rc=$$rc2)"; \
+		printf '%s\n' "$$out2" | grep -E '^  \[' | head -3; exit 1; fi; \
+	if printf '%s' "$$out2" | grep -qE 'исходники идентичны|тело идентично'; then \
+		echo "[FAIL] SMT-контроль НЕ пройден: вердикт получен ранним выходом, а не решателем"; \
+		printf '%s\n' "$$out2" | grep -E '^  \[' | head -3; exit 1; fi; \
+	if ! printf '%s' "$$out2" | grep -q 'домене Z'; then \
+		echo "[FAIL] SMT-контроль: нет доказательства на домене Z (см. вывод ниже)"; \
+		printf '%s\n' "$$out2" | head -5; exit 1; fi; \
+	echo "[OK] SMT-контроль: эквивалентность доказана РЕШАТЕЛЕМ на текстово разных телах"
 
 # MCP-сервер: живая проверка протокола (JSON-RPC 2.0 поверх stdio).
 # Запускает examples/kern_mcp_server.py как ДОЧЕРНИЙ ПРОЦЕСС и проверяет 9 пунктов:
