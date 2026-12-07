@@ -2,6 +2,8 @@
 
 > Russian version: [`REAL_BUGS_FOUND.ru.md`](REAL_BUGS_FOUND.ru.md) — тот же реестр на русском.
 
+
+> Related: [`AI_AGENT_EXAM.md`](AI_AGENT_EXAM.md) — the five defects found in **KERN itself** (#731–#735) while live models were being examined. Those are instrument defects, not upstream bugs, and they are registered there with before/after measurements.
 > Every case below is a **real commit in a real repository**. For each one: the
 > exact code before the fix, what KERN says, the counterexample, and a **live run
 > of the real code** proving the bug is not a paper construct. Commands are
