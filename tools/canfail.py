@@ -723,6 +723,25 @@ def is_build_output(rel: str) -> bool:
     return rel.startswith("zig-out/") or rel.startswith(".zig-cache/")
 
 
+_TRACKED_SET: set | None = None
+
+
+def _is_tracked(rel: str) -> bool:
+    """Есть ли файл В GIT (а не только в рабочей копии)?
+
+    ДЕФЕКТ #694: `TRANSFER/*` генерируется и заигнорен, поэтому «изменение в
+    дереве» для него — не изменение: закоммитить его всё равно нельзя, а байты
+    зависят от СЕКУНДЫ генерации. Один `git ls-files` на прогон (кэш), а не
+    вызов на каждый файл: в FAULTABLE сотни записей.
+    """
+    global _TRACKED_SET
+    if _TRACKED_SET is None:
+        r = subprocess.run(["git", "ls-files", "-z"], cwd=str(ROOT),
+                           capture_output=True, timeout=300)
+        _TRACKED_SET = {s for s in r.stdout.decode("utf-8", "replace").split("\0") if s}
+    return rel in _TRACKED_SET
+
+
 def snapshot_faultable() -> dict:
     """SHA-256 «ломаемых» ИСХОДНИКОВ на момент старта (артефакты сборки — нет)."""
     import hashlib
@@ -752,6 +771,11 @@ def restore_missing() -> list:
             continue
         p = ROOT / f
         if not p.exists():
+            # ДЕФЕКТ #694: файл вне git (генерируемый артефакт) не «удалён
+            # кейсом» в том смысле, в котором это ломает дерево, — вернуть его
+            # из git нельзя, а `restore_file` без снимка его ПРОСТО УДАЛИТ.
+            if not _is_tracked(f):
+                continue
             missing.append(f)
             restore_file(f)
     return missing
@@ -767,10 +791,26 @@ def verify_restored(snap: dict) -> list:
 
     ДЕФЕКТ #46: проверялись только существующие файлы, поэтому УДАЛЕНИЕ
     (`unlink()`) не замечалось. Теперь отсутствие — тоже ошибка.
+
+    ДЕФЕКТ #694 (нашёл КРАСНЫЙ CI 2026-12-07, коммит c4ca7009; локально НЕ
+    воспроизводился): проверка штрафовала файлы, которых В GIT НЕТ. `TRANSFER/*`
+    генерируется `tools/gen_transfer_bundle.py` и заигнорен, а внутри поля
+    `generated_at` — текущая СЕКУНДА. Любой шаг, перегенерировавший пакет
+    ПОСЛЕ снимка (кейс, зависимость `make`, предшествующий шаг workflow),
+    менял байты — и `verify_restored` объявлял «харнесс оставил изменения в
+    дереве», хотя в дереве git ничего не изменилось. Следствие: `verify` и
+    `formal-lean` красные при зелёном локальном контуре (у меня файл был
+    перегенерирован в ту же секунду и совпал).
+
+    Смысл контроля — ИСХОДНИКИ, которые можно закоммитить. Артефакт вне git
+    этим контролем не проверяется (тот же принцип, что `is_build_output`, #76);
+    его откат делает `Fault` по списку TOUCHED.
     """
     import hashlib
     bad = list(restore_missing())
     for f, h in snap.items():
+        if not _is_tracked(f):
+            continue                      # #694: артефакт вне git — не «дерево»
         p = ROOT / f
         cur = hashlib.sha256(p.read_bytes()).hexdigest() if p.exists() else None
         if cur != h:
