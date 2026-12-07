@@ -828,6 +828,8 @@ explain-hypotheses-check:
 advisory-check:
 	@"$(PYTHON)" tools/advisory_check.py
 contracts-lock-check:
+	@"$(PYTHON)" tools/contracts_lock_selftest.py
+	@echo "  [i] #731: сторож УМЕЕТ падать на стёртых контрактах (самотест выше)"
 	@"$(PYTHON)" tools/kern_contracts.py --verify-lock-repo $(KERN_CONTRACTS_LOCK)
 
 # Ф1: семь осей состояния + привязка типа запроса (QueryKind).

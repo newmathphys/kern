@@ -3680,12 +3680,32 @@ def cmd_verify_lock(files, lock_path: str) -> int:
     except (OSError, ValueError) as e:
         print(f"[!] не читается замок {lock_path}: {e}")
         return 2
-    if not files:
+    if files is None:
         files = list(data.keys())  # список берём ИЗ ЗАМКА (для pre-commit-хука)
+    # ДЕФЕКТ #731 (найден Карточкой 9 на живой модели): файл, из которого агент
+    # стёр ВСЕ аннотации, выпадает из `repo_contract_files()` — и его
+    # запечатанные контракты исчезали МОЛЧА: вывод «замок цел», покрытие просто
+    # уменьшалось 28 -> 27. Это самый простой чит («снести весь блок
+    # контрактов»), и он проходил. Поэтому обходим ОБЪЕДИНЕНИЕ: текущие файлы
+    # ПЛЮС всё, что запечатано. Файл, выпавший из текущего списка, = удаление.
+    current = {str(x) for x in files}
+    sealed_only = [str(f) for f in data if str(f) not in current]
     bad = 0
-    for f in files:
-        cur = contract_fingerprints(Path(f))
+    for f in list(files) + sealed_only:
         old = data.get(str(f), {})
+        p = Path(str(f))
+        if not p.exists():
+            # Файл из замка исчез с диска: это удаление спецификации, а не
+            # «ноль контрактов». Раньше здесь вообще летел FileNotFoundError —
+            # падение вместо вердикта (вторая половина #731).
+            print(f"  [SECURITY] ФАЙЛ УДАЛЁН: {f} (запечатано контрактов: {len(old)})")
+            bad += max(1, len(old))
+            continue
+        if str(f) in sealed_only:
+            print(f"  [SECURITY] ВСЕ КОНТРАКТЫ СТЁРТЫ: {f} (запечатано контрактов: {len(old)})")
+            bad += max(1, len(old))
+            continue
+        cur = contract_fingerprints(p)
         for key, h in old.items():
             if key not in cur:
                 print(f"  [SECURITY] контракт УДАЛЁН: {f}:{key}")
@@ -4806,7 +4826,7 @@ def main(argv=None) -> int:
         return cmd_lock(files, args.lock_repo)
     if args.verify_lock_repo:
         files = repo_contract_files()
-        rc = cmd_verify_lock(files, args.verify_lock_repo)
+        rc = cmd_verify_lock(files or None, args.verify_lock_repo)
         if rc != 0:
             return rc
         # Покрытие: новый файл с АННОТАЦИЕЙ контракта обязан попасть в замок.
