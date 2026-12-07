@@ -73,7 +73,7 @@ EXT = Path.home() / ".cache" / "kern" / "repos" / "QuixBugs" / "correct_python_p
 # ДЕФЕКТ #684 (CALLER-DOMAIN): +4 — четыре fail-closed стороны сужения домена:
 # `cd_public` (не static), `cd_addr` (адрес взят), `cd_nocall` (вызовов нет),
 # `cd_wide` (вызов передаёт ШИРОКИЙ `int` -> домен не уже объявленного).
-EXPECTED_BUGGY = 35
+EXPECTED_BUGGY = 36
 REQUIRED_FOUND = ("div_unguarded", "idx_unguarded_literal", "mod_unguarded",
                   "div_unguarded_rs", "mod_unguarded_rs",
                   "const_num_div_rs", "const_num_mod_rs",
@@ -97,7 +97,10 @@ REQUIRED_FOUND = ("div_unguarded", "idx_unguarded_literal", "mod_unguarded",
                   # #695: БЕЗУСЛОВНЫЙ выход блока (последний оператор на
                   # глубине 0) делает следующую проверку недостижимой — это
                   # настоящее обвинение, снимать его нельзя.
-                  "nx_seq_dead")
+                  "nx_seq_dead",
+                  # #728: произведение ДВУХ ПЕРЕМЕННЫХ в int32 — реальное
+                  # переполнение (gcc подтверждает перекрут через 2^32).
+                  "cm_size32")
 # Известные ложные обвинения (ретаргет #476): РОВНО столько и НИКАКИХ других.
 # #495 (найдено ТРОФЕЙНОЙ ОХОТОЙ на cmark-gfm): гард `if (closing <= opening) { return; }`
 # в `switch`-ветви НЕ сужает путь, если `link_end` переприсваивался в цикле -> ЛОЖНЫЙ

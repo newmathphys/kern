@@ -10600,7 +10600,21 @@ def _clike_overflow_findings(name: str, params, body: str, ranges: dict,
                         f"({op} вне диапазона) — UB до возврата")
                 continue
             try:
-                whole = expr_smt(node, local_smt)
+                # ДЕФЕКТ #728 (нашёл живой экзамен, карточка 3 «polyglot QF_BV»):
+                # `expr_smt` бросает `Unsupported("нелинейное умножение")` для
+                # `count * stride`, поэтому произведение ДВУХ ПЕРЕМЕННЫХ молча
+                # пропускалось, а `count * 4` ловилось. ИЗМЕРЕНО: модель написала
+                # `return count * stride <= cap;`, gcc подтвердил `65536*65536
+                # <= 1000 -> 1` (перекрут через 2^32), KERN молчал.
+                # Включаем нелинейность ТОЛЬКО на эту обязанность: нам нужен
+                # контрпример (SAT), а он тут же подтверждается исполнением;
+                # UNSAT/unknown по-прежнему НЕ обвинение.
+                _prev_nia = _ALLOW_NIA[0]
+                _ALLOW_NIA[0] = True
+                try:
+                    whole = expr_smt(node, local_smt)
+                finally:
+                    _ALLOW_NIA[0] = _prev_nia
             except (Unsupported, NoReturn, SyntaxError, KeyError):
                 continue
             if "__" in whole or not whole:
