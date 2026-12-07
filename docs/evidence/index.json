@@ -1,6 +1,6 @@
 {
  "schema": "kern.evidence-index/1",
- "generated_at": "2026-12-07T17:07:32Z",
+ "generated_at": "2026-12-07T17:19:41Z",
  "generator": "tools/gen_evidence_index.py",
  "sources": {
   "registry": "tools/registry.py",
