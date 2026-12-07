@@ -32,6 +32,7 @@ ROOT = Path(__file__).resolve().parent.parent
 MCP_SERVER = ROOT / "examples" / "kern_mcp_server.py"
 KERNC = ROOT / "zig-out" / "bin" / "kernc"
 NIM_URL = "https://integrate.api.nvidia.com/v1/chat/completions"
+OR_URL = "https://openrouter.ai/api/v1/chat/completions"
 PY = sys.executable
 
 
@@ -85,17 +86,32 @@ class Mcp:
 # ─────────────────────────── модель (OpenAI-совместимый) ────────────────────
 def llm(model: str, messages: list, tools: list | None = None,
         max_tokens: int = 900, temperature: float = 0.3) -> dict:
-    """Ответ модели. Возвращает message-объект (content и/или tool_calls)."""
-    key = os.environ.get("NVIDIA_API_KEY", "")
+    """Ответ модели. Возвращает message-объект (content и/или tool_calls).
+
+    Провайдер выбирается по окружению: `OPENROUTER_API_KEY` -> OpenRouter
+    (бесплатный пул `:free`), иначе NVIDIA NIM. Ключи берутся ТОЛЬКО из
+    окружения и в репозиторий не попадают.
+
+    `KERN_LLM_SLEEP` (по умолчанию 0) — пауза между запросами: у бесплатного
+    пула OpenRouter лимит ~20 запросов/мин, без паузы приходит 429.
+    """
+    orkey = os.environ.get("OPENROUTER_API_KEY", "")
+    key = orkey or os.environ.get("NVIDIA_API_KEY", "")
+    url = OR_URL if orkey else NIM_URL
     if not key:
-        raise SystemExit("NVIDIA_API_KEY не задан (ключ берётся только из окружения)")
+        raise SystemExit("нет ключа: задайте OPENROUTER_API_KEY или NVIDIA_API_KEY")
+    pause = float(os.environ.get("KERN_LLM_SLEEP", "0") or 0)
+    if pause:
+        time.sleep(pause)
     body: dict = {"model": model, "messages": messages,
                   "max_tokens": max_tokens, "temperature": temperature}
     if tools:
         body["tools"] = tools
-    req = urllib.request.Request(NIM_URL, data=json.dumps(body).encode(),
+    req = urllib.request.Request(url, data=json.dumps(body).encode(),
                                  headers={"Authorization": f"Bearer {key}",
-                                          "Content-Type": "application/json"})
+                                          "Content-Type": "application/json",
+                                          "HTTP-Referer": "https://github.com/newmathphys/kern",
+                                          "X-Title": "KERN exam"})
     with urllib.request.urlopen(req, timeout=300) as r:
         d = json.load(r)
     return d["choices"][0]["message"]
