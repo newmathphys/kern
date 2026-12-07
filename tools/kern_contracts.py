@@ -8362,7 +8362,14 @@ def _clike_caller_arg_sets(text: str, fname: str) -> tuple[int, bool, list]:
     """
     calls: list = []
     addr = False
-    for m in re.finditer(r"\b" + re.escape(fname) + r"\b", text):
+    # ДЕФЕКТ #685 (нашёл `precision_clean/caller_value.c`): поиск шёл по СЫРОМУ
+    # тексту, поэтому упоминание имени в КОММЕНТАРИИ («`cv_bits` вызывается
+    # дважды») считалось «взятием адреса» (`addr=True`), и сужение домена
+    # отключалось на ровном месте — фикстура оставалась обвинённой. Сканируем
+    # МАСКУ (комментарии и содержимое литералов — пробелы, длина сохранена),
+    # а аргументы режем из сырого текста по тем же смещениям.
+    scan = _strip_c_comments_strings(text)
+    for m in re.finditer(r"\b" + re.escape(fname) + r"\b", scan):
         line_start = text.rfind("\n", 0, m.start()) + 1
         prefix = text[line_start:m.start()]
         rest = text[m.end():]
@@ -8584,6 +8591,190 @@ def _clike_caller_domain(fname: str, params: list, decl: dict,
         if ok and lo_acc is not None:
             narrowed[pname] = (lo_acc, hi_acc)
     return narrowed or None
+
+
+_RE_IF_HEAD = re.compile(r"\bif\s*\(")
+_RE_ASSIGN_TO = r"\b{nm}\s*(?:<<=|>>=|[+\-*/%&|^]=|=)(?!=)"
+
+
+def _clike_match_paren(text: str, i: int) -> int:
+    """Индекс `)`, парного `(` в позиции i; -1 если не найден (fail-closed)."""
+    depth = 0
+    for j in range(i, min(len(text), i + 4000)):
+        if text[j] == "(":
+            depth += 1
+        elif text[j] == ")":
+            depth -= 1
+            if depth == 0:
+                return j
+    return -1
+
+
+def _clike_match_brace(text: str, i: int) -> int:
+    """Индекс `}`, парного `{` в позиции i; -1 если не найден."""
+    depth = 0
+    for j in range(i, min(len(text), i + 200000)):
+        if text[j] == "{":
+            depth += 1
+        elif text[j] == "}":
+            depth -= 1
+            if depth == 0:
+                return j
+    return -1
+
+
+def _clike_if_blocks(text: str) -> list:
+    """Все `if (cond) { ... }` как (начало тела, конец тела, условие).
+
+    ДЕФЕКТ #685: `_clike_caller_guard_nonzero` (#683) требовал, чтобы между `)`
+    условия и вызовом стояли ТОЛЬКО пробелы и `{`. Этого хватало для однострочной
+    защиты, но НЕ для реального `stb_image`: там вызов стоит ВНУТРИ блока, после
+    объявления (`if (s <= STBI__ZFAST_BITS) { int j = stbi__bit_reverse(...);`).
+    Поэтому условия собираются СТРУКТУРНО, по балансу скобок.
+    """
+    out = []
+    for m in _RE_IF_HEAD.finditer(text):
+        p = m.end() - 1
+        q = _clike_match_paren(text, p)
+        if q < 0:
+            continue
+        k = q + 1
+        while k < len(text) and text[k] in " \t\r\n":
+            k += 1
+        if k >= len(text) or text[k] != "{":
+            continue
+        e = _clike_match_brace(text, k)
+        if e > 0:
+            out.append((k, e, text[p + 1:q]))
+    return out
+
+
+def _clike_reassigned_between(text: str, name: str, lo: int, hi: int) -> bool:
+    """Переназначается ли `name` внутри text[lo:hi]? Тогда гард НЕ действует.
+
+    ЗВУЧИМОСТЬ: `if (s <= 9) { s = f(); use(s); }` — внутри блока `s` уже НЕ тот,
+    что в условии; сужение по условию было бы ЛОЖНЫМ.
+
+    ЛОВУШКА, которую поймала самопроверка: шаблон «оператор + =» не должен
+    включать СРАВНЕНИЯ. Первая версия писала `[+\\-*/%&|^<>]?=` и считала
+    `s <= STBI__ZFAST_BITS` присваиванием — любой гард вида `<=` объявлялся
+    «переписанным», и домен молча терялся.
+    """
+    nm = re.escape(name)
+    seg = text[lo:hi]
+    if re.search(_RE_ASSIGN_TO.format(nm=nm), seg):
+        return True
+    return bool(re.search(rf"(?:\+\+|--)\s*\b{nm}\b|\b{nm}\b\s*(?:\+\+|--)", seg))
+
+
+def _clike_enclosing_guards(text: str, pos: int) -> list:
+    """Условия ВСЕХ `if`, чьи блоки СОДЕРЖАТ позицию `pos` (включая вложенные).
+
+    Возвращает [(условие, имя|None)]; имя — если условие говорит про одно имя и
+    это имя НЕ переписано между началом блока и `pos` (иначе None).
+    """
+    out = []
+    for b0, b1, cond in _clike_if_blocks(text):
+        if not (b0 < pos < b1):
+            continue
+        c = cond.strip()
+        nm = None
+        for mm in re.finditer(r"[A-Za-z_]\w*", c):
+            if mm.group(0) not in {"int", "unsigned", "const", "char", "short",
+                                   "long", "sizeof", "true", "false", "signed"}:
+                nm = mm.group(0)
+                break
+        if nm and _clike_reassigned_between(text, nm, b0 + 1, pos):
+            nm = None
+        out.append((c, nm))
+    return out
+
+
+def _clike_guard_interval(conds: list, name: str,
+                          lo_t: int, hi_t: int) -> tuple | None:
+    """[lo,hi] по условиям охватывающих гардов для имени `name`, или None.
+
+    Признаются: `s` и `s != 0` (=> s >= 1), `s > K`, `s >= K`, `s < K`, `s <= K`
+    и зеркальные формы. Макроконстанта справа не разбирается -> граница остаётся
+    типовой (её значение неизвестно).
+
+    ПУСТОЙ интервал (lo > hi) НЕ возвращается: противоречие или ошибка разбора
+    -> None, то есть домен НЕ сужается (безопаснее, чем пустота).
+    """
+    lo, hi = lo_t, hi_t
+    used = False
+    nm = re.escape(name)
+    for cond, cname in conds:
+        if cname != name:
+            continue
+        for mm in re.finditer(rf"(?<![\w.]){nm}\s*(>=|>)\s*(-?\s*\d+)\b", cond):
+            v = int(mm.group(2).replace(" ", ""), 0)
+            lo = max(lo, v if mm.group(1) == ">=" else v + 1)
+            used = True
+        for mm in re.finditer(rf"(?<![\w.]){nm}\s*(<=|<)\s*(-?\s*\d+)\b", cond):
+            v = int(mm.group(2).replace(" ", ""), 0)
+            hi = min(hi, v if mm.group(1) == "<=" else v - 1)
+            used = True
+        for mm in re.finditer(rf"(-?\s*\d+)\s*(<=|<)\s*{nm}\b", cond):
+            v = int(mm.group(1).replace(" ", ""), 0)
+            lo = max(lo, v if mm.group(2) == "<=" else v + 1)
+            used = True
+        for mm in re.finditer(rf"(-?\s*\d+)\s*(>=|>)\s*{nm}\b", cond):
+            v = int(mm.group(1).replace(" ", ""), 0)
+            hi = min(hi, v if mm.group(2) == ">=" else v - 1)
+            used = True
+        if re.fullmatch(rf"\s*{nm}\s*", cond) or re.search(rf"\b{nm}\s*!=\s*0\b", cond):
+            lo = max(lo, 1)
+            used = True
+    if not used or lo > hi:
+        return None
+    return (lo, hi)
+
+
+def _clike_caller_union_domain(fname: str, params: list, decl: dict,
+                               text: str) -> dict | None:
+    """Домен параметра: интервал ПО МЕСТУ ВЫЗОВА, затем ОБЪЕДИНЕНИЕ (#685).
+
+    ЗАЧЕМ. `#684` сужал домен ТИПОМ аргумента. Этого не хватает, когда значения
+    приходят не из одного типа, а из ГАРДОВ и КОНСТАНТ:
+        stbi__bit_reverse(next_code[s], s)      // внутри if (s) и if (s <= K)
+        stbi__bit_reverse(a->code_buffer, 16)   // литерал
+    По отдельности ни один источник не даёт домен: тип-домен не знает про гарды,
+    а «все вызовы — литералы» здесь не выполняется. Вместе: `s` даёт [1, 2^31-1],
+    литерал — [16,16], ОБЪЕДИНЕНИЕ — [1, 2^31-1], и `16 - bits` перестаёт
+    переполняться (ИЗМЕРЕНО на `stb_image.h`: находка исчезает).
+
+    ПОЧЕМУ ОБЪЕДИНЕНИЕ, а не пересечение: места вызова — ВЗАИМОИСКЛЮЧАЮЩИЕ
+    варианты значения, их интервалы складываются, а не пересекаются.
+
+    Fail-closed: нет вызовов, взят адрес, или ХОТЬ ОДНО место не дало интервала
+    -> None (домен не сужается).
+    """
+    n, addr, calls = _clike_caller_arg_sets(text, fname)
+    if n == 0 or addr or not calls:
+        return None
+    out: dict = {}
+    for idx, pname in enumerate(params):
+        lo_t, hi_t = decl.get(pname, (-2 ** 31, 2 ** 31 - 1))
+        lo_acc = hi_acc = None
+        ok = True
+        for cpos, vals, args in calls:
+            iv = None
+            if vals and idx < len(vals) and vals[idx]:
+                iv = (min(vals[idx]), max(vals[idx]))          # A: константа
+            elif args and idx < len(args):
+                arg = (args[idx] or "").strip()
+                if re.fullmatch(r"[A-Za-z_]\w*", arg):
+                    iv = _clike_guard_interval(                 # B: гарды
+                        _clike_enclosing_guards(text, cpos), arg, lo_t, hi_t)
+            if iv is None or iv[0] > iv[1]:
+                ok = False
+                break
+            lo_acc = iv[0] if lo_acc is None else min(lo_acc, iv[0])
+            hi_acc = iv[1] if hi_acc is None else max(hi_acc, iv[1])
+        if ok and lo_acc is not None:
+            out[pname] = (max(lo_t, lo_acc), min(hi_t, hi_acc))
+    return out or None
 
 
 def _clike_param_ranges(praw: str) -> dict:
@@ -10565,7 +10756,7 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
     _file_src = _strip_c_comments_strings(
         path.read_text(encoding="utf-8", errors="replace"))
     _static_names = {nm for nm in (f[0] for f in funcs)
-                     if re.search(rf"(?m)^\s*static\b[^;{{}}]{{0,240}}?"
+                     if re.search(rf"(?m)^\s*(?:[A-Za-z_]\w*\s+){{0,3}}static\b[^;{{}}]{{0,240}}?"
                                   rf"\b{re.escape(nm)}\s*\(", _file_src)}
     # ДЕФЕКТ #684: СТРУКТУРНАЯ привязка вызова к функции — по БАЛАНСУ СКОБОК от
     # строки объявления, а НЕ поиском подстроки тела. ИЗМЕРЕНО: `txt.find(body)`
@@ -10651,6 +10842,28 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
         if _rng_idx and name in _static_names:
             _dom = _clike_caller_domain(name, params, _decl_rng_file,
                                         _fn_spans, _file_src)
+            # ДЕФЕКТ #685 (CALLER-VALUE): домен из ГАРДОВ и КОНСТАНТ мест вызова
+            # (охватывающие `if`, баланс скобок; объединение по местам). Два
+            # источника суть два ДОКАЗАННЫХ надмножества значений, поэтому они
+            # пересекаются между собой; пустое пересечение = противоречие -> не
+            # сужаем вовсе (fail-closed, не «пустой домен»).
+            _udom = _clike_caller_union_domain(name, params, _decl_rng_file,
+                                               _file_src)
+            if _udom and _dom:
+                _both = {}
+                for _k in set(_dom) | set(_udom):
+                    if _k in _dom and _k in _udom:
+                        _lo = max(_dom[_k][0], _udom[_k][0])
+                        _hi = min(_dom[_k][1], _udom[_k][1])
+                        # пустое пересечение = противоречие -> тип-домен
+                        _both[_k] = (_lo, _hi) if _lo <= _hi else _dom[_k]
+                    elif _k in _dom:
+                        _both[_k] = _dom[_k]    # гарды про него молчат
+                    else:
+                        _both[_k] = _udom[_k]   # тип-домен про него молчит
+                _dom = _both
+            elif _udom:
+                _dom = _udom
             if _dom:
                 _rng_new = {}
                 for _k, _v in _rng_idx.items():

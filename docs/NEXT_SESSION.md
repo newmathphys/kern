@@ -597,6 +597,25 @@ What is deliberately NOT done (not a defect, a boundary):
    orphan-anchor guard refuses it otherwise (defect #246).
 6. **A new CHECK target needs a `canfail` case and a `CASE_TARGET` entry**, and a
    new case needs the file it patches in `FAULTABLE`.
+7. **Automation fixes the list of links you enumerated; only the full contour proves
+   that the list is complete** (measured 2026-12-07, defects #688 → #690). `make
+   artifacts` chained three generators; the real artifact set was five (`evidence-index`
+   and `matrix` were missing) and the ORDER was wrong (`contract` reads
+   `docs/evidence/`, so `evidence-index` must run **before** it). The gap surfaced only
+   as `FULL_RC=1` with four failures from one root. Consequence: **every generated
+   link belongs in `artifacts` AND in `artifacts-check`, and the topological order is
+   `sync → evidence-index → matrix → contract → transfer`.**
+8. **A prediction made from the shape of the code must be re-measured on the real
+   file before the patch is written** (measured 2026-12-07, defect #685). I predicted
+   `stb_image.h` 4 → 0; the file said 4 → 3, because `stbi__resample_row_hv_2` is only
+   called **through a function pointer** (no caller domain is provable in the
+   translation unit, ever), and the fourth finding was a `DEAD BRANCH`, not arithmetic.
+   A promise of "zero findings" that rests on an assumed call shape is a false claim.
+9. **Admit a fix only as an INTERSECTION with a proved subset.** Narrowing a domain is
+   sound for the value set, but **not for the checks**: raising the lower bound of `b`
+   in `a - b` lowers the minimum of the difference and can reveal a *true* underflow.
+   So every such patch is accepted only after old-vs-new runs on the same files
+   (`git worktree add` at HEAD) show **no new findings**.
 
 ## The next step: `trusted: 0` on the non-bitvector tasks
 
