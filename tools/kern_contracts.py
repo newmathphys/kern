@@ -4065,6 +4065,11 @@ def cmd_diff_equiv(old_file: str, new_file: str, kernc, premises_spec: str = "")
                     query_kind="equivalence")
                 if classify_prove(_rcz, _outz) == "diverged":
                     _ce = parse_counterexample(_outz)
+                    if not _ce:          # #727: обвинение без контрпримера — не обвинение
+                        print(f"  [UNKNOWN] {name}: SAT на нулевом пути, но "
+                              f"контрпример не извлечён — обвинение НЕ выносится (#727)")
+                        unknown += 1
+                        continue
                     print(f"  [DIVERGED] {name}: расходятся на пути с НУЛЁМ итераций "
                           f"цикла — реальный путь исполнения, развёртки нет (#723)"
                           + (f"; [КОНТРПРИМЕР] {_ce}" if _ce else ""))
@@ -4192,11 +4197,24 @@ def cmd_diff_equiv(old_file: str, new_file: str, kernc, premises_spec: str = "")
                   f"это НЕ расхождение и НЕ доверенное доказательство")
             unverified += 1
         elif verdict == "diverged":
+            # ДЕФЕКТ #727 (нашёл прогон `Samsoup × MBPP+`): обвинение БЕЗ
+            # извлечённого контрпримера. ИЗМЕРЕНО: 52 «расхождения» на
+            # `mbpp_238 number_of_substrings` (параметр — СТРОКА, вне нашей
+            # модели) печатались как DIVERGED, но контрпример не извлекался,
+            # то есть подтвердить их было НЕЧЕМ. Обвинение, которое нельзя
+            # проверить исполнением, — это ложное обвинение (правило #178/#183):
+            # честный исход — UNKNOWN с названной причиной.
+            _ce_line = next((ln for ln in out.splitlines() if "КОНТРПРИМЕР" in ln), "")
+            _ce_vals = parse_counterexample(out)
+            if not _ce_vals:
+                print(f"  [UNKNOWN] {name}: решатель нашёл SAT, но КОНТРПРИМЕР не "
+                      f"извлечён (нет значений аргументов) — обвинение НЕ выносится "
+                      f"(#727)")
+                unknown += 1
+                continue
             print(f"  [DIVERGED] {name}: РЕФАКТОРИНГ ИЗМЕНИЛ ПОВЕДЕНИЕ")
-            for line in out.splitlines():
-                if "КОНТРПРИМЕР" in line:
-                    print(f"         {line.strip()}")
-                    break
+            if _ce_line:
+                print(f"         {_ce_line.strip()}")
             diverged += 1
         elif verdict == "unknown":
             hint = " (z3 недоступен/таймаут)" if "z3" in out.lower() else ""
