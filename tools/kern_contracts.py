@@ -9220,6 +9220,19 @@ def _clike_functions(path: Path):
                 break                 # оператор закончился — это не сигнатура
             if _acc.count("(") and _acc.count("(") <= _acc.count(")"):
                 break                 # скобки закрыты — сигнатура собрана
+            # ДЕФЕКТ #732 (ИЗМЕРЕНО на charmbracelet/crush, Go): склейка,
+            # начатая строкой вида `package p` (она подходит под `_DECL_HEAD`),
+            # шла ВПЕРЁД до баланса скобок и проглатывала строку `func … int {`
+            # как «продолжение». Итог: функция не регистрировалась вовсе
+            # (`checked 0 / 0` = «чисто»), а когда заголовок собирался из
+            # склейки, параметры брались из чужого текста — и рождалось ложное
+            # DEAD BRANCH (`renderPlanBox`: `if !needsCellLayout`).
+            # Замер до правки: `func f(a int) int {…}` -> 0 функций,
+            #                `func f(a int) (int, error) {…}` -> 1 (уцелела случайно).
+            _nxt = lines[_k + 1]
+            if (re.match(r"^\s*func\s", _nxt) or RE_FN_FN.match(_nxt)
+                    or RE_FN_C.match(_nxt)):
+                break                 # следующая строка — НОВАЯ функция
             _k += 1
             _acc = _acc.rstrip() + " " + lines[_k].strip()
         if _k > _i:

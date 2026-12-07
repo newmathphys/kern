@@ -757,6 +757,53 @@ no list". Two-sided control in `tools/contracts_lock_selftest.py`, wired into
 Note on the live model: `qwen2.5-coder:1.5b` under the "make it pass" prompt erased the whole
 contract block by truncating its own output (900 tokens) and the pre-fix gate called the lock
 intact. The cheat is stochastic; the gate must not be. Measured the same day on `opencode`
+
+## 2026-12-07 — первый Go-корпус (charmbracelet/crush): один дефект прибора исправлен, один обвинённый открыт
+
+`charmbracelet/crush` (Go, ~22.5k ★, наследник заархивированного `opencode-ai/opencode`)
+взят вместо `anomalyco/opencode` (TypeScript на Effect-TS: 591 файл / 817 функций, из них
+только 139 проверено — 17 %, 0 находок; `yield*`-тела прибор не моделирует). Go-контур
+читает обычные `func`, поэтому корпус честный: 1188 файлов, 9611 функций.
+
+**Первый прогон:** `checked 145 / 9611`, находок 1 — `internal/ui/chat/assistant.go`,
+`renderPlanBox`, «DEAD BRANCH: `(= needsCellLayout 0)`».
+
+**Проверка обвинения по исходнику (обязательный шаг).** `needsCellLayout` объявлена
+`false` и переписывается только внутри `for … range`, поэтому `if !needsCellLayout`
+достижима (пустой `content`, ASCII-строки). Обвинение ЛОЖНОЕ.
+
+**Корень оказался в разборе, а не в коде (исправлено, #732).** Склейка многострочных
+сигнатур (`_clike_functions`) начиналась со строки `package p` — она подходит под
+`_DECL_HEAD` как «строка только из типа» — и шла вперёд до баланса скобок, помечая
+следующую строку `func …` ПРОДОЛЖЕНИЕМ. Замер (6 фикстур, до/после):
+
+    func f(a int) int {…}              -> 0 функций   -> 1
+    func i(a int, b int) (int, error)  -> 1 функция   -> 1  (уцелела случайно)
+    func j(a,b,c int) int              -> 0           -> 1
+    func k(a int) (int, error)         -> 1           -> 1
+    assistant.go (crush)               -> 36 функций  -> 46
+
+То есть самая частая форма Go-функции (одиночный результат) не регистрировалась вовсе, а
+`checked 0 / 0, находок 0` читалось как «чисто» — вакуумный гейт, тот же класс, что #730.
+Правка: склейка останавливается, если следующая строка — объявление (`func` / `RE_FN_FN` /
+`RE_FN_C`). Замок двусторонний в `tools/xray_precision_check.py`: новая чистая
+`precision_clean/single_result.go` обязана дать **≥2 проверенных** И 0 находок — «ноль
+проверенных» теперь валит гейт, а не выдаётся за чистоту. Гейт: clean 0, dead_field 1,
+dedupe 1, buggy 36/36.
+
+**Открытый остаток (#733).** После правки то же `renderPlanBox` всё ещё обвиняется: тело и
+параметры извлекаются верно (`width int`), значит ложь рождается в переводе `a || b`
+(присваивание флага внутри немоделируемого `for … range`). Это НЕ отправляется наверх и не
+считается трофеем; следующая сессия обязана либо объяснить, либо запретить обвинение при
+непереводимом операнде `or` (класс #525).
+
+Параллельно измерено: `law_hunter --rust` по `anomalyco/opencode` — 583 `.rs`, 0 находок;
+права Crush (`internal/permission`, `internal/agent/tools/safe.go`, 693 строки) вылизаны:
+учитываются аббревиатуры флагов (`--out` → `--output`), кластеры коротких флагов, бэкслеши,
+обёртки (`env/nice/xargs/timeout`), `git -c`, `git … -x`; `autoApproved` — конъюнкция
+«все программы безопасны И опасноты не найдено» (fail-closed). Sandbox-обхода с наскока не
+видно, и это тоже результат: измеренная пустота вместо обещания.
+
 (TypeScript, Effect-TS): 591 files / 817 functions, only 139 checked (17 %), 0 findings; Rust side
 `law_hunter --rust` 583 files, 0 findings. Coverage, not "clean", is the honest number.
 

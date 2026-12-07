@@ -170,7 +170,35 @@ def main() -> int:
     if rc_c != 0:
         bad.append(f"`--xray` упал на clean-корпусе (rc={rc_c})")
 
-    # --- ЧАСТЬ 1а-бис: ДВУСТОРОННИЙ КОНТРОЛЬ #500 (поле структуры). ЛОВУШКА
+    # --- ЧАСТЬ 1а-кватер (#732): GO-ПОКРЫТИЕ. Защищённый файл обязан быть НЕ
+    # ТОЛЬКО чистым, но и РЕАЛЬНО ПРОВЕРЕННЫМ: «checked 0 / 0, находок 0» — это
+    # вакуумный гейт (класс #730 на разборе). ИЗМЕРЕНО на charmbracelet/crush:
+    # `func f(...) int {` не регистрировалась вовсе (склейка сигнатур, начатая
+    # строкой `package p`, съедала строку `func`), из-за чего 9611 функций давали
+    # 145 проверенных. Ниже — оба симптома под замком: покрытие И точность.
+    go_fixture = CLEAN / "single_result.go"
+    rc_g, out_g = xray(go_fixture)
+    # Одиночный файл печатает АНГЛИЙСКУЮ сводку (`[XRAY SUMMARY] checked 2 / 46
+    # functions (...), findings 1`), а `RE_SUMMARY` ловит русское «находок N» из
+    # REPO-режима — отсюда отрицательный счётчик. Читаем оба формата явно.
+    m_find = re.search(r"findings\s+(\d+)", out_g)
+    n_g = int(m_find.group(1)) if m_find else len(RE_FINDING.findall(out_g))
+    f_g = {fn for _lab, fn in RE_FINDING.findall(out_g)}
+    m_g = re.search(r"checked\s+(\d+)\s*/\s*(\d+)", out_g)
+    checked_g = int(m_g.group(1)) if m_g else 0
+    print(f"[i] go-фикстура (#732): проверено {checked_g}, находок {n_g} "
+          f"(ожидали ≥2 проверенных и 0 находок), rc={rc_g}")
+    if rc_g >= 2:
+        print(f"[FAIL] #499: go-фикстура НЕ измерена — rc={rc_g}: "
+              f"{_no_analysis_reason(rc_g, out_g)}")
+        return 1
+    if checked_g < 2:
+        bad.append(f"#732 ПОКРЫТИЕ: Go-фикстура дала «checked {checked_g}» — функции "
+                   f"`func f(...) int {{}}` снова не регистрируются (вакуумный гейт)")
+    if n_g != 0:
+        bad.append(f"#732 ТОЧНОСТЬ: на чистой Go-фикстуре {n_g} находок {sorted(f_g)}")
+
+
     # (`precision_clean/field_guard_write.c`: поле переписано между гардом и
     # проверкой) уже покрыта частью 1а — ожидание 0. Здесь ОБРАТНАЯ сторона:
     # поле НЕ переписано, значит третья проверка `kind == 1` НАСТОЯЩАЯ мёртвая
