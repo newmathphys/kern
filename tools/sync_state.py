@@ -50,6 +50,11 @@ SURFACES = (
     "docs/CAPABILITY_MAP.ru.md",
     "docs/LIMITS.md",
     "docs/LIMITS.ru.md",
+    # ДЕФЕКТ #691 (нашёл полный контур): «313 целей» в PROOF.ru.md устарело,
+    # потому что ЯКОРЯ не было вовсе, а `make sync` переписывает только файлы
+    # из SURFACES. Урок #246 гласит: якорь вне SURFACES опаснее отсутствия
+    # якоря — здесь был третий случай: число БЕЗ якоря, то есть дрейф молча.
+    "docs/PROOF.ru.md",
     "docs/PLAN_NEXT.md",
     "docs/PLAN_NEXT.ru.md",
     "docs/PLAN_takt24.md",

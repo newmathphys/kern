@@ -10604,8 +10604,13 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
             _tab3.update(_clike_local_ranges(_body3))
             for _k3, _v3 in _clike_file_decl_ranges(_body3, _tmap_file).items():
                 _tab3.setdefault(_k3, _v3)
-        except Exception:  # noqa: BLE001
-            pass
+        except Exception as _e3:  # noqa: BLE001 — домен недоказан = честный отказ
+            # ДЕФЕКТ #691 (нашёл полный контур): здесь стоял ГОЛЫЙ
+            # `except Exception: pass` (класс #198/#456) — он спрятал бы и НАШИ
+            # ошибки (`NameError`/`AttributeError`/`SyntaxError`), и битый
+            # индекс символов выглядел бы как «домена нет». Ожидаемые отказы
+            # разбора молчат внутри `_replay_soft`, наши — печатаются.
+            _replay_soft(_e3, "CALLER-DOMAIN: таблица символов")
         _fn_spans.append((_a3, _b3, _tab3))
     for name, params, body, _ln, ranges, reqs, ptrs in funcs:
         total += 1

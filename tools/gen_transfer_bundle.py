@@ -444,8 +444,13 @@ def main(argv: list[str]) -> int:
                         d["files"] = [e for e in d["files"]
                                       if not (isinstance(e, dict) and e.get("path") == _bin_rel)]
                         return json.dumps(d, ensure_ascii=False, indent=1) + "\n"
-                except Exception:  # noqa: BLE001
-                    pass
+                except (ValueError, TypeError) as _e:  # noqa: BLE001
+                    # ДЕФЕКТ #691 (нашёл полный контур): здесь стоял ГОЛЫЙ
+                    # `except Exception: pass` (класс #198) — битый НАШ код
+                    # выглядел бы как «старый формат индекса» и молча уходил в
+                    # построчный фильтр. Ожидаемо только: `JSONDecodeError`
+                    # (подкласс `ValueError`) и `TypeError` от не-словаря.
+                    _ = _e  # найденное — не ошибка, ниже построчный запас
                 return expected
             out = []
             for ln in expected.splitlines(True):
