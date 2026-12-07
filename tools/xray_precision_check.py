@@ -68,7 +68,9 @@ EXT = Path.home() / ".cache" / "kern" / "repos" / "QuixBugs" / "correct_python_p
 # ДЕФЕКТ #683 (CALLER-CONST): +4 — четыре fail-closed стороны калибровки:
 # `cc_zero_helper` (вызов передаёт 0), `cc_public` (не static), `cc_addr_helper`
 # (адрес взят -> список вызовов неизвестен), `cc_no_callers` (вызовов нет).
-EXPECTED_BUGGY = 23
+# ДЕФЕКТ #687: +1 — `no_sentinel_guard`: тот же цикл, но БЕЗ гарда `i == length ||`,
+# поэтому `counts[length]` читается по-настоящему (сторона в обратную к clean).
+EXPECTED_BUGGY = 24
 REQUIRED_FOUND = ("div_unguarded", "idx_unguarded_literal", "mod_unguarded",
                   "div_unguarded_rs", "mod_unguarded_rs",
                   "const_num_div_rs", "const_num_mod_rs",
@@ -77,7 +79,7 @@ REQUIRED_FOUND = ("div_unguarded", "idx_unguarded_literal", "mod_unguarded",
                   "ternary_div_unguarded", "sub_overflow_c", "alloc_ints",
                   "nested_guard", "reassigned_guard", "multiline_div",
                   "cc_zero_helper", "cc_public", "cc_addr_helper",
-                  "cc_no_callers")
+                  "cc_no_callers", "no_sentinel_guard")
 # Известные ложные обвинения (ретаргет #476): РОВНО столько и НИКАКИХ других.
 # #495 (найдено ТРОФЕЙНОЙ ОХОТОЙ на cmark-gfm): гард `if (closing <= opening) { return; }`
 # в `switch`-ветви НЕ сужает путь, если `link_end` переприсваивался в цикле -> ЛОЖНЫЙ

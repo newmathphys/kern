@@ -11456,6 +11456,28 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
                     if _why523 not in skip_why:
                         skip_why.append(_why523)
                 continue
+            # ДЕФЕКТ #687 (ИЗМЕРЕНО на `google/brotli`, `BrotliOptimizeHuffmanCountsForRle`):
+            # ЦИКЛ-СТРАЖ. Классический идиом sentinel-обхода:
+            #     for (i = 0; i <= length; ++i)
+            #       if (i == length || counts[i] != symbol)   /* counts[i] НЕ читается */
+            # Прибор видел `i <= length` и `counts[i]` и объявлял выход за границу,
+            # не замечая SHORT-CIRCUIT: обращение стоит СПРАВА от `||`, чей левый
+            # операнд — `i == length`, то есть при `i == length` оно не вычисляется.
+            # Требуем именно такую форму в ОДНОМ операторе: равенство/неравенство
+            # индекса с длиной, `||`, и только потом `var[`.
+            _g687 = re.search(
+                rf"(?:\b{re.escape(var)}\s*(?:==|>=)\s*\b{re.escape(lname)}\b"
+                rf"|\b{re.escape(lname)}\s*(?:==|<=)\s*\b{re.escape(var)}\b)"
+                rf"\s*\|\|[^;{{}}]{{0,240}}?\[\s*{re.escape(var)}\s*\]", body)
+            if _g687:
+                if skip_why is not None:
+                    _why687 = (f"`{var} <= {lname}` — цикл-СТРАЖ: обращение "
+                               f"`{var}[…]` стоит справа от `||` под `{var} == "
+                               f"{lname}`, поэтому при `{var} == {lname}` оно НЕ "
+                               f"вычисляется (short-circuit) — обвинение снято (#687)")
+                    if _why687 not in skip_why:
+                        skip_why.append(_why687)
+                continue
             found.append(
                 f"[BOUNDS PATH] {name}: off-by-one: `{var} <= {lname}` разрешает "
                 f"индекс == длине ({var} = {lname}), а {var}[{lname}] уже за концом")
