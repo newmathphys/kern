@@ -616,6 +616,14 @@ What is deliberately NOT done (not a defect, a boundary):
    in `a - b` lowers the minimum of the difference and can reveal a *true* underflow.
    So every such patch is accepted only after old-vs-new runs on the same files
    (`git worktree add` at HEAD) show **no new findings**.
+10. **`make artifacts` must run AFTER the commit, not before** (measured 2026-12-07,
+    defect #722; cost one red CI on `19ebe24b`). The scorecard's `code_hash` is computed
+    over the **tracked** file set, so any commit that ADDS files makes a previously
+    generated scorecard stale the moment it lands: locally `scorecard-check` was green
+    before the commit (the new examples were still untracked and therefore invisible to
+    the hash) and red right after it. The working order is: **code commit → `make
+    artifacts` → artifact commit**. Same trap as #690 (an incomplete pipeline) and #694
+    (a check that measures the environment instead of the invariant).
 
 ## The next step: `trusted: 0` on the non-bitvector tasks
 
