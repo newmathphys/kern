@@ -8441,6 +8441,151 @@ def _clike_caller_guard_nonzero(text: str, call_start: int, argname: str) -> boo
     return False
 
 
+_RE_TYPEDEF = re.compile(r"typedef\s+(?P<ty>[^;{}]{1,80}?)\s+(?P<nm>[A-Za-z_]\w*)\s*;")
+_RE_DECL_PTR = re.compile(
+    r"(?P<ty>(?:(?:const|volatile|static|register|extern|unsigned|signed|"
+    r"struct|enum|union)\s+)*[A-Za-z_]\w*)\s*\*+\s*(?P<nm>[A-Za-z_]\w*)\s*"
+    r"(?=[,;)=\[\s]|\Z)")
+_RE_DECL_VAL = re.compile(
+    r"(?P<ty>(?:(?:const|volatile|static|register|extern|unsigned|signed|"
+    r"struct|enum|union)\s+)*[A-Za-z_]\w*)\s+(?P<nm>[A-Za-z_]\w*)\s*"
+    r"(?=[,;)=\[\s]|\Z)")
+
+
+def _clike_typedef_keys(text: str) -> dict:
+    """`typedef unsigned char stbi_uc;` -> {'stbi_uc': 'u8'} (дефект #684).
+
+    ЗАЧЕМ: `stb_image` объявляет СВОИ имена (`stbi_uc`, `stbi__uint16`); без
+    этой карты диапазон аргумента неизвестен, и сужение домена не срабатывает —
+    ИЗМЕРЕНО: 13 из 17 находок в `stb_image.h` остались бы на месте.
+    """
+    out: dict = {}
+    for m in _RE_TYPEDEF.finditer(text):
+        key = _c_type_key(m.group("ty"))
+        if key and key in _CLIKE_RANGES:
+            out[m.group("nm")] = key
+    return out
+
+
+def _clike_file_decl_ranges(text: str, tmap: dict | None = None) -> dict:
+    """Имя -> диапазон по объявлению в ЭТОМ тексте (дефект #684 CALLER-DOMAIN).
+
+    ЗВУЧИМОСТЬ: берутся только имена, объявленные ОДНИМ диапазоном; при любом
+    расхождении (`int n` в одной функции, `uint8_t n` в другой) имя выпадает
+    целиком — «не знаю» лучше выдуманного сужения. Обе указательные формы
+    (`stbi_uc *src` и `stbi_uc * src`) учитываются.
+
+    `tmap` (typedef-карта) передаётся СНАРУЖИ при разборе ТЕЛА функции: typedef
+    объявлен в файле, а не в теле — ИЗМЕРЕНО, без проброса `stbi_uc *src`
+    остаётся неизвестным.
+    """
+    tmap = _clike_typedef_keys(text) if tmap is None else tmap
+
+    def _key_of(ty: str) -> str | None:
+        base = re.sub(r"\s+", " ", ty).strip()
+        k = _c_type_key(base)
+        if k and k in _CLIKE_RANGES:
+            return k
+        last = base.split()[-1] if base.split() else ""
+        if last in tmap:
+            return tmap[last]
+        return None
+
+    out: dict = {}
+    for pat in (_RE_DECL_PTR, _RE_DECL_VAL):
+        for m in pat.finditer(text):
+            key = _key_of(m.group("ty"))
+            if not key:
+                continue
+            rng = _clamp_range(_CLIKE_RANGES[key])
+            nm = m.group("nm")
+            if nm in out and out[nm] != rng:
+                out[nm] = None                    # неоднозначно -> не сужаем
+            else:
+                out.setdefault(nm, rng)
+    return {k: v for k, v in out.items() if v is not None}
+
+
+def _clike_arg_range(arg: str, tab: dict):
+    """Диапазон значения аргумента ВЫЗОВА (#684). None = НЕИЗВЕСТНО (fail-closed)."""
+    a = (arg or "").strip()
+    if not a:
+        return None
+    v = _clike_arg_const_values(a)
+    if v is not None and len(v) == 1:
+        x = next(iter(v))
+        return (x, x)
+    # ТЕРНАРНИК: диапазон = ОБЪЕДИНЕНИЕ диапазонов обеих ветвей. Это расширение
+    # правила литеральных тернарников из #683: `f ? v : 100` при `uint8_t v`
+    # даёт [0,255] ∪ [100,100] = [0,255]. Звучимо: покрываем ОБА исхода.
+    _m_t = re.match(r"^\(?\s*[^?()]+\?\s*([^:()]+?)\s*:\s*([^()]+?)\s*\)?$", a)
+    if _m_t:
+        _r1 = _clike_arg_range(_m_t.group(1), tab)
+        _r2 = _clike_arg_range(_m_t.group(2), tab)
+        if _r1 is None or _r2 is None:
+            return None
+        return (min(_r1[0], _r2[0]), max(_r1[1], _r2[1]))
+    m = re.match(r"^\(\s*(?P<ty>[A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)*)\s*\*?\s*\)", a)
+    if m:
+        key = _c_type_key(m.group("ty"))
+        if key and key in _CLIKE_RANGES:
+            return _clamp_range(_CLIKE_RANGES[key])
+        return None
+    # ТОЛЬКО чистое lvalue: имя или p[...][...]. Любое выражение (`a+b`,
+    # `v << 1`, `v & 0xff`, вызов) -> НЕИЗВЕСТНО: значение может выйти за тип, и
+    # «наверное, внутри» здесь недопустимо. ИНДЕКСАЦИЯ ТИП ЭЛЕМЕНТА НЕ МЕНЯЕТ,
+    # поэтому уровней скобок может быть сколько угодно: ИЗМЕРЕНО на `stb_image.h`,
+    # `coutput[0][i]` (двумерный массив) отбрасывался однократным шаблоном, и
+    # `stbi__compute_y` оставался в fail-closed (5 лишних находок).
+    _m_lv = re.match(r"^(?P<nm>[A-Za-z_]\w*)", a)
+    if _m_lv and re.fullmatch(r"(?:\[[^\[\]]*\])+", a[_m_lv.end():] or ""):
+        return tab.get(_m_lv.group("nm"))
+    if _m_lv and a[_m_lv.end():].strip() == "":
+        return tab.get(_m_lv.group("nm"))
+    return None
+
+
+def _clike_caller_domain(fname: str, params: list, decl: dict,
+                         spans: list, text: str) -> dict | None:
+    """Домен параметров по ТИПАМ аргументов всех вызовов (#684).
+
+    домен = intersect(объявленный_тип, ∪ диапазонов аргументов). Сужение МОЖЕТ
+    только уменьшать множество значений, поэтому новых находок не рождает.
+
+    Fail-closed: не `static`, вызовов нет, адрес взят, хотя бы один аргумент
+    НЕИЗВЕСТЕН -> None (домен не сужается).
+    """
+    n, addr, calls = _clike_caller_arg_sets(text, fname)
+    if n == 0 or addr or not calls:
+        return None
+
+    def _tab_at(pos: int) -> dict:
+        for _a, _b, _tab in spans:
+            if _a <= pos < _b:
+                return _tab
+        return {}
+
+    narrowed: dict = {}
+    for idx, pname in enumerate(params):
+        lo_acc = hi_acc = None
+        ok = True
+        for _cpos, _vals, _args in calls:
+            if _args is None or idx >= len(_args):
+                ok = False
+                break
+            rng = _clike_arg_range(_args[idx], _tab_at(_cpos))
+            if rng is None:
+                rng = _clike_arg_range(_args[idx], decl)
+            if rng is None:
+                ok = False
+                break
+            lo_acc = rng[0] if lo_acc is None else min(lo_acc, rng[0])
+            hi_acc = rng[1] if hi_acc is None else max(hi_acc, rng[1])
+        if ok and lo_acc is not None:
+            narrowed[pname] = (lo_acc, hi_acc)
+    return narrowed or None
+
+
 def _clike_param_ranges(praw: str) -> dict:
     """Диапазоны параметров по их объявленным типам (Zig/Rust/Go/C/TS)."""
     out: dict = {}
@@ -10422,6 +10567,46 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
     _static_names = {nm for nm in (f[0] for f in funcs)
                      if re.search(rf"(?m)^\s*static\b[^;{{}}]{{0,240}}?"
                                   rf"\b{re.escape(nm)}\s*\(", _file_src)}
+    # ДЕФЕКТ #684: СТРУКТУРНАЯ привязка вызова к функции — по БАЛАНСУ СКОБОК от
+    # строки объявления, а НЕ поиском подстроки тела. ИЗМЕРЕНО: `txt.find(body)`
+    # давал неустойчивые диапазоны (таблица символов вызывающего выходила пустой,
+    # домен = None), из-за чего первая версия #684 была откачена.
+    _tmap_file = _clike_typedef_keys(_file_src)
+    _decl_rng_file = _clike_file_decl_ranges(_file_src, _tmap_file)
+    _line_off = [0]
+    for _lt in _file_src.splitlines(True):
+        _line_off.append(_line_off[-1] + len(_lt))
+
+    def _span_of(_lineno: int) -> tuple[int, int]:
+        _start = _line_off[min(max(_lineno - 1, 0), len(_line_off) - 1)]
+        _i = _file_src.find("{", _start)
+        if _i < 0:
+            return (-1, -1)
+        _d, _j = 0, _i
+        while _j < len(_file_src):
+            if _file_src[_j] == "{":
+                _d += 1
+            elif _file_src[_j] == "}":
+                _d -= 1
+                if _d == 0:
+                    return (_start, _j + 1)
+            _j += 1
+        return (_start, len(_file_src))
+
+    _fn_spans: list = []
+    for _f3 in funcs:
+        _a3, _b3 = _span_of(_f3[3])
+        if _a3 < 0:
+            continue
+        _body3 = _file_src[_a3:_b3]
+        _tab3 = dict(_f3[4] or {})
+        try:
+            _tab3.update(_clike_local_ranges(_body3))
+            for _k3, _v3 in _clike_file_decl_ranges(_body3, _tmap_file).items():
+                _tab3.setdefault(_k3, _v3)
+        except Exception:  # noqa: BLE001
+            pass
+        _fn_spans.append((_a3, _b3, _tab3))
     for name, params, body, _ln, ranges, reqs, ptrs in funcs:
         total += 1
         _body = body or ""
@@ -10452,6 +10637,25 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
         # (`path_conds`) их НЕ получает — иначе ветвь выше индекса «мертвеет».
         _rng_idx = ({_k: (max(0, _v[0]), _v[1]) if _k in _idx_nonneg else _v
                     for _k, _v in ranges.items()} if ranges else {})
+        # ДЕФЕКТ #684 (CALLER-DOMAIN): домен параметра сужается ТИПОМ аргумента
+        # в местах вызова — только для `static`, без взятия адреса, и только когда
+        # ВСЕ вызовы дают известный диапазон. Сужение может лишь УМЕНЬШАТЬ
+        # множество значений, поэтому новых находок не рождает (монотонность).
+        # ИЗМЕРЕНО на `stb_image.h`: 13 из 17 находок — `int`-параметры, в которые
+        # все вызовы передают `stbi_uc` (0..255).
+        if _rng_idx and name in _static_names:
+            _dom = _clike_caller_domain(name, params, _decl_rng_file,
+                                        _fn_spans, _file_src)
+            if _dom:
+                _rng_new = {}
+                for _k, _v in _rng_idx.items():
+                    if _k in _dom:
+                        _lo = max(_v[0], _dom[_k][0])
+                        _hi = min(_v[1], _dom[_k][1])
+                        _rng_new[_k] = (_lo, _hi) if _lo <= _hi else _v
+                    else:
+                        _rng_new[_k] = _v
+                _rng_idx = _rng_new
         # ДЕФЕКТ #405 (найден при правке): счётчик вызовов решателя ОБЯЗАН
         # обнуляться на КАЖДУЮ функцию. Он глобальный, и без сброса первая же
         # функция с обязательством делала `_SMT_CALLS[0] > 0` для ВСЕХ

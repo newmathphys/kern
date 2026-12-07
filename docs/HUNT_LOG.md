@@ -656,3 +656,24 @@ The instrument sees `i <= length` (the index may equal the length) and `counts[i
 the access sits on the RIGHT of `||` whose left operand is `i == length`. Result: a false
 `[BOUNDS PATH] off-by-one`. The idiom is pervasive (sentinel walks), so fixing it is worth more
 than a single target.
+
+**#684 OUTCOME (2026-12-06): IMPLEMENTED.** The blocker from the section above is closed by
+STRUCTURAL binding (brace balance from the declaration line instead of `txt.find(body)`); a
+function's symbol table = params + locals + file typedefs. Domain = `intersect(type, ∪ args)`.
+
+| Control | Expected | Measured |
+|:--|--:|--:|
+| `static` + all calls `uint8_t` | 0 | **0** |
+| `static` + ternary `f ? v : 100` | 0 | **0** |
+| NOT `static` | 1 | **1** |
+| address taken | 1 | **1** |
+| no calls | 1 | **1** |
+| one call passes wide `int` | 1 | **1** |
+
+**Measured in the field:** `stb_image.h` **17 → 4** (all 13 findings of the class are gone; what
+remains is `w*2-1` ×2 and `16 - bits` ×2 — that is #685), `brotli` unchanged (its divisor is a
+variable), `stb_truetype.h` 2 (unchanged). Gate `xray-precision`: 24 → **28** controls.
+
+**The lesson that cost one revert:** "find the argument's type" is not a substring search but a
+COMPUTATION OF FUNCTION BOUNDARIES. The first version produced `domain: None` and was reverted
+honestly.

@@ -36,7 +36,7 @@ Can-fail cases: **<!-- fact:canfail_cases -->274**, of which
 
 ## Defect journal
 
-Numbered entries: **552**.
+Numbered entries: **553**.
 
 | Explicit status | Count |
 | --- | --- |
@@ -45,7 +45,7 @@ Numbered entries: **552**.
 | Real defect found by KERN in a third-party repo | 3 |
 | Documented limitation (we live with it; it is not a defect) | 0 |
 | Decision: considered and not adopted | 1 |
-| Rows in the earlier journal format (category column, no status) | 202 |
+| Rows in the earlier journal format (category column, no status) | 203 |
 
 **Open technical defects: 0**
 
