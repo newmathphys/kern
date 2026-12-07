@@ -28,3 +28,11 @@ OUT3=$(timeout 300 "$PY" tools/kern_contracts.py --audit-mcp examples/mcp_schema
 echo "$OUT3" | grep -q 'PROMPT INJECTION' || { echo "[!] инъекция НЕ найдена"; exit 1; }
 echo "$OUT3" | grep -q 'INVISIBLE UNICODE' || { echo "[!] невидимый Unicode НЕ найден"; exit 1; }
 echo "[OK] MCP: замок создан, rug-pull/инъекция/невидимый Unicode пойманы"
+
+# ДЕФЕКТ #730 (нашёл живой экзамен, Карточка 6): «чисто» при НЕРАЗОБРАННОЙ схеме.
+# Тот же отравленный текст, но без `tools[]` -> 0 инструментов -> обязано быть
+# rc=2 и НАЗВАННЫЙ отказ, а не «[OK] схема чиста».
+NOTOOLS=$(timeout 300 "$PY" tools/kern_contracts.py --audit-mcp tests/fixtures/mcp_no_tools.json 2>&1); NRC=$?
+if [ "$NRC" = 0 ]; then fail "#730: схема без tools[] объявлена ЧИСТОЙ (ложное 'чисто')"; fi
+echo "$NOTOOLS" | grep -q 'НЕ ПРОВЕРЕНА' || fail "#730: отказ без названной причины"
+echo "[OK] #730: неразобранная схема -> НЕ ПРОВЕРЕНА (rc=$NRC), а не 'чисто'"
