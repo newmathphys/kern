@@ -8637,6 +8637,60 @@ def _clike_match_brace(text: str, i: int) -> int:
     return -1
 
 
+def _clike_block_unconditionally_exits(blk: str) -> bool:
+    """Завершается ли блок ПОСЛЕ условия ВСЕГДА (return/break/continue/goto)?
+
+    ДЕФЕКТ #695 (нашёл прогон по `libpng`, `pngset.c::check_location`;
+    минимизировано до 10 строк): блок
+        if (num_chunks_in <= 0) { if (num_chunks_in == 0) return; }
+        if (num_chunks_in < 0) ...            /* ЖИВАЯ ветвь */
+    объявлялся «выводящим», потому что его ПОСЛЕДНИЙ оператор — `return`, хотя
+    он стоит под ВНУТРЕННИМ `if`. После блока добавлялся предикат `x > 0`, и
+    живая ветвь `x < 0` становилась UNSAT -> ЛОЖНЫЙ `[DEAD BRANCH]`.
+
+    ПРАВИЛО: выход засчитывается, только если последний оператор на ГЛУБИНЕ 0
+    внутри блока — это `return`/`break`/`continue`/`goto`. Если он вложен в
+    `if`/цикл, блок выходит НЕ всегда, и предикат выдумывать нельзя
+    (#178/#183: пропуск безопаснее ложного обвинения).
+
+    ЗВУЧИМОСТЬ: разбор консервативен в БЕЗОПАСНУЮ сторону — форму
+    `{ if (a) { return 0; } return 1; }` он выходом не признает (пропуск),
+    но никогда не признает выходом вложенный `return`.
+    """
+    s = blk.lstrip()
+    if s.startswith("{"):
+        s = s[1:]
+        depth = 0
+        for i, ch in enumerate(s):      # отрезать по ПАРНОЙ закрывающей скобке
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                if depth == 0:
+                    s = s[:i]
+                    break
+                depth -= 1
+    depth = 0
+    cur: list = []
+    stmts: list = []
+    for ch in s:
+        if ch == "{":
+            depth += 1
+            cur.append(ch)
+        elif ch == "}":
+            depth -= 1
+            cur.append(ch)
+        elif ch == ";" and depth == 0:
+            stmts.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+    tail = "".join(cur).strip()
+    if tail:
+        stmts.append(tail)
+    last = next((x.strip() for x in reversed(stmts) if x.strip()), "")
+    return bool(re.match(r"(?:return|break|continue|goto)\b", last))
+
+
 def _clike_if_blocks(text: str) -> list:
     """Все `if (cond) { ... }` как (начало тела, конец тела, условие).
 
@@ -9596,10 +9650,11 @@ def _exiting_spans(if_blocks: list, lo: int, hi: int, body: str) -> list:
         if be <= lo or be > hi:
             continue
         blk = body[ce:be]
-        exits = bool(re.match(r"\s*\{?\s*(return|break|continue)\b", blk))
-        if not exits and blk.lstrip().startswith("{"):
-            _stmts = [s.strip() for s in re.split(r"[;}\n]", blk.lstrip()[1:]) if s.strip()]
-            exits = bool(_stmts) and bool(re.match(r"(return|break|continue)\b", _stmts[-1]))
+        # ДЕФЕКТ #695: выход засчитывается, только если он БЕЗУСЛОВНЫЙ
+        # (последний оператор на глубине 0). Прежний разбор смотрел на
+        # последний оператор ВООБЩЕ и принимал вложенный `return` под
+        # внутренним `if` за безусловный выход из блока.
+        exits = _clike_block_unconditionally_exits(blk)
         if exits:
             spans.append((ce, be))
     for (_ce, _be, _c, _e) in if_blocks:
@@ -11157,11 +11212,16 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
             # `{ printf(...); if (x) return; }` даёт последний оператор
             # `if (x) return`, он НЕ совпадает с шаблоном — гарда нет (пропуск
             # лучше выдуманного ограничения, урок #178/#183).
+            # ДЕФЕКТ #695 (нашёл прогон по `libpng`, `pngset.c::check_location`):
+            # здесь текст блока делился по `[;}\n]`, и `return` НА ОТДЕЛЬНОЙ
+            # СТРОКЕ под ВНУТРЕННИМ `if` оказывался «последним оператором»:
+            #     if (num_chunks_in <= 0) { if (num_chunks_in == 0) return; }
+            #     if (num_chunks_in < 0) …        <- ЖИВАЯ ветвь, объявлялась мёртвой
+            # Комментарий #580 обещал, что вложенность безопасна, но деление по
+            # `\n` ломало это обещание. Теперь выход засчитывается ТОЛЬКО когда
+            # последний оператор на ГЛУБИНЕ 0 — `return`/`break`/`continue`/`goto`.
             if not exits and _blk.lstrip().startswith("{"):
-                _inner = _blk.lstrip()[1:]
-                _stmts = [s.strip() for s in re.split(r"[;}\n]", _inner) if s.strip()]
-                if _stmts:
-                    exits = bool(re.match(r"(return|break|continue)\b", _stmts[-1]))
+                exits = _clike_block_unconditionally_exits(_blk)
             # ДЕФЕКТ #318: запоминаем ГРАНИЦЫ блока, чтобы позже вычислить
             # условия ПО ПОЗИЦИИ, а не накоплением «только not cond».
             # ДЕФЕКТ #318: блок регистрируется ВСЕГДА — условие действует
