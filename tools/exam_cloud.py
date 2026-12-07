@@ -103,7 +103,7 @@ def llm(model: str, messages: list, tools: list | None = None,
 
 def code_of(text: str) -> str:
     """Вытащить python-блок из ответа модели (или вернуть как есть)."""
-    m = re.findall(r"```(?:python)?\s*(.*?)```", text or "", re.S)
+    m = re.findall(r"```(?:python|c|rust|rs|go|zig|ts)?\s*(.*?)```", text or "", re.S)
     return (m[0] if m else (text or "")).strip() + "\n"
 
 
