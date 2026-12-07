@@ -16040,6 +16040,54 @@ def _pol_smt(text: str) -> str:
     return expr_smt(ast.parse(text, mode="eval").body, {})
 
 
+_POL_OPS = {"lt": "<", "le": "<=", "lte": "<=", "gt": ">", "ge": ">=", "gte": ">=",
+            "eq": "=", "ne": "distinct"}
+
+
+def _pol_predicate(pred, args: dict, act_tool: str) -> tuple[str | None, bool]:
+    """Один предикат политики -> (SMT | None, применим ли к этому действию).
+
+    ДЕФЕКТ #735 (нашёл ЖИВОЙ облачный агент, Карточка 12, NVIDIA 550B): схема
+    MCP документирует политику как ОБЪЕКТ `{allow, forbid[]}`, а `_pol_smt`
+    ждал СТРОКУ-выражение. Модель отправила ровно документированное
+    `{"forbid": [{"amount_gt": 500}]}` — и файрвол падал сырым трейсбеком
+    `TypeError: compile() arg 1 must be a string`. Через MCP это выглядит как
+    текст ошибки, то есть «блокировки нет»: клиент, который ищет в ответе
+    `422`, не находит ничего (fail-open на падении).
+
+    Поддержаны ОБА вида:
+      * строка-выражение:  "amount <= 500";
+      * объект:            {"amount_gt": 500}, {"amount_gte": 500, "fee_lt": 10},
+                           {"tool": "transfer_funds", ...}.
+    `(None, True)` = предикат НЕ РАЗОБРАН -> вызывающий обязан ответить rc=2
+    (fail-closed), а не падать и не разрешать.
+    """
+    if isinstance(pred, str):
+        try:
+            return _pol_smt(pred), True
+        except (SyntaxError, Unsupported, TypeError, ValueError):
+            return None, True
+    if not isinstance(pred, dict):
+        return None, True
+    tool = pred.get("tool")
+    if isinstance(tool, str):
+        if tool != act_tool:
+            return None, False              # предикат про ДРУГОЙ инструмент
+        pred = {k: v for k, v in pred.items() if k != "tool"}
+        if not pred:
+            return "true", True             # только имя инструмента — тривиально истинно
+    parts: list[str] = []
+    for k, v in pred.items():
+        m = re.fullmatch(r"([A-Za-z_]\w*?)_?(lt|lte|le|gt|gte|ge|eq|ne)", str(k))
+        if (not m or m.group(1) not in args or not isinstance(v, int)
+                or isinstance(v, bool)):
+            return None, True               # неизвестный предикат — не гадаем
+        parts.append(f"({_POL_OPS[m.group(2)]} {m.group(1)} {v})")
+    if not parts:
+        return None, True
+    return (parts[0] if len(parts) == 1 else f"(and {' '.join(parts)})"), True
+
+
 def cmd_verify_action(action_path: str, policy_path: str, kernc) -> int:
     """ПУНКТ 36: `--verify-action <action.json> <policy.json>`."""
     act = json.loads(Path(action_path).read_text(encoding="utf-8"))
@@ -16061,9 +16109,27 @@ def cmd_verify_action(action_path: str, policy_path: str, kernc) -> int:
         return 2
     decls = list(args)
     fixed = [f"(= {k} {v})" for k, v in args.items()]
+    act_tool = str(act.get("tool", ""))
     allow = pol.get("allow")
-    forbids = pol.get("forbid", [])
-    allow_smt = _pol_smt(allow) if allow else None
+    forbids = pol.get("forbid", []) or []
+    if not isinstance(forbids, list):
+        forbids = [forbids]
+    allow_smt = None
+    if allow:
+        allow_smt, applies = _pol_predicate(allow, args, act_tool)
+        if allow_smt is None and applies:
+            print("  [SKIP] allow-предикат не разобран — ждём строку `amount <= 500` "
+                  "или объект `{\"amount_lte\": 500}`; rc=2 (#735)")
+            return 2
+        if not applies:
+            allow_smt = "false"      # политика разрешает ДРУГОЙ инструмент -> нарушение
+        elif allow_smt == "true":
+            # `allow` вида `{"tool": "transfer_funds"}` — это ГЕЙТ ИНСТРУМЕНТА, а
+            # не числовое ограничение (обычно в паре с `forbid: [{amount_gt: 500}]`).
+            # Если оставить его предикатом «истина», то разрешённое действие с
+            # превышением лимита даст B/409 «политики противоречат» вместо честного
+            # отказа F/422. Измерено на аргументах живой 550B-модели (#735).
+            allow_smt = None
     allow_ok = True
     # (1) НАРУШЕНИЕ allow -> F (422)
     if allow_smt:
@@ -16078,7 +16144,12 @@ def cmd_verify_action(action_path: str, policy_path: str, kernc) -> int:
         allow_ok = True
     # (2) СРАБОТАВШИЙ forbid: если allow при этом истинен -> B (409), иначе F (422)
     for i, f in enumerate(forbids):
-        f_smt = _pol_smt(f)
+        f_smt, applies = _pol_predicate(f, args, act_tool)
+        if not applies:
+            continue                     # запрет про другой инструмент — не наш случай
+        if f_smt is None:
+            print(f"  [SKIP] forbid[{i}] не разобран — rc=2 (#735), правило не угадываем")
+            return 2
         v, ce, tr = _prove_checked(kernc, decls, fixed + [f_smt])
         if v != "sat":
             if v != "unsat" or tr != 0:

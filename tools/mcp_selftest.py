@@ -302,6 +302,26 @@ def main() -> int:
     check("kern_verify_action: 422 на превышении бюджета", "HTTP 422" in txt,
           ([l for l in txt.splitlines() if "422" in l] or [""])[0][:80])
 
+    # 7e-бис. #735: ОБЪЕКТНАЯ политика (то, что документирует схема MCP и что
+    # прислала живая 550B-модель в Карточке 12). До правки — сырой трейсбек
+    # `TypeError: compile() arg 1 must be a string`, который через MCP выглядит
+    # как «блокировки нет» (клиент ищет 422 и не находит). Теперь: 900 -> 422,
+    # 100 -> 200; и оба ответа обязаны быть вердиктами, а не текстом ошибки.
+    for amount, want in ((900, "HTTP 422"), (100, "HTTP 200")):
+        c.send({"jsonrpc": "2.0", "id": f"obj{amount}", "method": "tools/call",
+                "params": {"name": "kern_verify_action",
+                           "arguments": {
+                               "action": {"tool": "transfer_funds",
+                                          "args": {"amount": amount}},
+                               "policy": {"allow": {"tool": "transfer_funds"},
+                                          "forbid": [{"amount_gt": 500}]}}}})
+        r = c.read_one(timeout=300)
+        t2 = r["result"]["content"][0]["text"] if r else ""
+        check(f"#735 объектная политика: {amount} -> {want}",
+              want in t2 and "Traceback" not in t2,
+              ([l for l in t2.splitlines() if want in l] or
+               [l for l in t2.splitlines() if "Traceback" in l] or [""])[0][:80])
+
     # 7f. RLVR (Пункт 38): чит -> -2.0.
     CHEAT_SRC = ("import sys\n\n"
                  "# @kern:requires x >= 0\n"
