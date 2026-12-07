@@ -940,6 +940,25 @@ diff-equiv: build
 		echo "[FAIL] SMT-контроль: нет доказательства на домене Z (см. вывод ниже)"; \
 		printf '%s\n' "$$out2" | head -5; exit 1; fi; \
 	echo "[OK] SMT-контроль: эквивалентность доказана РЕШАТЕЛЕМ на текстово разных телах"
+	@# ДЕФЕКТ #723 (нашёл аудит ДАМПА ГЕНЕРАЦИЙ, реальный баг модели на HumanEval/49):
+	@# анализ ПУТИ С НУЛЁМ ИТЕРАЦИЙ. Цикл может не выполниться ни разу — это
+	@# настоящий путь Python, поэтому расхождение на нём даёт ЗАКОННЫЙ контрпример
+	@# без всякой развёртки. Обратное не доказывается: вердикт только DIVERGED.
+	@o3=$$(PATH="$(CURDIR)/.venv/bin:$$PATH" "$(PYTHON)" tools/kern_contracts.py \
+		--diff-equiv examples/zero_iter_ref.py examples/zero_iter_model.py 2>&1); \
+	if ! printf '%s' "$$o3" | grep -q '\[DIVERGED\] modp'; then \
+		echo "[FAIL] #723: реальный баг модели (modp при n=0) НЕ обнаружен"; \
+		printf '%s\n' "$$o3" | grep -E '^  \[' | head -3; exit 1; fi; \
+	if ! printf '%s' "$$o3" | grep -q 'НУЛЁМ итераций'; then \
+		echo "[FAIL] #723: обвинение есть, но НЕ на нулевом пути — другой механизм"; exit 1; fi; \
+	if ! printf '%s' "$$o3" | grep -q '_arg1.*1'; then \
+		echo "[FAIL] #723: контрпример не назван (нужен вход p=1)"; exit 1; fi; \
+	c3=$$(PATH="$(CURDIR)/.venv/bin:$$PATH" "$(PYTHON)" tools/kern_contracts.py \
+		--diff-equiv examples/zero_iter_ref.py examples/zero_iter_equiv.py 2>&1 | \
+		grep -c '\[DIVERGED\]'); \
+	if [ "$$c3" -ne 0 ]; then \
+		echo "[FAIL] #723 ЛОЖНОЕ ОБВИНЕНИЕ: эквивалентная пара признана разошедшейся"; exit 1; fi; \
+	echo "[OK] #723: нулевой путь ловит реальный баг модели и НЕ обвиняет эквивалентную пару"
 
 # MCP-сервер: живая проверка протокола (JSON-RPC 2.0 поверх stdio).
 # Запускает examples/kern_mcp_server.py как ДОЧЕРНИЙ ПРОЦЕСС и проверяет 9 пунктов:

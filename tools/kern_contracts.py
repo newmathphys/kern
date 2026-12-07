@@ -245,6 +245,13 @@ def _replay_soft(exc: BaseException, where: str = "replay") -> None:
 # доказательства корректности. Поэтому SAT-контрпример обязан подтвердиться
 # ЖИВЫМ вызовом (Live Replay) — иначе он не считается нарушением (#206).
 _UNROLL_K: list = [max(1, int(os.environ.get("KERN_UNROLL_K", "2")))]
+# ДЕФЕКТ #723 (нашёл аудит дампа генераций, `HumanEval/49 modp`): АНАЛИЗ ПУТИ
+# С НУЛЁМ ИТЕРАЦИЙ. Цикл в Python может не выполниться НИ РАЗУ, и это
+# НАСТОЯЩИЙ путь исполнения. Если на нём две версии функции дают разное, то
+# контрпример ЗВУЧИМ (никакой развёртки, никаких «K шагов»). Обратное НЕ верно:
+# UNSAT на этом пути ничего не доказывает — поэтому вердикт по нему даётся
+# ТОЛЬКО как `[DIVERGED]`, никогда как EQUIVALENT.
+_SKIP_LOOPS: list = [False]
 # ДЕФЕКТ #610: разрешение НЕЛИНЕЙНОЙ арифметики (QF_NIA) по режимам.
 _ALLOW_NIA: list = [False]   # включается в --loops/--state-inv
 # ДЕФЕКТ #614: имена, которые меняет ВЛОЖЕННЫЙ цикл (для звукого пропуска).
@@ -827,6 +834,9 @@ def body_smt(stmts, env: dict) -> str:
             # только из-за строчки `import` в начале файла).
             continue
         if isinstance(st, ast.While):
+            # #723: анализ пути с НУЛЁМ итераций (sound только для SAT).
+            if _SKIP_LOOPS[0]:
+                continue
             # ОГРАНИЧЕННАЯ РАЗВЁРТКА (CBMC/Kani-стиль): K копий `if cond: body`
             # подряд. Это НЕДО-аппроксимация: годится для поиска контрпримеров,
             # но не для доказательства. SAT-контрпример обязан подтвердиться
@@ -841,6 +851,9 @@ def body_smt(stmts, env: dict) -> str:
             ]
             return body_smt(copies + stmts[i + 1:], env)
         if isinstance(st, ast.For):
+            # #723: ноль итераций — реальный путь исполнения (sound для SAT).
+            if _SKIP_LOOPS[0]:
+                continue
             # `for v in range(<константы>)` разворачивается так же (K копий
             # присваивания счётчика + тело). Не-range итераторы — честный отказ.
             it = st.iter
@@ -1664,7 +1677,7 @@ def _parse_bodies_clike(path: Path):
     return out
 
 
-def parse_bodies(path: Path):
+def parse_bodies(path: Path, skip_loops: bool = False):
     """Все функции файла БЕЗ контракта: (имя, params, body_smt, строка, unrolled).
 
     Нужна для УЛУЧШЕНИЯ №3 (`--diff-equiv`): эквивалентность рефакторинга
@@ -1681,6 +1694,14 @@ def parse_bodies(path: Path):
     if path.suffix in CLIKE_EXT:
         return _parse_bodies_clike(path)
     _PY_SKIP_REASONS.clear()
+    _SKIP_LOOPS[0] = skip_loops
+    try:
+        return _parse_bodies_py(path)
+    finally:
+        _SKIP_LOOPS[0] = False
+
+
+def _parse_bodies_py(path: Path):
     src = path.read_text(encoding="utf-8", errors="replace")
     tree = ast.parse(src)
     # ШАГ 1: тот же реестр, что в `parse_file`. БЕЗ него вызов хелпера уходил в
@@ -3898,6 +3919,20 @@ def cmd_diff_equiv(old_file: str, new_file: str, kernc) -> int:
     a = {n: (p, b, ln, u) for n, p, b, ln, u in parse_bodies(Path(old_file))}
     b2 = {n: (p, b, ln, u) for n, p, b, ln, u in parse_bodies(Path(new_file))}
     common = [n for n in a if n in b2]
+    # ДЕФЕКТ #723: функция могла вообще не разобраться обычным путём («путь без
+    # return» из-за цикла), но её ПУТЬ С НУЛЁМ ИТЕРАЦИЙ разбирается. Такие имена
+    # тоже сравниваем — но вердикт по ним бывает ТОЛЬКО [DIVERGED] (см. ниже).
+    try:
+        _ZERO_A = {n: (p, b, ln, u)
+                   for n, p, b, ln, u in parse_bodies(Path(old_file), skip_loops=True)}
+        _ZERO_B = {n: (p, b, ln, u)
+                   for n, p, b, ln, u in parse_bodies(Path(new_file), skip_loops=True)}
+    except (SyntaxError, OSError):
+        _ZERO_A = _ZERO_B = {}
+    for _nz in _ZERO_A:
+        if _nz in _ZERO_B and _nz not in common:
+            common.append(_nz)
+    common.sort()
     if not common:
         print("[!] нет одноимённых функций в подмножестве — сравнивать нечего")
         # ДЕФЕКТ #361: пустой список обязан называть ПРИЧИНУ. Иначе C-файл с
@@ -3914,6 +3949,28 @@ def cmd_diff_equiv(old_file: str, new_file: str, kernc) -> int:
         return 2
     diverged = same = unknown = unverified = tool_errors = 0
     for name in sorted(common):
+        if name not in a or name not in b2:
+            # #723: обычный разбор функцию отбросил — сравниваем ТОЛЬКО путь с
+            # нулём итераций. Здесь законен единственный вердикт: SAT -> DIVERGED;
+            # иначе — честный UNKNOWN (никакого EQUIVALENT).
+            _za, _zb = _ZERO_A.get(name), _ZERO_B.get(name)
+            if _za and _zb and _za[0] == _zb[0]:
+                _outz, _rcz = "", 1
+                _rcz, _outz = run_kernc(
+                    kernc, diff_equiv_smt(_za[0], _za[1], _zb[1]),
+                    query_kind="equivalence")
+                if classify_prove(_rcz, _outz) == "diverged":
+                    _ce = parse_counterexample(_outz)
+                    print(f"  [DIVERGED] {name}: расходятся на пути с НУЛЁМ итераций "
+                          f"цикла — реальный путь исполнения, развёртки нет (#723)"
+                          + (f"; [КОНТРПРИМЕР] {_ce}" if _ce else ""))
+                    diverged += 1
+                    continue
+            print(f"  [UNKNOWN] {name}: обычный разбор отбросил тело "
+                  f"(цикл/хвост), а путь с нулём итераций расхождения не дал — "
+                  f"эквивалентность НЕ доказывается (#723)")
+            unknown += 1
+            continue
         pa, ba, _ln, ua = a[name]
         pb, bnew, _ln2, ub = b2[name]
         if pa != pb:
@@ -3942,6 +3999,34 @@ def cmd_diff_equiv(old_file: str, new_file: str, kernc) -> int:
         # такое как «агент сломал поведение» было бы ложным обвинением.
         # Идентичный текст функции — достаточное условие эквивалентности на уровне
         # этой проверки (окружение она не сравнивает), решатель не нужен.
+        # ДЕФЕКТ #723: ПУТЬ С НУЛЁМ ИТЕРАЦИЙ — отдельная, СТРОГО звучимая проверка.
+        # Цикл может не выполниться ни разу: это настоящий путь исполнения Python,
+        # и если на нём версии расходятся, контрпример реален (никакой развёртки).
+        # Обратное НЕ доказывается, поэтому исход возможен ровно один:
+        #   SAT  -> [DIVERGED] (законный контрпример, подтверждается исполнением);
+        #   иначе -> молча продолжаем обычной логикой (никакого EQUIVALENT).
+        # ЗАЧЕМ: `HumanEval/49 modp` (решение модели проходит штатные тесты, но
+        # при n=0 возвращает 1 вместо 0) раньше выпадал с «путь без return».
+        try:
+            _z = {n2: (pz, bz, _lz, _uz)
+                  for n2, pz, bz, _lz, _uz in parse_bodies(Path(old_file), skip_loops=True)}
+            _zw = {n2: (pz, bz, _lz, _uz)
+                   for n2, pz, bz, _lz, _uz in parse_bodies(Path(new_file), skip_loops=True)}
+        except (SyntaxError, OSError):
+            _z = _zw = {}
+        if name in _z and name in _zw:
+            _pz, _bz_o, _l1, _ = _z[name]
+            _pz2, _bz_n, _l2, _ = _zw[name]
+            if _pz == _pz2:
+                _rc_z, _out_z = run_kernc(
+                    kernc, diff_equiv_smt(_pz, _bz_o, _bz_n), query_kind="equivalence")
+                if (_out_z or "").strip().startswith(("sat", "SAT")):
+                    _ce = parse_counterexample(_out_z)
+                    print(f"  [DIVERGED] {name}: расходятся на пути с НУЛЁМ итераций "
+                          f"цикла (это реальный путь исполнения, #723)"
+                          + (f"; [КОНТРПРИМЕР] {_ce}" if _ce else ""))
+                    diverged += 1
+                    continue
         if (re.sub(r"\s+", " ", ba).strip()
                 == re.sub(r"\s+", " ", bnew).strip()):
             print(f"  [EQUIVALENT] {name}: тело идентично — проверка ДО решателя "
