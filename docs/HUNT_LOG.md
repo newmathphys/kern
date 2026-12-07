@@ -677,3 +677,45 @@ variable), `stb_truetype.h` 2 (unchanged). Gate `xray-precision`: 24 → **28** 
 **The lesson that cost one revert:** "find the argument's type" is not a substring search but a
 COMPUTATION OF FUNCTION BOUNDARIES. The first version produced `domain: None` and was reverted
 honestly.
+
+## 2026-12-07 — AI-agent guardrail: three corpora, zero false accusations, model domain is the wall
+
+After the C parser was frozen (`--xray` at `clean 0 / buggy 35/35`) the hunting moved to
+`--diff-equiv`, the product's headline: prove that a refactor did not change behaviour.
+Three corpora were measured; the numbers below are the report, not a claim of a trophy.
+
+**1. GitHub PRs written by agents (111 PRs / 90 repositories).**
+Collection was diversified on purpose: quota of 2 PRs per repo, agent markers
+(`Co-authored-by: Claude`, `Generated with Claude Code`, `Copilot`, `aider`,
+`devin-ai-integration`), date windows, and `is:merged status:success`.
+The first attempt without the quota returned **28 PRs in a row from one** `microsoft/apm`.
+Result: **12 checkable pairs, 2 proven equivalent, 10 unprovable, 0 divergences.**
+Zero false accusations on wild code — that is the quality number, and it is the one that
+matters: a guardrail that cries wolf is worse than no guardrail.
+
+**2. Benchmark canonical repairs (HumanEval vs HumanEval+, 164 tasks).**
+EvalPlus rewrote **155 of 164** canonical solutions; the OFFICIAL original test suite passes
+on both versions, which is exactly why the extended tests exist. Result over the 155 changed
+pairs: **10 proven equivalent, 145 unprovable, 0 divergences.** The 10 proofs are on real
+benchmark code, not on our fixtures — the prover works outside its own test set.
+
+**3. Funnel diagnostic (where the corpus actually dies).**
+Over 50 PRs / 24 files: **23 files had changed `def`s**, but only **1** of the changed
+functions was pure (no `self.`, no calls). Turning `self.attr` reads into extra parameters
+(**measured ×8**: 1 → 8 checkable pairs per 40 PRs, `self.limit` → `self_limit`) recovered
+part of it, but the rest stall on strings, dicts and containers.
+
+**The wall, named precisely.** In all three corpora the binding constraint is the **int-only
+model**, not the corpus size: 145/155 and 10/12 unprovable pairs are excluded by the theory,
+not by the search. Extending the core to `str`/`list` (equality, `len`, concatenation,
+indexing) is therefore the next honest engineering step, and it is a *bounded* one; hunting
+for more PRs without it would only produce better statistics about `UNKNOWN`.
+
+**Instrument defects this pass found (all fixed, all with two-sided controls):**
+#720 — `--diff-equiv` accused functions the agent had not touched (identical bodies were
+compared through two independent havocs; found on a real PR, `microsoft/apm#5821`, 4 of 4
+accusations false); #721 — the positive control never exercised the solver, so a tool that
+"always DIVERGED" would have passed the gate (now an equivalent pair with DIFFERENT text must
+be proven on the Z3 domain, and the early-exit verdict is rejected); #722 — artifacts were
+generated BEFORE the commit, while `code_hash` is computed over the tracked set, so the
+scorecard went stale the moment the new files landed.
