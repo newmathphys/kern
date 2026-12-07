@@ -968,6 +968,16 @@ diff-equiv: build
 	if [ "$$c4" -ne 0 ]; then \
 		echo "[FAIL] #723 ФАНТОМ: предусловие пустоты не сработало — обвинение на нулевом пути"; exit 1; fi; \
 	echo "[OK] #723-фантом: предусловие пустоты исключает несуществующее расхождение"
+	@# КЛАСС #206/#725 (нашёл аудит дампа: HumanEval/150 `x_or_y`): абстракция
+	@# `_havoc_k` (вложенный def с генератором) давала ЛОЖНОЕ обвинение на нулевом
+	@# пути — два независимых havoc всегда «различны». EvalPlus считает это
+	@# решение верным (`plus_status=pass`), Python подтверждает.
+	c5=$$(PATH="$(CURDIR)/.venv/bin:$$PATH" "$(PYTHON)" tools/kern_contracts.py \
+		--diff-equiv examples/havoc_guard_ref.py examples/havoc_guard_model.py 2>&1 | \
+		grep -c '\[DIVERGED\]'); \
+	if [ "$$c5" -ne 0 ]; then \
+		echo "[FAIL] #725 ЛОЖНОЕ ОБВИНЕНИЕ: верное решение обвинено из-за _havoc_k"; exit 1; fi; \
+	echo "[OK] #725: абстракция вызова (_havoc_k) НЕ рождает обвинения"
 
 
 # MCP-сервер: живая проверка протокола (JSON-RPC 2.0 поверх stdio).

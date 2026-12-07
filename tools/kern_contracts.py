@@ -4005,7 +4005,13 @@ def cmd_diff_equiv(old_file: str, new_file: str, kernc) -> int:
             # нулём итераций. Здесь законен единственный вердикт: SAT -> DIVERGED;
             # иначе — честный UNKNOWN (никакого EQUIVALENT).
             _za, _zb = _ZERO_A.get(name), _ZERO_B.get(name)
-            if _za and _zb and _za[0] == _zb[0]:
+            # КЛАСС #206: `_havoc_k` — НЕОГРАНИЧЕННАЯ абстракция вызова. Два
+            # независимых havoc всегда «различны», поэтому обвинение по ним —
+            # ЛОЖНОЕ. ИЗМЕРЕНО (HumanEval/150 `x_or_y`, решение модели): вложенный
+            # `def is_prime` с генератором стал `_havoc_1`, и нулевой путь
+            # «доказал» расхождение, которого в Python нет (EvalPlus: plus=pass).
+            if _za and _zb and _za[0] == _zb[0] \
+                    and "_havoc_" not in _za[1] and "_havoc_" not in _zb[1]:
                 _outz, _rcz = "", 1
                 _prem = _ZA_CONDS.get(name, []) + _ZB_CONDS.get(name, [])
                 _rcz, _outz = run_kernc(
@@ -4069,7 +4075,7 @@ def cmd_diff_equiv(old_file: str, new_file: str, kernc) -> int:
         if name in _z and name in _zw:
             _pz, _bz_o, _l1, _ = _z[name]
             _pz2, _bz_n, _l2, _ = _zw[name]
-            if _pz == _pz2:
+            if _pz == _pz2 and "_havoc_" not in _bz_o and "_havoc_" not in _bz_n:
                 _prem2 = _ZA_CONDS.get(name, []) + _ZB_CONDS.get(name, [])
                 _rc_z, _out_z = run_kernc(
                     kernc, diff_equiv_smt(_pz, _bz_o, _bz_n, premises=_prem2),
