@@ -15874,8 +15874,39 @@ def _mcp_tool_hash(tool: dict) -> str:
 
 
 def cmd_audit_mcp(schema_path: str, lock_path: str | None) -> int:
-    """ПУНКТ 33: `--audit-mcp <schema.json> [--mcp-lock <lock.json>]`."""
-    data = json.loads(Path(schema_path).read_text(encoding="utf-8"))
+    """ПУНКТ 33: `--audit-mcp <schema.json|каталог> [--mcp-lock <lock.json>]`.
+
+    ДЕФЕКТ #734 (найдено на charmbracelet/crush): путь-КАТАЛОГ ронял инструмент
+    `IsADirectoryError` с трейсбеком и `rc=1` — это не вердикт, а сбой чужого
+    API, и в CI он читается как «что-то упало» без имени причины. Правило
+    проекта (#730): состояние обязано быть НАЗВАННЫМ — «чисто» / «НАРУШЕНО» /
+    «НЕ ПРОВЕРЕНА». Поэтому каталог теперь означает «проверить все *.json в нём
+    рекурсивно», а любой сбой чтения — `rc=2` с причиной.
+    """
+    root = Path(schema_path)
+    try:
+        if root.is_dir():
+            targets = sorted(p for p in root.rglob("*.json")
+                             if ".git" not in p.parts and "node_modules" not in p.parts)
+            if not targets:
+                print(f"  [!] в каталоге {root} нет ни одного *.json — НЕ ПРОВЕРЕНА")
+                return 2
+            worst = 0
+            parsed_any = 0
+            for t in targets:
+                rc_t = cmd_audit_mcp(str(t), lock_path)
+                parsed_any += 1 if rc_t != 2 else 0
+                worst = max(worst, rc_t)
+            if parsed_any == 0:
+                print(f"  [!] ни в одном из {len(targets)} файлов нет tools[] — "
+                      f"НЕ ПРОВЕРЕНА (#730)")
+                return 2
+            return worst
+        data = json.loads(root.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        print(f"  [!] схема НЕ ПРОЧИТАНА: {root}: {e} — НЕ ПРОВЕРЕНА")
+        print("      fail-closed: «чисто» не выдаётся, пока схема не разобрана (#734)")
+        return 2
     tools = data.get("tools", data if isinstance(data, list) else [])
     findings: list[str] = []
     for t in tools:
