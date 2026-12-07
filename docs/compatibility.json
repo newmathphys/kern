@@ -1,6 +1,6 @@
 {
  "schema": "kern.compatibility/1",
- "generated_at": "2026-12-07T14:00:50Z",
+ "generated_at": "2026-12-07T14:05:59Z",
  "generator": "tools/env_snapshot.py",
  "have": {
   "z3": true,

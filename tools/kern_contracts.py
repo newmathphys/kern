@@ -8791,6 +8791,43 @@ def _clike_caller_union_domain(fname: str, params: list, decl: dict,
     return out or None
 
 
+def _clike_guard_body_at(body: str, pos: int) -> tuple | None:
+    """(начало, конец) ТЕЛА конструкции, в чьём УСЛОВИИ лежит `pos`, или None.
+
+    ДЕФЕКТ #693 (нашёл `libpng/pngrutil.c`, `png_handle_iTXt`): правило #190
+    брало ЛЮБОЕ `var <= len/size` и ЛЮБОЕ `[var]` в функции и связывало их.
+    ИЗМЕРЕНО: `if (compressed == 0 && prefix_length <= length)
+    uncompressed_length = length - prefix_length;` охраняет ВЫЧИТАНИЕ, а
+    `buffer[prefix_length]` читается в циклах выше под `< length` — обвинение
+    ложное. Границей индекса может быть только та конструкция, в чьём условии
+    стоит само `<=`.
+    """
+    for m in re.finditer(r"\b(?:if|for|while)\s*\(", body):
+        p = m.end() - 1
+        q = _clike_match_paren(body, p)
+        if q < 0 or not (p < pos < q):
+            continue
+        k = q + 1
+        while k < len(body) and body[k] in " \t\r\n":
+            k += 1
+        if k < len(body) and body[k] == "{":
+            e = _clike_match_brace(body, k)
+            if e > 0:
+                return (k, e)
+        e = body.find(";", k)
+        if e > 0:
+            return (k, e)
+    return None
+
+
+def _clike_index_guarded_by_cond(body: str, cond_pos: int, var: str) -> bool:
+    """Индексируется ли `var` ВНУТРИ тела конструкции с условием в `cond_pos`."""
+    blk = _clike_guard_body_at(body, cond_pos)
+    if blk is None:
+        return False
+    return bool(re.search(rf"\[\s*{re.escape(var)}\s*\]", body[blk[0]:blk[1]]))
+
+
 def _clike_param_ranges(praw: str) -> dict:
     """Диапазоны параметров по их объявленным типам (Zig/Rust/Go/C/TS)."""
     out: dict = {}
@@ -11867,6 +11904,20 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
                 continue
             if not _mentions_param(lname, params):
                 continue  # длина не из входа — не наш случай
+            # ДЕФЕКТ #693 (нашёл `libpng/pngrutil.c`, `png_handle_iTXt`, 1-я находка
+            # прогона по 65 функциям): связка «`var <= len` где угодно» + «`[var]`
+            # где угодно» даёт ЛОЖНОЕ обвинение, когда `<=` охраняет ВЫЧИТАНИЕ
+            # (`length - prefix_length`), а индекс читается в другой конструкции
+            # под `< length`. Границей индекса может быть только та конструкция,
+            # в чьём УСЛОВИИ стоит `<=`.
+            if not _clike_index_guarded_by_cond(body, gm.start(), var):
+                if skip_why is not None:
+                    _why693 = (f"`{var} <= {lname}` не охраняет индексацию `{var}` "
+                               f"в той же конструкции (сравнение для вычитания?) — "
+                               f"обвинение не выносится (#693)")
+                    if _why693 not in skip_why:
+                        skip_why.append(_why693)
+                continue
             # ДЕФЕКТ #523 (НАЙДЕНО T4 на ПОЛНОМ `redis/src`): разработчик мог
             # ЗАЯВИТЬ отношение АССЕРТОМ. ИЗМЕРЕНО на `iothread.c`:
             #   serverAssert(start >= 1 && end < server.io_threads_num && start <= end);
