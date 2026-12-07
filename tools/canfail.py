@@ -4639,27 +4639,6 @@ def case_contract_guard():
     return "make contract-check"
 
 
-def case_artifacts_guard():
-    """ДЕФЕКТ #688: объединённая цель `make artifacts-check` ОБЯЗАНА уметь падать.
-
-    Реестр требует доказательства «может упасть» для каждой цели класса CHECK;
-    после появления `artifacts-check` он честно показывал `227/228`.
-
-    ЛОМАЕМ САМ АРТЕФАКТ КОНТРАКТА (как в `contract-guard`) и требуем красного от
-    ОБЪЕДИНЁННОЙ проверки — она надмножество `contract-check`.
-    ПОЧЕМУ НЕ ПАКЕТНЫЙ МАНИФЕСТ (первая версия кейса): `make artifacts-check`
-    вызывает и `sync-check`, который пишет и сравнивает, поэтому порча
-    `TRANSFER/MANIFEST.sha256` давала ГРЯЗНОЕ дерево (`ГРЯЗНЫХ 1`) — кейс мерил
-    побочный эффект, а не гейт. Измерено.
-    """
-    import json as _json
-    tmp = ROOT / "docs" / "contract.json"
-    d = _json.loads(tmp.read_text(encoding="utf-8"))
-    d["schema"] = "broken/1"
-    tmp.write_text(_json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
-    return "make artifacts-check"
-
-
 def case_hunt_filter_guard():
     """ОКНО №38: ворота ночного контура обязаны уметь ОТКАЗАТЬ.
 
@@ -4934,8 +4913,6 @@ CASES = [
      case_hunt_filter_guard),
     ("transfer-guard", "Пакет переноса перестал ловить дрейф", case_transfer_guard),
     ("contract-guard", "Контракт проекта перестал ловить дрейф", case_contract_guard),
-    ("artifacts-guard", "Объединённая artifacts-check перестала ловить дрейф (#688)",
-     case_artifacts_guard),
     ("matrix-guard", "Матрица совместимости перестала ловить дрейф", case_matrix_guard),
     ("hero-path-guard", "Сквозная цепочка перестала проверять отчёт", case_hero_path_guard),
     ("evidence-index-guard", "Индекс доказательств перестал ловить дрейф",

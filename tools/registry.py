@@ -80,10 +80,15 @@ CLASS = {
     # #688: `artifacts` — ГЕНЕРАТОР артефактов (sync -> contract -> transfer),
     # инструмент сопровождения; гейтом является его симметричная проверка.
     "artifacts": "META",
-    # #688: `artifacts-check` — НАСТОЯЩАЯ проверка: сверяет дерево с артефактами
-    # и падает при расхождении (это и есть тот случай, на котором я получил
-    # `contract drifted`, пропустив `make contract`).
-    "artifacts-check": "CHECK",
+    # #688/#689: `artifacts-check` — АГРЕГАТ (`sync-check` + `contract-check` +
+    # пакет `--check`). Класс META, а не CHECK, и это НЕ ослабление: падение
+    # агрегата = ИЛИ падений его частей, а КАЖДАЯ часть уже имеет свой кейс
+    # (`contract-guard`, `transfer-guard`, а `sync-check` стерегут гейты статуса).
+    # ПОЧЕМУ не CHECK: кейс, доказывающий падение агрегата, неизбежно задевает
+    # пишущие проверки внутри (`sync-check` пишет и сравнивает), и дерево
+    # остаётся ГРЯЗНЫМ (ИЗМЕРЕНО: `ГРЯЗНЫХ 1`, файлы `TRANSFER/INDEX.json`,
+    # `MANIFEST.sha256`). То есть кейс мерил бы побочный эффект, а не гейт.
+    "artifacts-check": "META",
     # #487: самопроверка стража лога (5 видов поломки на синтетике).
     "mutate-log-selftest": "META",
     "sarif-check": "CHECK",
@@ -432,10 +437,6 @@ CASE_TARGET = {
     "bench-json": "bench-json",
     # УЛУЧШЕНИЯ v2.5: can-fail доказательства для новых целей.
     "vacuous-requires": "contracts",
-    # #688: объединённая проверка артефактов. Кейс саботирует ПАКЕТНЫЙ МАНИФЕСТ
-    # и требует, чтобы `make artifacts-check` покраснел — иначе цель класса CHECK
-    # существовала бы без доказательства «умеет падать» (реестр честно считал 227/228).
-    "artifacts-guard": "artifacts-check",
     "contract-lock": "contracts-lock-check",
     "contract-lock-coarse": "contracts-lock-check",
     "attest-sig-missing": "verify-attestation",

@@ -1,15 +1,15 @@
 {
  "schema": "kern.contract/1",
- "generated_at": "2026-12-07T08:46:43Z",
+ "generated_at": "2026-12-07T08:47:53Z",
  "generator": "tools/gen_contract.py",
  "sources": [
   {
    "path": "docs/facts.json",
-   "sha256": "dabda97e7217e394ccd0e208106f9b9e52b6f497bc3c6af950c6bfda1e66127e"
+   "sha256": "aad079bcba60036531b9d572dd27bd55cf68e1926ac252376acd420bb0c627dc"
   },
   {
    "path": "docs/CAPABILITY_STATUS.md",
-   "sha256": "04465740a52538de6a1f76562bc3e653b740b5122c12e8fc9f71642122866580"
+   "sha256": "8a5d8a60587d3e9d5e1585c378d86cb4d83b6e79c1f7d4234ec69521bb5fadbc"
   },
   {
    "path": "formal/certification/KNOWN_LIMITATIONS.md",
@@ -47,12 +47,12 @@
   "core_tests": 471,
   "next_tests": 53,
   "catalog": 502,
-  "check_targets": 228,
-  "canfail_cases": 275,
+  "check_targets": 227,
+  "canfail_cases": 274,
   "mutation_sites": 1688,
   "mutation_files": 21,
   "registry_targets": 315,
-  "meta_targets": 64,
+  "meta_targets": 65,
   "build_targets": 14,
   "cross_arch_passed": 443,
   "cross_arch_skipped": 8,
@@ -77,9 +77,9 @@
   "8.5 Что НЕ утверждается"
  ],
  "registry": {
-  "CHECK": 229,
+  "CHECK": 228,
   "BUILD": 14,
-  "META": 64,
+  "META": 65,
   "MEASURE": 4,
   "EXTERNAL": 5
  },
