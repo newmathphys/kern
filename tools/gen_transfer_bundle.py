@@ -421,13 +421,50 @@ def main(argv: list[str]) -> int:
                 (data.get("repository") or {}).get("head"),
                 str((data.get("repository") or {}).get("commits_total")),
                 (data.get("repository") or {}).get("branch")]
+        # ДЕФЕКТ #689 (НАЙДЕНО кейсом `artifacts-guard` в canfail, 2026-12-06):
+        # `TRANSFER/bin/kernc` НЕ отслеживается git (его кладёт `_stage_binary`),
+        # поэтому в ЧИСТОЙ КОПИИ (worktree, canfail, свежий клон без сборки) его
+        # нет — и строка `bin/kernc` в `INDEX.json`/`MANIFEST.sha256` не совпадает
+        # ни с чем. До #686 проверка пересобирала бинарник и «сходилась», но сама
+        # ПИСАЛА в дерево (это и был #686). Правильный ответ — не притворяться:
+        # сверяем всё, КРОМЕ недоступной строки, и НАЗЫВАЕМ пробел.
+        _bin_rel = "TRANSFER/bin/kernc"
+        _bin_absent = not (OUT / "bin" / "kernc").is_file()
+
+        def _check_text(name: str, expected: str) -> str:
+            if not _bin_absent:
+                return expected
+            if name == "INDEX.json":
+                # JSON-объект записи занимает ТРИ строки (path/bytes/sha256),
+                # поэтому построчный фильтр его не убирал — ИЗМЕРЕНО: оставался
+                # `INDEX.json` в списке «устарел». Убираем запись по полю `path`.
+                try:
+                    d = json.loads(expected)
+                    if isinstance(d, dict) and isinstance(d.get("files"), list):
+                        d["files"] = [e for e in d["files"]
+                                      if not (isinstance(e, dict) and e.get("path") == _bin_rel)]
+                        return json.dumps(d, ensure_ascii=False, indent=1) + "\n"
+                except Exception:  # noqa: BLE001
+                    pass
+                return expected
+            out = []
+            for ln in expected.splitlines(True):
+                if _bin_rel in ln:
+                    continue
+                out.append(ln)
+            return "".join(out)
+
         bad = [n for n, t in files.items()
                if not (OUT / n).is_file()
-               or _norm((OUT / n).read_text(encoding="utf-8"), _vol) != _norm(t, _vol)]
+               or _norm(_check_text(n, (OUT / n).read_text(encoding="utf-8")), _vol)
+               != _norm(_check_text(n, t), _vol)]
         if bad:
             print(f"[FAIL] пакет устарел: {', '.join(bad)} — перегенерируйте "
                   "`python3 tools/gen_transfer_bundle.py`")
             return 1
+        if _bin_absent:
+            print("[i] пакетного бинарника `TRANSFER/bin/kernc` в этой копии нет "
+                  "(он не в git) — его строка не сверяется, остальное сверено")
         print(f"[OK] TRANSFER актуален: {len(files)} файлов, {len(index)} записей индекса")
         return 0
     OUT.mkdir(exist_ok=True)
