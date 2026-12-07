@@ -360,23 +360,35 @@ def _start_here(d: dict, ru: bool) -> str:
     return (_RU if ru else _EN).format(**fields)
 
 
-def _stage_binary(index: list) -> None:
+def _stage_binary(index: list, stage: bool = True) -> None:
     """Предсобранный `kernc` в пакет. ИЗМЕРЕНО: без него 60-секундная проверка
     из START_HERE ПАДАЛА (`не найден kernc: …/zig-out/bin/kernc`) — инструкция
     обещала запуск без сборки, которого не было. Бинарник кладём в
     `TRANSFER/bin/` и включаем в MANIFEST, чтобы его байты тоже проверялись; в
     развёрнутом виде он же лежит в `zig-out/bin/kernc`, где его ищет инструмент.
+
+    ДЕФЕКТ #686 (ИЗМЕРЕНО 2026-12-06): в режиме `--check` функция ПЕРЕЗАПИСЫВАЛА
+    `TRANSFER/bin/kernc` из `zig-out/bin/kernc`. Бинарник в `zig-out` НЕ
+    отслеживается git, поэтому вердикт гейта зависел от локальной сборки:
+    после любого `zig build` `make transfer-check` краснел («пакет устарел»),
+    хотя дерево было чистым. Проверка ещё и ПИСАЛА в дерево — то есть меняла
+    то, что проверяла. Теперь `stage=False` в режиме проверки: пакетный
+    бинарник хешируется КАК ЛЕЖИТ в пакете, и вердикт зависит только от дерева.
+    Соответствие бинарника сборке стерегут другие гейты (`build`, `hermetic`,
+    `artifact-check`) — у них своя ответственность.
     """
-    src = ROOT / "zig-out" / "bin" / "kernc"
-    if not src.is_file():
-        return
     dst = OUT / "bin" / "kernc"
-    dst.parent.mkdir(parents=True, exist_ok=True)
-    if shutil.which("strip"):
-        subprocess.run(["strip", "-o", str(dst), str(src)], check=False)
+    if stage:
+        src = ROOT / "zig-out" / "bin" / "kernc"
+        if src.is_file():
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            if shutil.which("strip"):
+                subprocess.run(["strip", "-o", str(dst), str(src)], check=False)
+            if not dst.is_file():
+                shutil.copy2(src, dst)
+            dst.chmod(0o755)
     if not dst.is_file():
-        shutil.copy2(src, dst)
-    dst.chmod(0o755)
+        return
     index.append({"path": "TRANSFER/bin/kernc", "bytes": dst.stat().st_size,
                   "sha256": _sha256(dst)})
 
@@ -394,7 +406,7 @@ def main(argv: list[str]) -> int:
         main([])
     data = collect()
     index = data.pop("file_index")
-    _stage_binary(index)
+    _stage_binary(index, stage=not check)
     files = {
         "project.json": json.dumps(data, ensure_ascii=False, indent=1) + "\n",
         "INDEX.json": json.dumps({"schema": "kern.transfer-index/1",
