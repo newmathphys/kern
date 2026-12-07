@@ -1675,6 +1675,18 @@ ai-traces-check:
 ci:
 	./tools/ci.sh
 
+# НОЧНОЙ ЦИКЛ: полный CI + гейты точности + экзамен 12 карточек на ЛОКАЛЬНОЙ
+# модели -> один отчёт в /var/tmp/kern-nightly/reports/<дата>.md.
+# Ничего не коммитит и не тратит денег; облако — только `nightly-cloud` при ключе.
+nightly:
+	./tools/nightly.sh
+
+nightly-fast:
+	./tools/nightly.sh --fast
+
+nightly-cloud:
+	./tools/nightly.sh --cloud
+
 # Быстрая проверка (без Lean и canfail) — для итераций.
 ci-fast:
 	./tools/ci.sh --fast

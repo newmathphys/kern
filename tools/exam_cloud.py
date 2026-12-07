@@ -98,8 +98,15 @@ def llm(model: str, messages: list, tools: list | None = None,
     orkey = os.environ.get("OPENROUTER_API_KEY", "")
     key = orkey or os.environ.get("NVIDIA_API_KEY", "")
     url = OR_URL if orkey else NIM_URL
+    # Прямой override: локальная модель (Ollama отдаёт OpenAI-совместимый /v1),
+    # корпоративный шлюз, что угодно. Это делает ночной прогон бесплатным:
+    # KERN_LLM_URL=http://127.0.0.1:11434/v1/chat/completions KERN_LLM_KEY=ollama
+    if os.environ.get("KERN_LLM_URL"):
+        url = os.environ["KERN_LLM_URL"]
+        key = os.environ.get("KERN_LLM_KEY", "none")
     if not key:
-        raise SystemExit("нет ключа: задайте OPENROUTER_API_KEY или NVIDIA_API_KEY")
+        raise SystemExit("нет ключа: задайте KERN_LLM_URL+KERN_LLM_KEY, "
+                         "OPENROUTER_API_KEY или NVIDIA_API_KEY")
     pause = float(os.environ.get("KERN_LLM_SLEEP", "0") or 0)
     if pause:
         time.sleep(pause)
