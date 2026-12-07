@@ -32,10 +32,12 @@ mkdir -p "$OUT_DIR" "$RUN_DIR"
 REPORT="$OUT_DIR/$DAY.md"
 FAST=0
 CLOUD=0
+CI_MODE=0   # --ci: без zig стадии НАЗВАННО пропускаются, отчёт в GITHUB_STEP_SUMMARY
 for a in "$@"; do
   case "$a" in
     --fast) FAST=1 ;;
     --cloud) CLOUD=1 ;;
+    --ci) CI_MODE=1 ;;
   esac
 done
 
@@ -73,13 +75,31 @@ run() {  # run <имя> <команда...>
   printf '[%s] %-52s %-12s %ss\n' "$mark" "$name" "$mark" "$dur"
 }
 
+ZIG_OK=0
+if command -v zig >/dev/null 2>&1 && zig version 2>/dev/null | grep -q '^0\.17'; then ZIG_OK=1; fi
+[ "${KERN_ZIG_OK:-}" = "1" ] && ZIG_OK=1
+
+skip() {  # skip <имя> <причина> — пропуск с НАЗВАННОЙ причиной
+  printf '%s\t%s\t%s\t%s\n' "$1" "SKIP" "0s" "$2" >> "$ROWS"
+  echo "[SKIP] $1 — $2"
+}
+
 echo "=== НОЧНОЙ ЦИКЛ KERN $STAMP ==="
+echo "zig 0.17: $([ "$ZIG_OK" -eq 1 ] && echo 'есть' || echo 'НЕТ — стадии сборки будут пропущены')"
 
 # ── 1. Гейты ────────────────────────────────────────────────────────────────
-if [ "$FAST" -eq 1 ]; then
-  run "быстрый CI (ci-fast)" ./tools/ci.sh --fast
+if [ "$ZIG_OK" -eq 1 ]; then
+  if [ "$FAST" -eq 1 ]; then
+    run "быстрый CI (ci-fast)" ./tools/ci.sh --fast
+  else
+    run "полный CI (31 стадия)" ./tools/ci.sh
+  fi
+elif [ "$CI_MODE" -eq 1 ]; then
+  # В --ci честно НАЗЫВАЕМ пропуск: стадии собирают Zig-ядро и требуют 0.17.
+  # Питон-гейты ниже всё равно отработают — ночь не будет красной из-за тулчейна.
+  skip "CI (31 стадия)" "нет zig 0.17 в раннере — zig-стадии не гонялись (KERN_ZIG_OK=0)"
 else
-  run "полный CI (31 стадия)" ./tools/ci.sh
+  run "быстрый CI (ci-fast)" ./tools/ci.sh --fast
 fi
 run "точность --xray (#475)" "$PY" tools/xray_precision_check.py
 run "MCP-протокол + файрвол (#735)" "$PY" tools/mcp_selftest.py
@@ -157,5 +177,8 @@ fi
 echo
 echo "=== ИТОГ: $([ "$FAILED" -eq 0 ] && echo 'всё зелёное' || echo "провалов: $FAILED") ==="
 echo "Отчёт: $REPORT"
+if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -f "$REPORT" ]; then
+  { echo "<!-- kern-nightly -->"; cat "$REPORT"; } >> "$GITHUB_STEP_SUMMARY"
+fi
 [ -n "${KERN_NIGHTLY_SHOW:-}" ] && cat "$REPORT"
 exit $([ "$FAILED" -eq 0 ] && echo 0 || echo 1)
