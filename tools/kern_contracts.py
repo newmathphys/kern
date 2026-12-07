@@ -3920,7 +3920,41 @@ def _alpha_normalize(src: str) -> str:
     return ast.unparse(tree) + "\n"
 
 
-def cmd_diff_equiv(old_file: str, new_file: str, kernc) -> int:
+def _parse_arg_premises(spec: str, params: list, orig_params=None) -> list:
+    """`"n>=0,p>=1"` -> `["(>= n 0)", "(>= p 1)"]` (только для известных параметров).
+
+    ДЕФЕКТ #726: ДОМЕН АРГУМЕНТОВ ИЗ ТЕСТОВ ЗАДАЧИ. Без него решатель выдаёт
+    контрпримеры, нелегальные по условию (`modp(0, -1)` при `p >= 1`), и находка
+    не годится для публикации. Предусловия задаёт ОХОТНИК (из `assert`-ов задачи),
+    ядро только конъюнктивно добавляет их к запросу — модель не меняется.
+
+    `orig_params` — имена ДО `_alpha_normalize`: она переименовывает параметры в
+    `_argN`, и предусловие по имени молча терялось (нашёл самопроверкой на
+    `modp`: запрос уходил с `_arg0/_arg1`). Сопоставляем ПО ПОЗИЦИИ.
+    """
+    out = []
+    for part in (spec or "").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        m = re.fullmatch(r"([A-Za-z_]\w*)\s*(>=|>|<=|<|==)\s*(-?\d+)", part)
+        if not m:
+            continue
+        nm, op, val = m.group(1), m.group(2), m.group(3)
+        if nm not in params:
+            if orig_params and nm in orig_params:
+                _i = orig_params.index(nm)
+                if _i >= len(params):
+                    continue
+                nm = params[_i]
+            else:
+                continue
+        op_smt = {">=": ">=", ">": ">", "<=": "<=", "<": "<", "==": "="}[op]
+        out.append(f"({op_smt} {nm} {val})")
+    return out
+
+
+def cmd_diff_equiv(old_file: str, new_file: str, kernc, premises_spec: str = "") -> int:
     """УЛУЧШЕНИЕ №3: доказать эквивалентность рефакторинга БЕЗ контрактов."""
     if not Path(kernc).exists():
         print(f"[!] не найден kernc: {kernc} (соберите: zig build)")
@@ -3947,6 +3981,18 @@ def cmd_diff_equiv(old_file: str, new_file: str, kernc) -> int:
     # на полиномах за миллисекунды, но на UNSAT может думать долго, поэтому ставим
     # ЖЁСТКИЙ таймаут 2 с: нашли SAT → победа (подтверждается рантаймом),
     # таймаут/unknown → честный SKIP, без зависаний.
+    # ДЕФЕКТ #726: ЗАПОМНИТЬ исходные имена параметров ДО `_alpha_normalize` —
+    # она переименовывает их в `_argN`, и предусловие по имени терялось молча.
+    _ORIG_PARAMS: dict = {}
+    for _skip0 in (False, True):
+        # ВТОРОЙ проход обязателен: функцию с `while`+`return` обычный разбор
+        # отбрасывает («путь без return»), и карта имён оставалась ПУСТОЙ —
+        # предусловия терялись (нашёл самопроверкой на `modp`).
+        try:
+            for _n0, _p0, _b0, _l0, _u0 in parse_bodies(Path(old_file), skip_loops=_skip0):
+                _ORIG_PARAMS.setdefault(_n0, list(_p0))
+        except (SyntaxError, OSError):
+            pass
     _ALLOW_NIA[0] = True
     os.environ.setdefault("KERN_SMT_TIMEOUT_MS", "2000")
     # #715: АЛЬФА-НОРМАЛИЗАЦИЯ до разбора — имена параметров и цепочки сравнений.
@@ -4013,7 +4059,7 @@ def cmd_diff_equiv(old_file: str, new_file: str, kernc) -> int:
             if _za and _zb and _za[0] == _zb[0] \
                     and "_havoc_" not in _za[1] and "_havoc_" not in _zb[1]:
                 _outz, _rcz = "", 1
-                _prem = _ZA_CONDS.get(name, []) + _ZB_CONDS.get(name, [])
+                _prem = _ZA_CONDS.get(name, []) + _ZB_CONDS.get(name, []) + _parse_arg_premises(premises_spec, _za[0], _ORIG_PARAMS.get(name))
                 _rcz, _outz = run_kernc(
                     kernc, diff_equiv_smt(_za[0], _za[1], _zb[1], premises=_prem),
                     query_kind="equivalence")
@@ -4076,7 +4122,7 @@ def cmd_diff_equiv(old_file: str, new_file: str, kernc) -> int:
             _pz, _bz_o, _l1, _ = _z[name]
             _pz2, _bz_n, _l2, _ = _zw[name]
             if _pz == _pz2 and "_havoc_" not in _bz_o and "_havoc_" not in _bz_n:
-                _prem2 = _ZA_CONDS.get(name, []) + _ZB_CONDS.get(name, [])
+                _prem2 = _ZA_CONDS.get(name, []) + _ZB_CONDS.get(name, []) + _parse_arg_premises(premises_spec, _pz, _ORIG_PARAMS.get(name))
                 _rc_z, _out_z = run_kernc(
                     kernc, diff_equiv_smt(_pz, _bz_o, _bz_n, premises=_prem2),
                     query_kind="equivalence")
@@ -4120,7 +4166,9 @@ def cmd_diff_equiv(old_file: str, new_file: str, kernc) -> int:
                   f"эквивалентность НЕДОКАЗУЕМА (дефект #207); "
                   f"LOCKSTEP не применим (ветви/управление в теле)")
             continue
-        rc, out = run_kernc(kernc, diff_equiv_smt(pa, ba, bnew), query_kind="equivalence")
+        _extra = _parse_arg_premises(premises_spec, pa, _ORIG_PARAMS.get(name))
+        rc, out = run_kernc(kernc, diff_equiv_smt(pa, ba, bnew, premises=_extra or None),
+                            query_kind="equivalence")
         verdict = classify_prove(rc, out)
         if verdict == "equivalent":
             print(f"  [EQUIVALENT] {name}: рефакторинг математически "
@@ -4605,6 +4653,12 @@ def main(argv=None) -> int:
     ap.add_argument("--diff-equiv", nargs=2, default=None,
                     metavar=("OLD.py", "NEW.py"),
                     help="доказать эквивалентность рефакторинга (без контрактов)")
+    # ДЕФЕКТ #726: домен аргументов из assert-ов ЗАДАЧИ. Без него решатель выдаёт
+    # контрпримеры, нелегальные по условию (`modp(0, -1)` при `p >= 1`), и находка
+    # непригодна для публикации. Задаёт охотник; ядро только конъюнктивно
+    # добавляет предусловия к запросу — модель не меняется.
+    ap.add_argument("--premises", default="", metavar="SPEC",
+                    help="домен аргументов, напр. \"n>=0,p>=1\" (для --diff-equiv)")
     ap.add_argument("--sarif", default=None, metavar="OUT.sarif",
                     help="экспорт нарушений в SARIF 2.1.0 (GitHub Code Scanning)")
     ap.add_argument("--json", default=None, metavar="OUT.json",
@@ -4723,7 +4777,7 @@ def main(argv=None) -> int:
         except Exception as _e:  # noqa: BLE001  — кортежей нет или модуль недоступен
             _replay_soft(_e, "tuple-diff-equiv")
         return cmd_diff_equiv(args.diff_equiv[0], args.diff_equiv[1],
-                              Path(args.kernc))
+                              Path(args.kernc), premises_spec=args.premises)
 
     if args.lock_repo:
         files = repo_contract_files()

@@ -978,6 +978,22 @@ diff-equiv: build
 	if [ "$$c5" -ne 0 ]; then \
 		echo "[FAIL] #725 ЛОЖНОЕ ОБВИНЕНИЕ: верное решение обвинено из-за _havoc_k"; exit 1; fi; \
 	echo "[OK] #725: абстракция вызова (_havoc_k) НЕ рождает обвинения"
+	@# ДЕФЕКТ #726: ДОМЕН АРГУМЕНТОВ ИЗ ТЕСТОВ ЗАДАЧИ. Без предусловий решатель
+	@# выдаёт НЕЛЕГАЛЬНЫЕ контрпримеры (`modp(0, -1)` при `p >= 1`), и находка
+	@# непригодна для публикации. С `n>=0,p>=1` он обязан дать ЗАКОННЫЙ (0, 1).
+	@o6=$$(PATH="$(CURDIR)/.venv/bin:$$PATH" "$(PYTHON)" tools/kern_contracts.py \
+		--diff-equiv examples/zero_iter_ref.py examples/zero_iter_model.py \
+		--premises 'n>=0,p>=1' 2>&1); \
+	if ! printf '%s' "$$o6" | grep -q "_arg1': 1"; then \
+		echo "[FAIL] #726: предусловия не довели решатель до законного p = 1"; \
+		printf '%s\n' "$$o6" | grep -E 'КОНТРПРИМЕР|DIVERGED' | head -2; exit 1; fi; \
+	c6=$$(PATH="$(CURDIR)/.venv/bin:$$PATH" "$(PYTHON)" tools/kern_contracts.py \
+		--diff-equiv examples/zero_iter_ref.py examples/zero_iter_model.py \
+		--premises 'n>=5' 2>&1 | grep -c '\[DIVERGED\]'); \
+	if [ "$$c6" -ne 0 ]; then \
+		echo "[FAIL] #726: предусловие n>=5 НЕ исключило баг при n=0 — домен не применён"; \
+		exit 1; fi; \
+	echo "[OK] #726: домен из тестов даёт ЗАКОННЫЙ контрпример и исключает нелегальный"
 
 
 # MCP-сервер: живая проверка протокола (JSON-RPC 2.0 поверх stdio).
