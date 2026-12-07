@@ -1,9 +1,9 @@
 {
  "schema": "kern.compatibility/1",
- "generated_at": "2026-12-04T19:06:11Z",
+ "generated_at": "2026-12-07T10:18:19Z",
  "generator": "tools/env_snapshot.py",
  "have": {
-  "z3": false,
+  "z3": true,
   "gcc": true,
   "cargo": true,
   "rustc": true,
@@ -14,14 +14,12 @@
   "python": "3.14.7",
   "platform": "Linux-7.2.6-arch2-1-x86_64-with-glibc2.44",
   "kernc": "v2.8.30 (Zig 0.17.0)",
-  "z3 (cli)": "",
+  "z3 (cli)": "Z3 version 5.3.1 - 64 bit",
   "gcc": "gcc (GCC) 16.2.1 20260810",
   "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
   "cargo": "cargo 1.99.0 (5f94df478 2026-08-27)"
  },
- "missing": [
-  "z3"
- ],
+ "missing": [],
  "out_of_policy": [],
  "stage_dependencies": {
   "xray (C/Python/Rust)": [
@@ -52,7 +50,7 @@
   "core_tests": 471,
   "check_targets": 227,
   "canfail_cases": 274,
-  "registry_targets": 313
+  "registry_targets": 315
  },
  "skips_this_environment_can_produce": [
   "audit_delta / SARIF",

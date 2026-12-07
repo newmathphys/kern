@@ -1411,14 +1411,18 @@ contract-check:
 .PHONY: artifacts
 artifacts:
 	@$(MAKE) -s sync
+	@$(MAKE) -s evidence-index
+	@$(MAKE) -s matrix
 	@$(MAKE) -s contract
 	@"$(PYTHON)" tools/gen_transfer_bundle.py
-	@echo "[OK] артефакты перегенерированы в порядке sync -> contract -> transfer"
+	@echo "[OK] артефакты перегенерированы: sync -> evidence -> matrix -> contract -> transfer"
 
 # Симметричная ПРОВЕРКА: ничего не пишет, только сверяет дерево с артефактами.
 .PHONY: artifacts-check
 artifacts-check:
 	@$(MAKE) -s sync-check
+	@$(MAKE) -s evidence-index-check
+	@$(MAKE) -s matrix-check
 	@$(MAKE) -s contract-check
 	@"$(PYTHON)" tools/gen_transfer_bundle.py --check
 	@echo "[OK] все артефакты соответствуют дереву"

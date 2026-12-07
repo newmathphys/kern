@@ -1,6 +1,6 @@
 {
  "schema": "kern.contract/1",
- "generated_at": "2026-12-07T09:09:59Z",
+ "generated_at": "2026-12-07T10:18:19Z",
  "generator": "tools/gen_contract.py",
  "sources": [
   {
@@ -486,11 +486,11 @@
   },
   {
    "file": "index.json",
-   "bytes": 81161
+   "bytes": 81565
   },
   {
    "file": "index.md",
-   "bytes": 27370
+   "bytes": 27504
   },
   {
    "file": "juliet_real_cwe190.log",
