@@ -1,8 +1,8 @@
 {
   "schema": "kern-trust-scorecard/1",
   "repo": "kern",
-  "commit": "239a7027",
-  "code_hash": "sha256:d7ad11a5a96d0772561a09ca539948dad1a5e037a9484981f2fa73dba638b0bd",
+  "commit": "6b35e723",
+  "code_hash": "sha256:01d7648a2ad27f09fca9613e8b599523c5dc9607387e78a9ad47066270ccb313",
   "score": 100,
   "grade": "A+",
   "breakdown": {
@@ -27,7 +27,7 @@
     "by_category": {
       "zig": 123,
       "lean": 9,
-      "python": 345,
+      "python": 347,
       "c11": 61,
       "rust": 26,
       "go": 1,
@@ -35,7 +35,7 @@
       "wasm": 2
     },
     "skipped": 4,
-    "total": 572,
+    "total": 574,
     "blind_spot_native_formal": 134
   },
   "mcp": {
