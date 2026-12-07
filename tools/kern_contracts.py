@@ -9955,6 +9955,63 @@ def _exiting_spans(if_blocks: list, lo: int, hi: int, body: str) -> list:
 
 
 
+def _clike_loop_spans(masked: str) -> list[tuple[int, int]]:
+    """Интервалы ТЕЛ циклов `for`/`while` в маскированном теле (#733).
+
+    Нужны, чтобы не применять правила, верные только для БЕЗУСЛОВНО выполняемого
+    оператора, к строкам ВНУТРИ цикла: тело `for … range` не моделируется, цикл
+    может не выполниться ни разу, поэтому «после этой строки x != 0» неверно.
+
+    Границы ищутся по балансу скобок от `{` заголовка; `for` без `{` (одна
+    строка тела) расширяется до конца строки. Возвращает [(start, end)].
+    """
+    out: list[tuple[int, int]] = []
+    for m in re.finditer(r"\b(?:for|while)\b", masked):
+        i = m.end()
+        # заголовок: до первой `{` или до перевода строки (тело без скобок)
+        j = i
+        while j < len(masked) and masked[j] not in "{\n":
+            j += 1
+        if j >= len(masked):
+            break
+        if masked[j] == "\n":
+            out.append((m.start(), j))
+            continue
+        depth, k = 0, j
+        while k < len(masked):
+            if masked[k] == "{":
+                depth += 1
+            elif masked[k] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            k += 1
+        out.append((m.start(), min(k + 1, len(masked))))
+    return out
+
+
+def _clike_truthy_default(rhs: str) -> bool:
+    """`K` в `x = x || K` ЗАВЕДОМО не 0 в Int-модели (#733)?
+
+    Правило #196 («после `x = x || K` имя не 0») верно только тогда, когда сам
+    `K` не может быть нулём. Литерал-число ≠ 0, строка, `{}`, `[]`, `new …`,
+    `&…`, `true` — да. Сравнение (`a != b`), произвольное имя, вызов, арифметика
+    — НЕТ: `a == b` даёт 0, и тогда x остаётся прежним (возможно нулём).
+    """
+    k = rhs.strip()
+    if not k:
+        return False
+    if re.fullmatch(r"[-+]?\d+", k):
+        return int(k) != 0
+    if re.fullmatch(r"true|True", k):
+        return True
+    if re.fullmatch(r"""["'](?:[^"'\\]|\\.)*["']""", k):
+        return True
+    if k in ("{}", "[]"):
+        return True
+    return bool(re.match(r"^(?:new\s|&|make\()", k))
+
+
 def _clike_conds_at(pos: int, if_blocks: list, body: str = "") -> list[str]:
     """Условия, действующие В ПОЗИЦИИ `pos` (дефекты #318 и #401).
 
@@ -11396,9 +11453,28 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
                 continue
             local_smt[_anm] = f"({_aop} {_abase} {_aval})"
         # ДЕФЕКТ #196 (полевой прогон axios): `x = x || K` — после этой строки
-        # x гарантированно НЕ 0 (значение по умолчанию). Без учёта этого
-        # `i % x` выглядел как деление на ноль.
-        for dm2 in re.finditer(r"\b([A-Za-z_]\w*)\s*=\s*\1\s*\|\|", body_mask):
+        # x гарантированно НЕ 0 (значение по умолчанию).
+        # ДЕФЕКТ #733 (ИЗМЕРЕНО на charmbracelet/crush, `renderPlanBox`): правило
+        # было НЕЗВУЧНЫМ в двух местах сразу.
+        #  (1) ОНО НЕ ЗНАЕТ ПРО ЦИКЛ. В Go
+        #        flag := false
+        #        for _, it := range items { flag = flag || w != size(it) }
+        #        if !flag { … }
+        #  строка лежит ВНУТРИ `for … range`, а тело цикла не моделируется:
+        #  цикл может НЕ ВЫПОЛНИТЬСЯ ни разу, и `flag` остаётся false. Безусловный
+        #  путь `(not (= flag 0))` делал `if !flag` НЕВЫПОЛНИМЫМ -> ложный
+        #  `[DEAD BRANCH]` (в исходнике ветка очевидно достижима).
+        #  (2) `K` МОЖЕТ БЫТЬ НУЛЁМ. `x = x || (a != b)` при `a == b` даёт 0.
+        #  Правило #196 писалось под JS-дефолты (`x = x || {}`), где объект/строка
+        #  в Int-модели — заведомо ненулевой указатель. Поэтому теперь требуем,
+        #  чтобы `K` был ЗАВЕДОМО истинным литералом/конструкцией, а сравнение
+        #  или произвольное имя — отказ (молчание лучше обвинения).
+        _loop_spans = _clike_loop_spans(body_mask)
+        for dm2 in re.finditer(r"\b([A-Za-z_]\w*)\s*=\s*\1\s*\|\|\s*([^;{}\n]*)", body_mask):
+            if any(_a <= dm2.start() < _b for _a, _b in _loop_spans):
+                continue                      # внутри немоделируемого цикла (#733)
+            if not _clike_truthy_default(dm2.group(2)):
+                continue                      # K может быть 0 (#733)
             path_conds.append(f"(not (= {dm2.group(1)} 0))")
         pos = 0
         # ДЕФЕКТ #400: список `if` вычисляется ОДИН раз — им же проверяется,

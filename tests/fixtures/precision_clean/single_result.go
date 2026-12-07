@@ -22,3 +22,19 @@ func SingleResult(a int, b int) int {
 	}
 	return b
 }
+
+// #733 (charmbracelet/crush, internal/ui/chat/assistant.go::renderPlanBox):
+// `flag = flag || cmp` ВНУТРИ немоделируемого `for … range` НЕ делает
+// `if !flag` мёртвой ветвью — цикл может не выполниться ни разу. До правки
+// правило #196 добавляло безусловный путь `(not (= flag 0))` и рождало ложный
+// [DEAD BRANCH]. Фикстура чистая: любая находка = регресс #733.
+func AnyDifferent(items []int, other int) int {
+	flag := false
+	for _, it := range items {
+		flag = flag || other != it
+	}
+	if !flag {
+		return 0
+	}
+	return other
+}
