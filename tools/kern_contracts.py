@@ -5098,6 +5098,20 @@ def _bv_reachability(kernc, params, if_blocks, bv_forms, bv_only, body, pos,
             skip_why.append("BV-путь искажён вызовом exit/abort (не моделируется) "
                             "— мёртвая ветвь не заявляется (#529)")
             return False
+        # ДЕФЕКТ #692 (нашёл разбор `stbi__parse_png_file` в `stb_image.h`):
+        # у BV-эмиттера НЕ было защиты класса #503, которая стоит у Int-пути
+        # (см. `_in_multicase_switch` там же). `case`-ветки склеены в
+        # ПРЯМОЛИНЕЙНЫЙ код, поэтому условие ОДНОГО `case` попадает в путь
+        # ДРУГОГО:
+        #     case IHDR: if (c.length != 13) return ...;
+        #     case IDAT: if (c.length > (1u << 30)) ...   <- UNSAT, ЛОЖНО
+        # ИЗМЕРЕНО: репро из 12 строк (switch с двумя ветками) даёт ЛОЖНЫЙ
+        # `[DEAD BRANCH]`; на `stb_image.h` это была единственная находка в
+        # `stbi__parse_png_file`, и она снимается этой проверкой.
+        if _in_multicase_switch(_strip_c_comments_strings(body or ""), pos):
+            skip_why.append("`switch` не моделируется (`case` склеены) — "
+                            "мёртвая ветвь не заявляется (#503/#692)")
+            return False
         found.append(f"[DEAD BRANCH] {name}: условие НЕДОСТИЖИМО (UNSAT, BV{w}): {cond_bv}")
     return True
 
