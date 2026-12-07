@@ -904,6 +904,23 @@ diff-equiv: build
 	elif [ $$rc -ne 0 ]; then \
 		echo "[FAIL] положительный контроль НЕ доказан (rc=$$rc): после #303 идентичная пара обязана давать trusted EQUIVALENT"; exit 1; \
 	else echo "[OK] положительный контроль: EQUIVALENT, пруф-чекер принял (trusted)"; fi
+	@# ДЕФЕКТ #720 (нашёл заход «охота на PR ИИ-агентов», microsoft/apm#5821):
+	@# файл изменился, но ОДНА функция в нём — байт в байт та же. Проверка
+	@# «исходники идентичны» (#713) тут не срабатывает, и раньше такая функция
+	@# объявлялась DIVERGED (два независимых havoc). Обвинять нетронутый код —
+	@# худший вид ложного обвинения для шлюза ИИ-агентов.
+	@out=$$(PATH="$(CURDIR)/.venv/bin:$$PATH" "$(PYTHON)" tools/kern_contracts.py \
+		--diff-equiv examples/refactor_partial_before.py examples/refactor_partial_after.py 2>&1); \
+	rc=$$?; \
+	if [ $$rc -ne 1 ]; then \
+		echo "[FAIL] #720: пара с ОДНИМ изменением обязана давать rc=1 (получено $$rc)"; exit 1; fi; \
+	_t=$$(printf '%s' "$$out" | grep -c '\[DIVERGED\] touched'); \
+	_u=$$(printf '%s' "$$out" | grep -c 'untouched: тело идентично'); \
+	if [ "$$_t" -ne 1 ] || [ "$$_u" -ne 1 ]; then \
+		echo "[FAIL] #720: ожидали 1 DIVERGED (touched) и 1 «тело идентично» (untouched),"; \
+		echo "       получили DIVERGED-touched=$$_t, идентичных-untouched=$$_u"; \
+		printf '%s\n' "$$out" | grep -E '^  \[' | head -5; exit 1; fi; \
+	echo "[OK] #720: обвинён только изменённый код (touched), нетронутый (untouched) — нет"
 
 # MCP-сервер: живая проверка протокола (JSON-RPC 2.0 поверх stdio).
 # Запускает examples/kern_mcp_server.py как ДОЧЕРНИЙ ПРОЦЕСС и проверяет 9 пунктов:
