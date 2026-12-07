@@ -632,3 +632,27 @@ BODY. Verified and rejected by measurement:
 A half-working detector did NOT go into the tree: the edit was reverted, `xray-precision` is
 `clean 0 / buggy 23/23` again, the tree is clean. The next step is named: bind a call to its
 function STRUCTURALLY (spans from `_clike_functions` + brace balance), not by substring search.
+
+## `google/brotli`: 10 findings, 0 reports, 1 INSTRUMENT defect (2026-12-06)
+
+**Decoder** (`c/dec`, 13 files): 25 of 138 functions checked, **1** finding.
+**Encoder** (`c/enc`, 76 files): 97 of 494 checked, **9** findings.
+
+| # | Finding | Verdict | Measured reason |
+|:--|:--|:--|:--|
+| 1 | `dec/huffman.c: NextTableBitSize`, `len - root_bits` | dismissed | the call sits in `for (len = root_bits + 1; len <= max_length; ++len)` with `max_length <= 15`, so `len - root_bits` ∈ [1, 15] |
+| 2 | `enc/encode.c: EncodeWindowBits`, `lgwin - 8` | dismissed | the counterexample needs `lgwin ≈ INT_MIN`; the API validates `lgwin` ∈ [10, 30] |
+| 3 | `enc/encoder_dict.c: Hash`, `32 - bits` | dismissed | `bits` is a hash width; call sites pass 5..15 |
+| 4 | `enc/metablock.c: InitContextBlockSplitter`, `num_contexts` | **candidate** | the divisor is a VARIABLE from the caller (neither a literal nor under a guard); `num_contexts == 0` is not proven unreachable -> needs #684/#685 |
+| 5 | `enc/entropy_encode.c: BrotliOptimizeHuffmanCountsForRle`, "off-by-one `i <= length`" | **DEFECT #687** | FALSE: `if (i == length \|\| counts[i] != symbol)` — `counts[i]` is short-circuit guarded and `counts[length]` is NEVER read |
+| 6 | `enc/block_splitter_inc.h: FN` ×2, `enc/metablock_inc.h: FN` | dismissed | `.inc.h` files are TEMPLATES included with macros (`#define FN`); the function name is literally `FN` and the parameters are macros. Not a translation unit — analysing them is noise |
+
+**DEFECT #687 (found here).** A classic C guard-loop idiom is not recognised:
+```c
+for (i = 0; i <= length; ++i) {
+  if (i == length || counts[i] != symbol) {   /* counts[i] is short-circuit guarded */
+```
+The instrument sees `i <= length` (the index may equal the length) and `counts[i]`, but not that
+the access sits on the RIGHT of `||` whose left operand is `i == length`. Result: a false
+`[BOUNDS PATH] off-by-one`. The idiom is pervasive (sentinel walks), so fixing it is worth more
+than a single target.

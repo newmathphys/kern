@@ -796,3 +796,27 @@ static stbi_uc stbi__compute_y(int r, int g, int b) { return (r*77+g*150+29*b)>>
 `clean 0 / buggy 23/23`, дерево чистое. Следующий шаг назван: привязать вызов к
 функции по СТРУКТУРЕ (диапазоны из `_clike_functions` + баланс скобок), а не поиском
 подстроки.
+
+## 18. `google/brotli`: 10 срабатываний, 0 репортов, 1 дефект ПРИБОРА (2026-12-06)
+
+**Декодер** (`c/dec`, 13 файлов): проверено 25 из 138 функций, срабатывание **1**.
+**Энкодер** (`c/enc`, 76 файлов): проверено 97 из 494, срабатываний **9**.
+
+| # | Срабатывание | Вердикт | Измеренная причина |
+|:--|:--|:--|:--|
+| 1 | `dec/huffman.c: NextTableBitSize`, `len - root_bits` | снято | вызов стоит в `for (len = root_bits + 1; len <= max_length; ++len)`, `max_length <= 15` -> `len - root_bits` ∈ [1, 15] |
+| 2 | `enc/encode.c: EncodeWindowBits`, `lgwin - 8` | снято | контрпример требует `lgwin ≈ INT_MIN`; API валидирует `lgwin` ∈ [10, 30] |
+| 3 | `enc/encoder_dict.c: Hash`, `32 - bits` | снято | `bits` — длина хеша, вызовы передают 5..15 |
+| 4 | `enc/metablock.c: InitContextBlockSplitter`, `num_contexts` | **кандидат** | делитель — ПЕРЕМЕННАЯ из вызывающего (не литерал и не под гардом); `num_contexts == 0` не доказано недостижимым -> нужен #684/#685 |
+| 5 | `enc/entropy_encode.c: BrotliOptimizeHuffmanCountsForRle`, «off-by-one `i <= length`» | **ДЕФЕКТ #687** | ЛОЖНОЕ: `if (i == length \|\| counts[i] != symbol)` — `counts[i]` защищён short-circuit'ом, `counts[length]` не читается НИКОГДА |
+| 6 | `enc/block_splitter_inc.h: FN` ×2, `enc/metablock_inc.h: FN` | снято | `.inc.h` — ШАБЛОНЫ, включаемые с макросами (`#define FN`); имя функции буквально `FN`, параметры — макросы. Это не единица трансляции, а заготовка: анализ по ней даёт шум |
+
+**ДЕФЕКТ #687 (найден здесь).** Классический C-идиом цикла-«стража» не распознан:
+```c
+for (i = 0; i <= length; ++i) {
+  if (i == length || counts[i] != symbol) {   /* counts[i] защищён short-circuit */
+```
+Прибор видит `i <= length` (индекс может равняться длине) и `counts[i]`, но не видит, что
+обращение стоит СПРАВА от `||`, чей левый операнд — `i == length`. Итог: ложный
+`[BOUNDS PATH] off-by-one`. Идиом массовый (sentinel-обход), поэтому исправление даст
+больше, чем одна цель.
