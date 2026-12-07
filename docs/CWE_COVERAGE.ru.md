@@ -71,7 +71,7 @@
 <!-- fact:core_tests -->471 тестов ядра · <!-- fact:next_tests -->53 тестов next ·
 <!-- fact:catalog -->502 каталог · <!-- fact:check_targets -->227 CHECK ·
 <!-- fact:canfail_cases -->274 кейса can-fail · <!-- fact:anchors -->227 якорей ·
-<!-- fact:registry_targets -->315 целей реестра ·
+<!-- fact:registry_targets -->318 целей реестра ·
 <!-- fact:meta_targets -->65 мета · <!-- fact:lean_theorems -->147 теоремы Lean ·
 QuixBugs: <!-- fact:quixbugs.smt -->6 доказуемых SMT ·
 <!-- fact:quixbugs.differential -->40 дифференциальных пар.

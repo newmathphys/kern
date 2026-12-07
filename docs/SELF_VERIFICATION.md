@@ -157,7 +157,7 @@ would be a tautology.
 <!-- fact:core_tests -->471 core tests · <!-- fact:next_tests -->53 next ·
 <!-- fact:catalog -->502 catalog · <!-- fact:check_targets -->227 CHECK ·
 <!-- fact:canfail_cases -->274 can-fail cases · <!-- fact:anchors -->227 anchors ·
-<!-- fact:registry_targets -->315 targets · <!-- fact:meta_targets -->65 META ·
+<!-- fact:registry_targets -->318 targets · <!-- fact:meta_targets -->65 META ·
 <!-- fact:lean_theorems -->147 Lean theorems ·
 QuixBugs <!-- fact:quixbugs.smt -->6/40 formal SMT ·
 <!-- fact:quixbugs.differential -->40/40 live differential.
