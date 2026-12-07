@@ -669,6 +669,27 @@ they are what must be reworked.
 **What must NOT be claimed:** that the `trusted > 0` residue in `QF_BV` is explained
 by missing BV rules — NOT CONFIRMED by the dump (defect #430).
 
+## Parity notes C ↔ Rust (measured on `anomalyco/opencode`, 2026-12-07)
+
+Both notes come from the same external run and both are the *same* lesson the C path has
+already learned — the Rust path just has not received it yet:
+
+1. **Float parameters must leave the `CRASH PATH` obligation.** `smootherstep`'s
+   `attack: f64` was accused of "division by zero", but `f64 / 0.0` is `inf`/`NaN`, not a
+   panic. This is exactly #667 for C (`(double)a / b`), only keyed on Rust type
+   annotations (`: f32` / `: f64`). Filtering float-typed parameters out of the *integer*
+   crash obligation removes a whole class of Rust UI/graphics noise.
+   **Measured:** `packages/cli-rs/crates/tui/src/tabs/pulse.rs::smootherstep` — vacuous
+   (all four call sites pass 0.1 … 450.0, and floats do not trap).
+2. **`CALLER-CONST` (#683) / `CALLER-DOMAIN` (#684) need the Rust analogue of `static`.**
+   In Rust a module-private `fn` (no `pub`) is the exact equivalent of C's `static` inside
+   a translation unit, so a parameter that receives only literals at every call site should
+   already be narrowed. **Measured:** `packages/cli-rs/crates/tui/src/plugins/diffs/viewer.rs::scroll_page`
+   — all four call sites pass `divisor` = 1 or 2, yet `/ divisor` was accused
+   ("division by zero"), i.e. the Rust path did not narrow by callers.
+
+Neither is a bug in `opencode`; both are missing rules in KERN. Do not send either upstream.
+
 ## What must NOT be claimed
 
 - KERN is not a scanner: it does not find bugs in other people's repositories on
