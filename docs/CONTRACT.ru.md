@@ -1,6 +1,6 @@
 # KERN — контракт проекта (СГЕНЕРИРОВАНО, не редактировать)
 
-Сгенерировано `tools/gen_contract.py` в 2026-12-07T08:41:24Z из источников, перечисленных ниже. Каждое число и каждое имя
+Сгенерировано `tools/gen_contract.py` в 2026-12-07T08:44:30Z из источников, перечисленных ниже. Каждое число и каждое имя
 здесь прочитаны из репозитория; вручную не написано ничего. Правите источники — запускаете
 `make contract`; CI запускает `make contract-check`, который падает на расхождении.
 
@@ -27,8 +27,8 @@
 | `core_tests` | 471 |
 | `next_tests` | 53 |
 | `catalog` | 502 |
-| `check_targets` | 227 |
-| `canfail_cases` | 274 |
+| `check_targets` | 228 |
+| `canfail_cases` | 275 |
 | `mutation_sites` | 1688 |
 | `registry_targets` | 315 |
 | `cross_arch_passed` | 443 |
@@ -48,10 +48,10 @@
 ## 4. Цели и их классификация (`tools/registry.py`)
 
 | `BUILD` | 14 |
-| `CHECK` | 228 |
+| `CHECK` | 229 |
 | `EXTERNAL` | 5 |
 | `MEASURE` | 4 |
-| `META` | 63 |
+| `META` | 64 |
 
 Цели `CHECK` обязаны уметь падать (у каждой есть can-fail кейс); `MEASURE` только печатает;
 `BUILD`/`META` — обвязка. Цель, которая есть в Makefile и не попала ни в один класс, роняет
@@ -97,8 +97,8 @@
 
 | Источник | sha256 |
 |---|---|
-| `docs/facts.json` | `a1db32857b423de6` |
-| `docs/CAPABILITY_STATUS.md` | `7fb30251c5c39931` |
+| `docs/facts.json` | `dabda97e7217e394` |
+| `docs/CAPABILITY_STATUS.md` | `04465740a52538de` |
 | `formal/certification/KNOWN_LIMITATIONS.md` | `9f08347bdab41dfd` |
 | `docs/evidence/` | `—` |
 | `src/` | `—` |
