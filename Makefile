@@ -1396,6 +1396,33 @@ contract:
 contract-check:
 	@"$(PYTHON)" tools/gen_contract.py --check
 
+# ДЕФЕКТ #688 (НАЙДЕНО 2026-12-06): порядок «sync -> contract -> transfer» жил
+# ТОЛЬКО В ПРОЗЕ (`docs/NEXT_SESSION.ru.md`), и я его нарушил — сделал `sync` и
+# пакет, но ПРОПУСТИЛ `make contract`; полный контур дал
+#   [FAIL] contract drifted: docs/contract.json, docs/CONTRACT.md, docs/CONTRACT.ru.md
+# ВЫВОД: правило в документации — НЕ предохранитель. Здесь тот же порядок ОДНОЙ
+# целью: `make` роняет её на первом же сбое звена, поэтому «забыть звено»
+# физически нельзя. Источник правды один — цель ВЫЗЫВАЕТ существующие `sync`
+# и `contract`, а не дублирует их команды (иначе копия разъедется с оригиналом).
+# ОГОВОРКА (честная): цель НЕ атомарна — упав на третьем звене, она оставит
+# перегенерированные файлы первых двух. `git status` покажет, что успело
+# измениться; перезапуск безопасен. Атомарность (stash/rollback) здесь была бы
+# дороже и опаснее самой проблемы.
+.PHONY: artifacts
+artifacts:
+	@$(MAKE) -s sync
+	@$(MAKE) -s contract
+	@"$(PYTHON)" tools/gen_transfer_bundle.py
+	@echo "[OK] артефакты перегенерированы в порядке sync -> contract -> transfer"
+
+# Симметричная ПРОВЕРКА: ничего не пишет, только сверяет дерево с артефактами.
+.PHONY: artifacts-check
+artifacts-check:
+	@$(MAKE) -s sync-check
+	@$(MAKE) -s contract-check
+	@"$(PYTHON)" tools/gen_transfer_bundle.py --check
+	@echo "[OK] все артефакты соответствуют дереву"
+
 .PHONY: hunt-gates
 hunt-gates:
 	@"$(PYTHON)" tools/hunt_filter.py --selftest

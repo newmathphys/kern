@@ -51,14 +51,14 @@ pip-пакет `ziglang` 0.13 и сборка падает на `root_module`; �
 > ровно тем коммитом, который его добавляет (его уже правили дважды). Источник
 > истины — `git log -1` и `docs/STATUS.ru.md`, а не эта строка.
 
-> **Факты (EN/RU, синхронизируются `make sync`):** core <!-- fact:core_tests -->471 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->502 · CHECK <!-- fact:check_targets -->227 · cases <!-- fact:canfail_cases -->274 · anchors <!-- fact:anchors -->227 · registry <!-- fact:registry_targets -->313 · META <!-- fact:meta_targets -->63 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff
+> **Факты (EN/RU, синхронизируются `make sync`):** core <!-- fact:core_tests -->471 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->502 · CHECK <!-- fact:check_targets -->227 · cases <!-- fact:canfail_cases -->274 · anchors <!-- fact:anchors -->227 · registry <!-- fact:registry_targets -->315 · META <!-- fact:meta_targets -->63 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff
 
 ## Где мы сейчас
 
 | Проверка | Значение |
 |:--|:--|
 | Ветка / дерево | `main` = `d98953c`, чистое |
-| Реестр | <!-- fact:registry_targets -->313 цел · **<!-- fact:check_targets -->227/<!-- fact:check_targets -->227 CHECK** · <!-- fact:canfail_cases -->274 невакуумных кейсов |
+| Реестр | <!-- fact:registry_targets -->315 цел · **<!-- fact:check_targets -->227/<!-- fact:check_targets -->227 CHECK** · <!-- fact:canfail_cases -->274 невакуумных кейсов |
 | Релиз | `v2.8.0` опубликован (4 ассета, `artifact-check` согласован, `seal` валиден) |
 | Открытых технических дефектов | **0** (`#672` закрыт — зажим индекса стал локальным) |
 
@@ -510,3 +510,19 @@ pip-пакет `ziglang` 0.13 и сборка падает на `root_module`; �
 
 **Открытая работа такта.** Вакуумный кейс `canfail` (имя печатается с #679) — назвать и
 закрыть причиной, а не догадкой; затем `make seal` и полный контур до `FULL_RC=0`.
+
+## Порядок артефактов теперь МАШИННЫЙ (#688, 2026-12-06)
+
+Правило «`make sync` → `make contract` → `gen_transfer_bundle.py`» больше НЕ живёт
+только прозой: я его нарушил (пропустил `make contract`) и получил красный
+`contract-check` в полном контуре. Теперь есть одна цель:
+
+```bash
+make artifacts        # sync -> contract -> transfer, падает на первом сбое звена
+make artifacts-check  # ничего не пишет, только сверяет
+```
+
+Полный порядок до пуша остаётся: `make artifacts` → КОММИТ → `make seal` →
+`gen_transfer_bundle.py` → КОММИТ (аттестат + пакет вместе).
+Оговорка: `make artifacts` не атомарна — при падении на третьем звене файлы
+первых двух уже перегенерированы; `git status` это покажет, перезапуск безопасен.

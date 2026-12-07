@@ -10,7 +10,7 @@
 
 | Class | Count | Meaning |
 | --- | --- | --- |
-| Targets, total | <!-- fact:registry_targets -->313 | every goal this repository claims to verify |
+| Targets, total | <!-- fact:registry_targets -->315 | every goal this repository claims to verify |
 | CHECK | <!-- fact:check_targets -->227 | must be able to fail |
 | MEASURE | 4 | cannot fail — therefore not a proof |
 | BUILD | <!-- fact:build_targets -->14 | L0 only: it compiles |
@@ -36,7 +36,7 @@ Can-fail cases: **<!-- fact:canfail_cases -->274**, of which
 
 ## Defect journal
 
-Numbered entries: **551**.
+Numbered entries: **552**.
 
 | Explicit status | Count |
 | --- | --- |
@@ -45,7 +45,7 @@ Numbered entries: **551**.
 | Real defect found by KERN in a third-party repo | 3 |
 | Documented limitation (we live with it; it is not a defect) | 0 |
 | Decision: considered and not adopted | 1 |
-| Rows in the earlier journal format (category column, no status) | 201 |
+| Rows in the earlier journal format (category column, no status) | 202 |
 
 **Open technical defects: 0**
 
@@ -55,7 +55,7 @@ Numbered entries: **551**.
 > only when its status **starts with** `ОТКРЫТ`. Earlier rows are never
 > re-interpreted: assigning them a status would invent data.
 
-Highest defect number in the journal: **<!-- fact:max_defect -->687**.
+Highest defect number in the journal: **<!-- fact:max_defect -->688**.
 Every entry names its cause and its fix; entries are never deleted.
 
 ## External state

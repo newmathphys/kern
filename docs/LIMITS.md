@@ -174,6 +174,6 @@ accuse (a skip is safer than a false accusation).
 
 core <!-- fact:core_tests -->471 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->502 ·
 CHECK targets <!-- fact:check_targets -->227 · can-fail cases <!-- fact:canfail_cases -->274 ·
-anchors <!-- fact:anchors -->227 · registry targets <!-- fact:registry_targets -->313 ·
+anchors <!-- fact:anchors -->227 · registry targets <!-- fact:registry_targets -->315 ·
 META <!-- fact:meta_targets -->63 · Lean theorems <!-- fact:lean_theorems -->147 ·
 QuixBugs SMT <!-- fact:quixbugs.smt -->6 · QuixBugs differential <!-- fact:quixbugs.differential -->40
