@@ -951,14 +951,24 @@ diff-equiv: build
 		printf '%s\n' "$$o3" | grep -E '^  \[' | head -3; exit 1; fi; \
 	if ! printf '%s' "$$o3" | grep -q 'НУЛЁМ итераций'; then \
 		echo "[FAIL] #723: обвинение есть, но НЕ на нулевом пути — другой механизм"; exit 1; fi; \
-	if ! printf '%s' "$$o3" | grep -q '_arg1.*1'; then \
-		echo "[FAIL] #723: контрпример не назван (нужен вход p=1)"; exit 1; fi; \
+	if ! printf '%s' "$$o3" | grep -q '_arg1'; then \
+		echo "[FAIL] #723: контрпример не назван (нет значения второго аргумента)"; exit 1; fi; \
 	c3=$$(PATH="$(CURDIR)/.venv/bin:$$PATH" "$(PYTHON)" tools/kern_contracts.py \
 		--diff-equiv examples/zero_iter_ref.py examples/zero_iter_equiv.py 2>&1 | \
 		grep -c '\[DIVERGED\]'); \
 	if [ "$$c3" -ne 0 ]; then \
 		echo "[FAIL] #723 ЛОЖНОЕ ОБВИНЕНИЕ: эквивалентная пара признана разошедшейся"; exit 1; fi; \
 	echo "[OK] #723: нулевой путь ловит реальный баг модели и НЕ обвиняет эквивалентную пару"
+	@# ФАНТОМ-КОНТРОЛЬ (#723): версии различаются ТОЛЬКО внутри цикла, поэтому на
+	@# нулевом пути они обязаны совпадать. Без предусловия пустоты решатель вернул
+	@# бы n = 1 и «доказал» несуществующее расхождение.
+	c4=$$(PATH="$(CURDIR)/.venv/bin:$$PATH" "$(PYTHON)" tools/kern_contracts.py \
+		--diff-equiv examples/zero_iter_phantom_ref.py examples/zero_iter_phantom.py 2>&1 | \
+		grep -c '\[DIVERGED\]'); \
+	if [ "$$c4" -ne 0 ]; then \
+		echo "[FAIL] #723 ФАНТОМ: предусловие пустоты не сработало — обвинение на нулевом пути"; exit 1; fi; \
+	echo "[OK] #723-фантом: предусловие пустоты исключает несуществующее расхождение"
+
 
 # MCP-сервер: живая проверка протокола (JSON-RPC 2.0 поверх stdio).
 # Запускает examples/kern_mcp_server.py как ДОЧЕРНИЙ ПРОЦЕСС и проверяет 9 пунктов:

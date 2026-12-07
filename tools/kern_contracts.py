@@ -252,6 +252,13 @@ _UNROLL_K: list = [max(1, int(os.environ.get("KERN_UNROLL_K", "2")))]
 # UNSAT на этом пути ничего не доказывает — поэтому вердикт по нему даётся
 # ТОЛЬКО как `[DIVERGED]`, никогда как EQUIVALENT.
 _SKIP_LOOPS: list = [False]
+# Условия «цикл НЕ войдёт» для пути с нулём итераций. БЕЗ них контрпример был бы
+# ФАНТОМНЫМ: решатель мог вернуть вход, на котором цикл реально исполняется, и
+# тогда «результат без цикла» не соответствует поведению программы.
+_ZERO_CONDS: list = []
+# Условия пустоты, сгруппированные ПО ФУНКЦИЯМ (иначе условия разных функций
+# смешались бы в один запрос и контрпример стал бы фантомным).
+_ZERO_MAP: dict = {}
 # ДЕФЕКТ #610: разрешение НЕЛИНЕЙНОЙ арифметики (QF_NIA) по режимам.
 _ALLOW_NIA: list = [False]   # включается в --loops/--state-inv
 # ДЕФЕКТ #614: имена, которые меняет ВЛОЖЕННЫЙ цикл (для звукого пропуска).
@@ -836,6 +843,10 @@ def body_smt(stmts, env: dict) -> str:
         if isinstance(st, ast.While):
             # #723: анализ пути с НУЛЁМ итераций (sound только для SAT).
             if _SKIP_LOOPS[0]:
+                # ОБЯЗАТЕЛЬНО добавляем `not cond` — иначе контрпример фантомный
+                # (решатель вернёт вход, на котором цикл РЕАЛЬНО исполняется).
+                _cond_smt = _as_bool(st.test, env)
+                _ZERO_CONDS.append(f"(not {_cond_smt})")
                 continue
             # ОГРАНИЧЕННАЯ РАЗВЁРТКА (CBMC/Kani-стиль): K копий `if cond: body`
             # подряд. Это НЕДО-аппроксимация: годится для поиска контрпримеров,
@@ -853,6 +864,31 @@ def body_smt(stmts, env: dict) -> str:
         if isinstance(st, ast.For):
             # #723: ноль итераций — реальный путь исполнения (sound для SAT).
             if _SKIP_LOOPS[0]:
+                # Условие «итератор пуст». Для `range(...)` это арифметика; для
+                # прочих итерируемых честно отказываемся (иначе фантомный CE).
+                _it = st.iter
+                _is_rng = (isinstance(_it, ast.Call) and isinstance(_it.func, ast.Name)
+                           and _it.func.id == "range" and not _it.keywords)
+                if not _is_rng:
+                    raise Unsupported(
+                        "ноль итераций: итератор не `range` — условие пустоты "
+                        "невыразимо, контрпример был бы фантомным (#723)")
+                _args = _it.args
+                if len(_args) == 1:
+                    _stop = expr_smt(_args[0], env)
+                    _ZERO_CONDS.append(f"(<= {_stop} 0)")
+                elif len(_args) == 2:
+                    _start = expr_smt(_args[0], env)
+                    _stop = expr_smt(_args[1], env)
+                    _ZERO_CONDS.append(f"(<= {_stop} {_start})")
+                else:
+                    _start = expr_smt(_args[0], env)
+                    _stop = expr_smt(_args[1], env)
+                    _step = expr_smt(_args[2], env)
+                    _ZERO_CONDS.append(
+                        f"(or (and (> {_step} 0) (>= {_start} {_stop})) "
+                        f"(and (< {_step} 0) (<= {_start} {_stop})) "
+                        f"(= {_step} 0))")
                 continue
             # `for v in range(<константы>)` разворачивается так же (K копий
             # присваивания счётчика + тело). Не-range итераторы — честный отказ.
@@ -1695,6 +1731,7 @@ def parse_bodies(path: Path, skip_loops: bool = False):
         return _parse_bodies_clike(path)
     _PY_SKIP_REASONS.clear()
     _SKIP_LOOPS[0] = skip_loops
+    _ZERO_CONDS.clear()
     try:
         return _parse_bodies_py(path)
     finally:
@@ -1721,6 +1758,7 @@ def _parse_bodies_py(path: Path):
                      and isinstance(st.value.value, str))
         ]
         _UNROLLED[0] = False
+        _ZERO_CONDS.clear()
         try:
             body = body_smt(stmts, _self_meta(node, stmts, registry))
         except (NoReturn, Unsupported) as exc:
@@ -1728,19 +1766,29 @@ def _parse_bodies_py(path: Path):
             _PY_SKIP_REASONS.append(f"{node.name}: {why}")
             continue
         params = [a.arg for a in node.args.args if a.arg != "self"]
+        _ZERO_MAP[node.name] = list(_ZERO_CONDS)
         out.append((node.name, params, body, node.lineno, bool(_UNROLLED[0])))
     return out
 
 
-def diff_equiv_smt(params, body_old: str, body_new: str) -> str:
+def diff_equiv_smt(params, body_old: str, body_new: str, premises=None) -> str:
     """SMT для проверки `∃x: f_old(x) != f_new(x)` (УЛУЧШЕНИЕ №3).
 
     Оба тела исполняются на ОДНИХ И ТЕХ ЖЕ символьных аргументах. Если
     конъюнкция с `(distinct res_old res_new)` UNSAT — поведение не изменилось.
+
+    `premises` — дополнительные условия пути (#723): для анализа «цикл не
+    выполнился ни разу» сюда ОБЯЗАТЕЛЬНО попадают условия пустоты итератора
+    (`(<= n 0)`, `(not cond)`), иначе найденный контрпример был бы ФАНТОМНЫМ.
     """
     decls = "\n".join(f"(declare-const {p} Int)" for p in params)
+    _pre = ""
+    if premises:
+        _uniq = list(dict.fromkeys(premises))
+        _pre = f"(assert (and {' '.join(_uniq)}))\n"
     return ("(set-logic ALL)\n"
             f"{decls}\n"
+            f"{_pre}"
             "(declare-const res_old Int)\n"
             "(declare-const res_new Int)\n"
             f"(assert (= res_old {body_old}))\n"
@@ -3925,10 +3973,13 @@ def cmd_diff_equiv(old_file: str, new_file: str, kernc) -> int:
     try:
         _ZERO_A = {n: (p, b, ln, u)
                    for n, p, b, ln, u in parse_bodies(Path(old_file), skip_loops=True)}
+        _ZA_CONDS = dict(_ZERO_MAP)
         _ZERO_B = {n: (p, b, ln, u)
                    for n, p, b, ln, u in parse_bodies(Path(new_file), skip_loops=True)}
+        _ZB_CONDS = dict(_ZERO_MAP)
     except (SyntaxError, OSError):
         _ZERO_A = _ZERO_B = {}
+        _ZA_CONDS = _ZB_CONDS = {}
     for _nz in _ZERO_A:
         if _nz in _ZERO_B and _nz not in common:
             common.append(_nz)
@@ -3956,8 +4007,9 @@ def cmd_diff_equiv(old_file: str, new_file: str, kernc) -> int:
             _za, _zb = _ZERO_A.get(name), _ZERO_B.get(name)
             if _za and _zb and _za[0] == _zb[0]:
                 _outz, _rcz = "", 1
+                _prem = _ZA_CONDS.get(name, []) + _ZB_CONDS.get(name, [])
                 _rcz, _outz = run_kernc(
-                    kernc, diff_equiv_smt(_za[0], _za[1], _zb[1]),
+                    kernc, diff_equiv_smt(_za[0], _za[1], _zb[1], premises=_prem),
                     query_kind="equivalence")
                 if classify_prove(_rcz, _outz) == "diverged":
                     _ce = parse_counterexample(_outz)
@@ -4018,8 +4070,10 @@ def cmd_diff_equiv(old_file: str, new_file: str, kernc) -> int:
             _pz, _bz_o, _l1, _ = _z[name]
             _pz2, _bz_n, _l2, _ = _zw[name]
             if _pz == _pz2:
+                _prem2 = _ZA_CONDS.get(name, []) + _ZB_CONDS.get(name, [])
                 _rc_z, _out_z = run_kernc(
-                    kernc, diff_equiv_smt(_pz, _bz_o, _bz_n), query_kind="equivalence")
+                    kernc, diff_equiv_smt(_pz, _bz_o, _bz_n, premises=_prem2),
+                    query_kind="equivalence")
                 if (_out_z or "").strip().startswith(("sat", "SAT")):
                     _ce = parse_counterexample(_out_z)
                     print(f"  [DIVERGED] {name}: расходятся на пути с НУЛЁМ итераций "
