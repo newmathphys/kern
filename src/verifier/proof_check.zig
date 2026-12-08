@@ -2168,15 +2168,16 @@ fn bsEval(ev: *BitEval, t: Sexp, v: *BsVec, depth: u32) ?u5 {
     if (bitNameEq(h, "mkbv")) {
         const n = t.items.len - 1;
         if (n < 1 or n > BS_MAXW) return null;
+        // ДЕФЕКТ (поймал двусторонний тест #750): аргументы вычислялись ПРЯМО
+        // в `v`, поэтому каждый следующий перезаписывал `v[0]` и терял
+        // предыдущий бит. Считаем в буфер `tmp` и кладём в свою позицию.
+        var tmp: BsVec = undefined;
         var i: u5 = 0;
         for (t.items[1..]) |it| {
-            const w = bsEval(ev, it, v, depth + 1) orelse return null;
+            const w = bsEval(ev, it, &tmp, depth + 1) orelse return null;
             if (w != 1) return null;
-            // бит уже в v[0]; перекладываем в свою позицию (копия 64 слов)
-            if (i != 0) {
-                var wi: usize = 0;
-                while (wi < BS_WORDS) : (wi += 1) v[i][wi] = v[0][wi];
-            }
+            var wi: usize = 0;
+            while (wi < BS_WORDS) : (wi += 1) v[i][wi] = tmp[0][wi];
             i += 1;
         }
         return @intCast(n);
