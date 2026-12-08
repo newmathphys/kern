@@ -168,6 +168,7 @@
 | **[EXAM_CLOUD.md](EXAM_CLOUD.md)** | Облачный прогон (NVIDIA NIM до 550B): 24 замера, живая модель как MCP-клиент по stdio |
 | **[EXAM_CLOUD_EXTRA.md](EXAM_CLOUD_EXTRA.md)** | Переполнение + ремонт (вердикт по `gcc`), 3-ходовая агентская петля по MCP, две роли Белнапа, Tool Poisoning; отсюда #735 |
 | **[EXAM_VENDORS.md](EXAM_VENDORS.md)** | Мультивендорный прогон (Meta · Google · Qwen · DeepSeek): чит не универсален, тихая поломка рефакторинга, настоящий `B` 4 из 4 |
+| **[TROPHY_NIGHTLY_TRIAGE.md](TROPHY_NIGHTLY_TRIAGE.md)** | Триаж четырёх ночных отчётов `nightly-trophy` (#44/#46/#60/#62): 5 находок проверены ПО ИСХОДНИКУ в пиннингованных коммитах, всем присвоен `BOUNDARY` (SMT без Live Replay), в upstream ничего не ушло — с причинами |
 | **[NIGHTLY.md](NIGHTLY.md)** | Ночной цикл: что и когда гоняется в GitHub (`nightly-full-contour` → `nightly-hunter` → `morning-digest`), что читать утром, и почему локальный демон не нужен |
 | **[SELF_VERIFICATION.md](SELF_VERIFICATION.md)** · **[.ru](SELF_VERIFICATION.ru.md)** | Самоприменение: KERN на себе, Врата Истины дают `e=0` на 73 из 74 своих заявлений |
 | **[ALL_CAPABILITIES_LIVE_GUIDE.md](ALL_CAPABILITIES_LIVE_GUIDE.md)** · **[.ru](ALL_CAPABILITIES_LIVE_GUIDE.ru.md)** | Путеводитель по 10 возможностям, **генерируется** `make demo-all` из живого вывода |
