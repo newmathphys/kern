@@ -28,14 +28,14 @@
 ## Measured facts (this repository, current tree)
 
 - Core Zig tests: **471** (`463 passed + 8 skipped`, 0 failed); KERN-Next: **53**;
-  full catalog: **503**.
+  full catalog: **504**.
 - Lean 4: **147 theorems in 8 files, 0 errors, 0 sorry**.
-- Mutation score on the Zig kernel: **1759 / 1759 killed (100.0 %)** across
+- Mutation score on the Zig kernel: **1815 / 1815 killed (100.0 %)** across
   **21 files**, no sampling, zero survivors.
 - Can-fail harness: **227 CHECK targets, 274 non-vacuous cases, 0 vacuous**.
 - Cross-architecture: **443 passed / 8 skipped / 0 failed** on x86_64, ARM64 and
   PowerPC64 big-endian (QEMU).
-- WebAssembly: `kernc.wasm` (**135 359 bytes**) exports `kern_wasm_verify_proof`,
+- WebAssembly: `kernc.wasm` (**141 454 bytes**) exports `kern_wasm_verify_proof`,
   `kern_wasm_lia_unsat2`, `kern_wasm_belnap_join`, `kern_wasm_belnap_allow`,
   `kern_wasm_admission_valid` — the proof checker and the Fourier–Motzkin
   solver run in the browser with no OS calls.

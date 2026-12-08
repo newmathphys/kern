@@ -1806,7 +1806,7 @@ fn constIntEq(l: Sexp, r: Sexp) bool {
 // названо: БИТ-СЛАЙСИНГ — считать все 2^N подстановок ОДНОВРЕМЕННО в словах u64
 // (по биту на подстановку); тогда ОДИН проход по терму заменяет 4096. Это
 // алгоритмическая работа, а не поднятие потолка.
-const BIT_ATOM_LIMIT: usize = 8;
+const BIT_ATOM_LIMIT: usize = 12;
 
 
 const BitEval = struct {
@@ -2052,7 +2052,190 @@ fn evalBv(ev: *BitEval, t: Sexp, mask: u32) ?BvVal {
     return null;
 }
 
-/// `l = r` верно при ВСЕХ наборах 1-битных листьев (полный перебор).
+// ── БИТ-СЛАЙСИНГ (#750) ────────────────────────────────────────────────────
+//
+// ЗАЧЕМ. #749 показал: интернирование убрало линейный поиск листа, но перебор
+// `2^N` подстановок × размер терма на КАЖДЫЙ шаг остаётся доминирующей ценой
+// (~750 млн обходов на 91 шаг). Классическое решение — считать ВСЕ подстановки
+// ОДНОВРЕМЕННО: 2^12 = 4096 бит = ровно 64 слова u64 (512 байт на стеке).
+//
+// КАК. 1-битная переменная становится МАСКОЙ по подстановкам: idx 0..5 —
+// «магические» константы (0xAA…, 0xCC…, 0xF0…, 0xFF00…, …) во всех 64 словах;
+// idx 6..11 — «все единицы / все нули» по биту номера слова. Узел дерева
+// возвращает вектор срезов (`[8][64]u64`), а and/or/xor/not/= — побитовые
+// операции над словами: ОДИН проход по дереву вместо 4096.
+//
+// ЧЕГО НЕ ДЕЛАЕМ: арифметику (bvadd/bvsub/bvshl/…) — в остатке
+// `add_three.4_bit` их НЕТ (замер дампа, #748); для них честный `null`.
+const BS_MAXW = 4;            // ширина для срезов (остаток 4-битный; 2 КБ на вектор)
+const BS_WORDS = 64;          // 4096 подстановок / 64 бита
+const BsVec = [BS_MAXW][BS_WORDS]u64;
+
+fn bsFabMasks() [6]u64 {
+    return .{
+        0xAAAAAAAAAAAAAAAA, // idx 0
+        0xCCCCCCCCCCCCCCCC, // idx 1
+        0xF0F0F0F0F0F0F0F0, // idx 2
+        0xFF00FF00FF00FF00, // idx 3
+        0xFFFF0000FFFF0000, // idx 4
+        0xFFFFFFFF00000000, // idx 5
+    };
+}
+
+/// Маска «значение переменной `idx` во всех 4096 подстановках».
+fn bsVarMask(idx: u4, out: *[BS_WORDS]u64) bool {
+    if (idx >= 12) return false;
+    if (idx < 6) {
+        const m = bsFabMasks()[idx];
+        for (out) |*w| w.* = m;
+        return true;
+    }
+    const sh: u6 = @intCast(idx - 6);
+    for (out, 0..) |*w, wi| {
+        w.* = if (((wi >> @intCast(sh)) & 1) != 0) ~@as(u64, 0) else 0;
+    }
+    return true;
+}
+
+fn bsAllOnes() u64 {
+    return ~@as(u64, 0);
+}
+
+/// Срезы значения терма: ширина 1..BS_MAXW или `null` (не покрыт срезами).
+fn bsEval(ev: *BitEval, t: Sexp, v: *BsVec, depth: u32) ?u5 {
+    if (depth > 64 or ev.overflow) return null;
+    if (t.atom) |a| {
+        if (bitNameEq(a, "true")) {
+            for (&v[0]) |*w| w.* = bsAllOnes();
+            return 1;
+        }
+        if (bitNameEq(a, "false")) {
+            for (&v[0]) |*w| w.* = 0;
+            return 1;
+        }
+        const idx = bitLeafIndex(ev, t) orelse return null;
+        if (!bsVarMask(@intCast(idx), &v[0])) return null;
+        return 1;
+    }
+    if (t.items.len == 0) return null;
+    if (t.items[0].atom == null) {
+        const hli = t.items[0];
+        if (hli.items.len == 4 and t.items.len == 2) {
+            const h1 = hli.items[1].atom orelse return null;
+            if (bitNameEq(h1, "extract")) {
+                const lo_s = hli.items[2].atom orelse return null;
+                const hi_s = hli.items[3].atom orelse return null;
+                const lo = std.fmt.parseInt(u5, lo_s, 10) catch return null;
+                const hi = std.fmt.parseInt(u5, hi_s, 10) catch return null;
+                if (lo != hi) return null; // много-битный extract не покрыт
+                const xw = bsEval(ev, t.items[1], v, depth + 1) orelse return null;
+                if (lo >= xw) return null;
+                for (&v[0], 0..) |*w, wi| w.* = v[lo][wi];
+                return 1;
+            }
+        }
+        const idx = bitLeafIndex(ev, t) orelse return null;
+        if (!bsVarMask(@intCast(idx), &v[0])) return null;
+        return 1;
+    }
+    const h = t.items[0].atom.?;
+    if (bitNameEq(h, "_")) {
+        if (t.items.len != 3) return null;
+        const nm = t.items[1].atom orelse return null;
+        const w_s = t.items[2].atom orelse return null;
+        const width = std.fmt.parseInt(u5, w_s, 10) catch return null;
+        if (width < 1 or width > BS_MAXW) return null;
+        if (!std.mem.startsWith(u8, nm, "bv")) return null;
+        const val = std.fmt.parseInt(u32, nm[2..], 10) catch return null;
+        var b: u5 = 0;
+        while (b < width) : (b += 1) {
+            const on = ((val >> @intCast(b)) & 1) != 0;
+            var wi: usize = 0;
+            while (wi < BS_WORDS) : (wi += 1) v[b][wi] = if (on) bsAllOnes() else 0;
+        }
+        return width;
+    }
+    if (bitNameEq(h, "not") or bitNameEq(h, "bvnot")) {
+        if (t.items.len != 2) return null;
+        const w = bsEval(ev, t.items[1], v, depth + 1) orelse return null;
+        var b: u5 = 0;
+        while (b < w) : (b += 1) {
+            var wi: usize = 0;
+            while (wi < BS_WORDS) : (wi += 1) v[b][wi] = ~v[b][wi];
+        }
+        return w;
+    }
+    if (bitNameEq(h, "mkbv")) {
+        const n = t.items.len - 1;
+        if (n < 1 or n > BS_MAXW) return null;
+        var i: u5 = 0;
+        for (t.items[1..]) |it| {
+            const w = bsEval(ev, it, v, depth + 1) orelse return null;
+            if (w != 1) return null;
+            // бит уже в v[0]; перекладываем в свою позицию (копия 64 слов)
+            if (i != 0) {
+                var wi: usize = 0;
+                while (wi < BS_WORDS) : (wi += 1) v[i][wi] = v[0][wi];
+            }
+            i += 1;
+        }
+        return @intCast(n);
+    }
+    const is_and = bitNameEq(h, "and") or bitNameEq(h, "bvand");
+    const is_or = bitNameEq(h, "or") or bitNameEq(h, "bvor");
+    const is_xor = bitNameEq(h, "xor") or bitNameEq(h, "bvxor");
+    if ((is_and or is_or or is_xor) and t.items.len >= 3) {
+        const w = bsEval(ev, t.items[1], v, depth + 1) orelse return null;
+        var rhs: BsVec = undefined;
+        for (t.items[2..]) |it| {
+            const w2 = bsEval(ev, it, &rhs, depth + 1) orelse return null;
+            if (w2 != w) return null;
+            var b: u5 = 0;
+            while (b < w) : (b += 1) {
+                for (&v[b], 0..) |*x, wi| {
+                    const y = rhs[b][wi];
+                    x.* = if (is_and) (x.* & y) else if (is_or) (x.* | y) else (x.* ^ y);
+                }
+            }
+        }
+        return w;
+    }
+    if (bitNameEq(h, "=") and t.items.len == 3) {
+        var av: BsVec = undefined;
+        var bv: BsVec = undefined;
+        const wa = bsEval(ev, t.items[1], &av, depth + 1) orelse return null;
+        const wb = bsEval(ev, t.items[2], &bv, depth + 1) orelse return null;
+        if (wa != wb) return null;
+        var w0: usize = 0;
+        while (w0 < BS_WORDS) : (w0 += 1) v[0][w0] = bsAllOnes();
+        var b: u5 = 0;
+        while (b < wa) : (b += 1) {
+            var w1: usize = 0;
+            while (w1 < BS_WORDS) : (w1 += 1) v[0][w1] &= ~(av[b][w1] ^ bv[b][w1]);
+        }
+        return 1;
+    }
+    return null;
+}
+
+/// `l = r` при ВСЕХ подстановках, посчитанное СРАЗУ (бит-слайсинг, #750).
+fn bvEqTautologyBits(l: Sexp, r: Sexp, arena: std.mem.Allocator) bool {
+    var atoms = std.array_list.Managed(Sexp).init(arena);
+    var ev = BitEval{ .atoms = &atoms };
+    var lv: BsVec = undefined;
+    var rv: BsVec = undefined;
+    const wl = bsEval(&ev, l, &lv, 0) orelse return false;
+    const wr = bsEval(&ev, r, &rv, 0) orelse return false;
+    if (ev.overflow or wl != wr or ev.atoms.items.len > 12) return false;
+    var b: u5 = 0;
+    while (b < wl) : (b += 1) {
+        for (lv[b], rv[b]) |x, y| if (x != y) return false;
+    }
+    return true;
+}
+
+
+/// `l = r` верно при ВСЕХ наборах 1-битных листьев (конкретный перебор; до 8).
 fn bvEqTautology(l: Sexp, r: Sexp, arena: std.mem.Allocator) bool {
     var atoms = std.array_list.Managed(Sexp).init(arena);
     var ev = BitEval{ .atoms = &atoms };
@@ -2061,7 +2244,10 @@ fn bvEqTautology(l: Sexp, r: Sexp, arena: std.mem.Allocator) bool {
     _ = evalBv(&ev, r, 0);
     if (ev.overflow) return false;
     const m = ev.atoms.items.len;
-    if (m == 0 or m > BIT_ATOM_LIMIT) return false;
+    // Конкретный перебор дорог (2^m проходов по терму), поэтому его бюджет
+    // ОТДЕЛЬНЫЙ и узкий: 8 листьев (256 наборов). Всё, что шире, обязан брать
+    // бит-слайсинг (#750) — там 2^N считается ОДНИМ проходом.
+    if (m == 0 or m > 8) return false;
     const total: u32 = @as(u32, 1) << @intCast(m);
     var mask: u32 = 0;
     while (mask < total) : (mask += 1) {
@@ -2221,6 +2407,9 @@ fn checkRewrite(c: *const Ctx, st: Sexp) RwResult {
     if (bitTautology(l, r, c.arena)) return .verified;
     // #745: узкий BitVec — конкретная оценка `mkbv`/`extract`/`bvnot`/`bvand`/
     // `bvor`/`bvxor`/`concat` с ПОЛНЫМ перебором 1-битных листьев.
+    // #750: сначала БИТ-СЛАЙСИНГ (все 2^N подстановок за один проход по дереву);
+    // если терм вне срезов (арифметика, широкие векторы) — откат к перебору.
+    if (bvEqTautologyBits(l, r, c.arena)) return .verified;
     if (bvEqTautology(l, r, c.arena)) return .verified;
     // КОНГРУЭНЦИЯ подтермов (CVE-B): формулы отличаются только записью
     // одного и того же линейного выражения ВНУТРИ ветвей ite. Звучимо по
@@ -2629,6 +2818,8 @@ fn verifyLemmaTaut(c: *const Ctx, st: Sexp) bool {
     const h = concl.items[0].atom orelse return false;
     if (!std.mem.eql(u8, h, "or")) return false;
     if (isTautologyClause(c, concl)) return true;
+    // #750: срезы считают ВСЕ подстановки за один проход; старый перебор — резерв.
+    if (isBoolTautologyBits(concl, c.arena)) return true;
     return isBoolTautology(concl);
 }
 
@@ -3838,6 +4029,79 @@ fn evalBoolSubst(s: Sexp, names: []const []const u8, vals: []const bool) ?bool {
         return acc;
     }
     return null;
+}
+
+/// Булева формула во ВСЕХ подстановках сразу (срезы u64), ≤12 переменных.
+/// `null` — формула вне покрытия (тогда вызывающий откатывается к перебору).
+fn bsBoolEval(ev: *BitEval, t: Sexp, out: *[BS_WORDS]u64, depth: u32) ?void {
+    if (depth > 64 or ev.overflow) return null;
+    if (t.atom) |a| {
+        if (bitNameEq(a, "true")) {
+            var w: usize = 0;
+            while (w < BS_WORDS) : (w += 1) out[w] = bsAllOnes();
+            return;
+        }
+        if (bitNameEq(a, "false")) {
+            var w: usize = 0;
+            while (w < BS_WORDS) : (w += 1) out[w] = 0;
+            return;
+        }
+        const idx = bitLeafIndex(ev, t) orelse return null;
+        if (!bsVarMask(@intCast(idx), out)) return null;
+        return;
+    }
+    if (t.items.len < 2) return null;
+    const h = t.items[0].atom orelse {
+        const idx = bitLeafIndex(ev, t) orelse return null;
+        if (!bsVarMask(@intCast(idx), out)) return null;
+        return;
+    };
+    if (bitNameEq(h, "not")) {
+        var inner: [BS_WORDS]u64 = undefined;
+        try_bs: {
+            bsBoolEval(ev, t.items[1], &inner, depth + 1) orelse break :try_bs;
+            var w: usize = 0;
+            while (w < BS_WORDS) : (w += 1) out[w] = ~inner[w];
+            return;
+        }
+        return null;
+    }
+    const is_and = bitNameEq(h, "and");
+    const is_or = bitNameEq(h, "or");
+    const is_xor = bitNameEq(h, "xor");
+    if ((is_and or is_or or is_xor) and t.items.len >= 3) {
+        bsBoolEval(ev, t.items[1], out, depth + 1) orelse return null;
+        var rhs: [BS_WORDS]u64 = undefined;
+        for (t.items[2..]) |it| {
+            bsBoolEval(ev, it, &rhs, depth + 1) orelse return null;
+            var w: usize = 0;
+            while (w < BS_WORDS) : (w += 1) {
+                out[w] = if (is_and) (out[w] & rhs[w]) else if (is_or) (out[w] | rhs[w]) else (out[w] ^ rhs[w]);
+            }
+        }
+        return;
+    }
+    if (bitNameEq(h, "=") and t.items.len == 3) {
+        var a1: [BS_WORDS]u64 = undefined;
+        var b1: [BS_WORDS]u64 = undefined;
+        bsBoolEval(ev, t.items[1], &a1, depth + 1) orelse return null;
+        bsBoolEval(ev, t.items[2], &b1, depth + 1) orelse return null;
+        var w: usize = 0;
+        while (w < BS_WORDS) : (w += 1) out[w] = ~(a1[w] ^ b1[w]);
+        return;
+    }
+    return null;
+}
+
+/// Тавтология ли булева формула — ОДИН проход по дереву (#750).
+fn isBoolTautologyBits(s: Sexp, arena: std.mem.Allocator) bool {
+    var atoms = std.array_list.Managed(Sexp).init(arena);
+    var ev = BitEval{ .atoms = &atoms };
+    var out: [BS_WORDS]u64 = undefined;
+    bsBoolEval(&ev, s, &out, 0) orelse return false;
+    if (ev.overflow or ev.atoms.items.len > 12) return false;
+    for (out) |w| if (w != bsAllOnes()) return false;
+    return true;
 }
 
 /// Тавтология ли формула: все 2^n подстановок дают `true`.
@@ -8156,4 +8420,31 @@ test "#745: узкий BitVec — верные тождества приняты
         try parseSexp(a, "(mkbv k!160)"), a));
 }
 
+// ДВУСТОРОННИЙ КОНТРОЛЬ к #750: бит-слайсинг обязан принимать верные тождества
+// и ОТВЕРГАТЬ подложные. Второе важнее: «всегда true» — не проверка.
+test "#750: бит-слайсинг — верное принято, саботаж отвергнут" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    // ВЕРНО: extract 0 0 из mkbv(LSB-first) = первый аргумент.
+    try std.testing.expect(bvEqTautologyBits(
+        try parseSexp(a, "((_ extract 0 0) (mkbv k!160 k!170 k!180 k!190))"),
+        try parseSexp(a, "(mkbv k!160)"), a));
+    // ВЕРНО: двойное bvnot.
+    try std.testing.expect(bvEqTautologyBits(
+        try parseSexp(a, "(bvnot (bvnot (mkbv k!120 k!130 k!140 k!150)))"),
+        try parseSexp(a, "(mkbv k!120 k!130 k!140 k!150)"), a));
+    // ВЕРНО на 12 листьях (то, ради чего делался слайсинг).
+    try std.testing.expect(bvEqTautologyBits(
+        try parseSexp(a, "(bvor (mkbv k!1 k!2 k!3 k!4) (bvor (mkbv k!5 k!6 k!7 k!8) (mkbv k!9 k!10 k!11 k!12)))"),
+        try parseSexp(a, "(bvor (bvor (mkbv k!1 k!2 k!3 k!4) (mkbv k!5 k!6 k!7 k!8)) (mkbv k!9 k!10 k!11 k!12))"), a));
+    // САБОТАЖ: bvnot подменён на bvand — ЛОЖНО.
+    try std.testing.expect(!bvEqTautologyBits(
+        try parseSexp(a, "(bvnot (mkbv k!120 k!130 k!140 k!150))"),
+        try parseSexp(a, "(bvand (mkbv k!120 k!130 k!140 k!150) (_ bv1 4))"), a));
+    // САБОТАЖ: чужая позиция extract — ЛОЖНО.
+    try std.testing.expect(!bvEqTautologyBits(
+        try parseSexp(a, "((_ extract 0 0) (mkbv k!160 k!170 k!180 k!190))"),
+        try parseSexp(a, "(mkbv k!170)"), a));
+}
 

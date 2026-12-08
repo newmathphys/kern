@@ -1,6 +1,6 @@
 {
-  "commit": "dcb14b11",
-  "sha256": "1b104e7e3d9b74316230906d74d4d2c27b677f1bc69af0ae47809c327bde2cb2",
-  "bytes": 135359,
+  "commit": "585283ff",
+  "sha256": "8635b24fe2c1c2180c1dc03e82fc9ea7a72e81e915e68b290ce896f7237a283c",
+  "bytes": 141454,
   "source": "zig build wasm (wasm32-freestanding)"
 }

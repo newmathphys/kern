@@ -26,9 +26,9 @@ Can-fail кейсов: **<!-- fact:canfail_cases -->274**, из них у
 | --- | --- |
 | Тесты ядра (Zig) | <!-- fact:core_tests -->471 (463 прошло + 8 пропущено, провалов 0) |
 | Тесты KERN-Next | <!-- fact:next_tests -->53 |
-| Каталог тестов | <!-- fact:catalog -->503 |
+| Каталог тестов | <!-- fact:catalog -->504 |
 | Lean 4 | <!-- fact:lean_theorems -->147 теорем в 8 файлах, 0 sorry |
-| Убито мутаций | <!-- fact:mutation_sites -->1759 / 1759 в 21 файлах |
+| Убито мутаций | <!-- fact:mutation_sites -->1815 / 1815 в 21 файлах |
 | Кросс-архитектура | <!-- fact:cross_arch_passed -->443 прошло / <!-- fact:cross_arch_skipped -->8 пропущено / 0 провалов |
 | QuixBugs | <!-- fact:quixbugs.smt -->6/40 формально SMT · <!-- fact:quixbugs.differential -->40/40 живой дифференциал (29 значение + 10 падение + 1 зависание) · <!-- fact:quixbugs.explored -->0 EXPLORED |
 | Литеральных якорей | <!-- fact:anchors -->227 |
