@@ -689,6 +689,83 @@ split as **280 `lemma` + 244 `def-axiom` + 121 `rewrite`**. Two sound fixes, eac
 
 Regression: `zig build test-next` → `RC=0`. The residue left is `rewrite` (~121) — next target.
 
+### MEASURED 2026-12-08: `add_three.4_bit` reached `trusted: 0` — and the can-fail case went VACUOUS (#751)
+
+The success of #743–#750 has a price, and the harness charged it honestly. `CAN-FAIL`
+reported `[FAIL] smtlib-proof-partial … ВАКУУМНА: поломка внесена, а цель осталась ЗЕЛЁНОЙ (rc=0)`
+with `ИТОГ: не-вакуумных 0 | ВАКУУМНЫХ 1`. Reading the case (`case_smtlib_proof_partial_label`)
+shows why: it deleted `and pv.trusted_steps == 0` from the VERIFIED branch and relied on the
+target having trusted steps. Measured state of the fixed QF_BV bank
+(`KERN_SMTLIB4_ONLY=QF_BV python3 tools/smtlib_proof_check.py`):
+
+| file | steps | trusted | first rule | under the case's 180 s cap |
+|:--|--:|--:|:--|:--|
+| `add_three.4_bit.smt2` | — | **0** | — | **TIMEOUT** |
+| `add_three.8_bit.smt2` | 21916 | **18998** | `def-axiom` | checked |
+
+Two measurements that a guess would have gotten wrong:
+
+1. **Re-targeting the sabotage at the `[PROOF PARTIAL]` label does NOT work** (tried, measured):
+   for `add_three.8_bit` `checksPass()` is **false** (premises 0/424), so NEITHER labelled branch
+   is printed at all — there was nothing to rename and the gate stayed green. A sabotage that
+   silently has nothing to bite looks exactly like a vacuous case.
+2. **`add_three.4_bit` TIMED OUT at 180 s in that run** — while the unlimited run finished it with
+   `trusted: 0`. Attribution is **NOT** established: three heavy processes (can-fail worktree
+   build, the local `smtlib-proof-check`, zig build) were sharing the cores. What must be
+   measured in a clean single-process run before any claim: wall time and trusted count of the
+   4-bit instance. If it really crossed 180 s, the bit-slicing of #750 made the path slower, and
+   that is a performance defect to fix, not to explain away.
+
+**РАЗБОР ДОВЕДЁН ДО КОНЦА (2026-12-08). Гейт НЕ слеп — вакуумным был кейс.**
+
+Что измерено, в порядке снятия гипотез:
+
+1. `~/.cache/kern/smtlib4/QF_BV/add_three.8_bit.smt2` **остаётся на диске** — кэш
+   (`XDG_CACHE_HOME/.../kern/smtlib4`) переживает прогон, вопреки первой записи этой
+   сессии. Значит офлайн-воспроизведение возможно.
+2. Инъекция метки `[PROOF VERIFIED]` в сводку `[ПРУФ-ЧЕКЕР]` **видна парсеру**:
+   `"[PROOF VERIFIED]" in out` (строка 284) и `ДОВЕРЕННЫХ 18998 | прочих 429 | дыр 0`
+   (строка 291) → правило #371 обязано сработать.
+3. **Подмена источника вывода доказала, что правило живое.** Пока `KERNC` был жёстко
+   прибит к `zig-out/bin/kernc`, гейт нельзя было прогнать на заведомо лживом выводе.
+   После добавления `KERN_KERNC` (дефект #753) прогон на **одном** файле даёт
+   `RC=1` и ровно `[FAIL] QF_BV/add_three.8_bit.smt2: [PROOF VERIFIED] при
+   ДОВЕРЕННЫХ 18998 — метка подтверждения при непроверенных шагах (класс #371)`
+   **за секунды вместо 4 минут и 10 ГБ.**
+4. **Настоящая причина OOM (дефект #752, ИЗМЕРЕНО ядром):**
+   `Out of memory: Killed process (kernc) total-vm:32605740kB, anon-rss:10667920kB`,
+   21:53. `zig build` не при чём: `kernc prove add_three.4_bit.smt2` съедает
+   **10.6 ГБ RSS** и падает по памяти. 8-битный при этом укладывается в **47 с**.
+   Гипотеза о виновнике — «все 2^N подстановок в одном проходе» из #750, но это
+   НЕ доказано и требует отдельного замера с профилем памяти.
+5. **Вакуумность кейса объяснена полностью:** он снимал `` `and pv.trusted_steps == 0` ``
+   с ветки, которая (а) для 8-битного не достигается — `checksPass() == false`,
+   посылок 0/424; (б) для 4-битного не достигается никогда — прогон убит OOM.
+   Патч компилировался и применялся, но печатать было нечего.
+
+**Исправление (в дереве):** кейс `smtlib-proof-partial` ломает САМО условие печати
+(`if (pv.proof_concludes_false)`), то есть ветвь достижима, и работает на минимальном
+стенде из одного 8-битного файла (`tools/bench_min.py`, флаг `--dir` ворот) — 47 с,
+без OOM-соседа. Достижимость проверяется живым прогоном (`[PROOF VERIFIED] ...
+trusted: 18998 | holes: 0`), а не рассуждением.
+
+**Что НЕ доказано и не заявляется:** что 8-битный OOM объясняется именно #750;
+что 4-битный уложится в 180 с на чистой однопроцессной машине (он не уложился — он
+умер по памяти); что 18998 `def-axiom` недостижимы — клаузы 8-битного крупнее
+12 атомов, а #743 закрывал именно порог `MAX_BOOL_VARS`.
+
+**ИЗМЕРЕНО (итог, прогнан сам кейс):** `python3 tools/canfail.py --only smtlib-proof-partial`
+→ `ИТОГ: не-вакуумных 1 | ВАКУУМНЫХ 0 | ГРЯЗНЫХ 0 | ЛОЖНЫХ СРАБАТЫВАНИЙ ХАРНЕССА 0 |
+ОШИБОК КЕЙСОВ 0`, `RC=0`, и после отката дерево чистое. Прежний красный CI
+(`не-вакуумных 66 | ВАКУУМНЫХ 1`) объяснялся именно этим кейсом.
+
+**Следующий шаг по trusted:** профиль памяти 4-битного (дефект #752) — верификатор,
+который на 4-битном сумматоре ест 10 ГБ, сам является DoS-поверхностью, и это
+блокирует ночной прогон банка.
+
+
+
+
 
 ## Parity C ↔ Rust — ЗАКРЫТО 2026-12-08 (#740, #741)
 

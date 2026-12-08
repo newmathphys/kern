@@ -3283,26 +3283,38 @@ def case_smtlib_proof_depth():
 
 
 def case_smtlib_proof_partial_label():
-    """ДЕФЕКТ #372: метка `[PROOF VERIFIED]` при непроверенных шагах.
+    """ДЕФЕКТ #372/#371: метка `[PROOF VERIFIED]` при непроверенных шагах.
 
-    ЛОМАЕМ: условие печати снова без `trusted_steps == 0`.
+    ЛОМАЕМ: подтверждение печатается по ОДНОМУ признаку `proof_concludes_false`,
+    без `checksPass()` и без `trusted_steps == 0`. Это ровно та ложь, из-за
+    которой ворота получили правило #371: «метка подтверждения при
+    ДОВЕРЕННЫХ > 0 — доказательство недействительно».
 
-    ДЕФЕКТ #456 (ИЗМЕРЕНО): кейс стал ВАКУУМНЫМ после `#440`/`#445`. Раньше он
-    бил по `QF_AX/storeinv`, у которой было 5 доверенных шагов — теперь там
-    `trusted: 0` (аксиомы Маккарти ROW1/ROW2/Extensionality проверяются),
-    поэтому снятие условия НИЧЕГО не меняло и цель оставалась ЗЕЛЁНОЙ
-    («ВАКУУМНА: поломка внесена, а цель осталась ЗЕЛЁНОЙ», ИТОГ 224|1|0).
+    ИСТОРИЯ (важно, чтобы не сделать кейс вакуумным в ТРЕТИЙ раз):
+    * сначала он бил по `QF_AX/storeinv` (5 доверенных) — после #440/#445 там
+      `trusted: 0`, снятие условия ничего не меняло (ИТОГ 224|1|0);
+    * затем по `QF_BV/add_three.4_bit` — #743–#750 довели его до `trusted: 0`;
+    * ИЗМЕРЕНО 2026-12-08: `add_three.4_bit` уходит в OOM 10.6 ГБ RSS
+      (дефект #752), а `add_three.8_bit` имеет `checksPass() == false`
+      (посылок 0/424), поэтому ЦЕЛЬ патча «снять `trusted_steps == 0`» не
+      достигалась НИ РАЗУ: ветка не печаталась, ворота зеленели, кейс молчал.
+    Поэтому теперь ломается САМО условие печати (достижимо: `proof_concludes_false`
+    истинно), а стенд сужен до одного 8-битного файла (`tools/bench_min.py`):
+    он даёт 18998 доверенных шагов за 47 с, без OOM-соседа.
 
-    Теперь поломка бьёт по задаче, где доверенные шаги ЕСТЬ: `QF_BV/
-    add_three.4_bit` (646 доверенных). ИЗМЕРЕНО: `make smtlib-proof-check`
-    обязан покраснеть — метка подтверждения при непроверенных шагах — та же
-    ложь, что #370/#371.
+    ИЗМЕРЕНО (проверено до коммита): с этой поломкой `kernc prove` печатает
+    `[PROOF VERIFIED] steps: 21916 | ... | trusted: 18998 | holes: 0`, а ворота
+    отвечают `[FAIL] QF_BV/add_three.8_bit.smt2: [PROOF VERIFIED] при
+    ДОВЕРЕННЫХ 18998` (rc=1, класс #371).
     """
     patch("src/main.zig",
           "                if (pv.checksPass() and pv.proof_concludes_false and pv.trusted_steps == 0) {",
-          "                if (pv.checksPass() and pv.proof_concludes_false) {   // ЛОМАЕМ (#372)")
-    return ("zig build && KERN_SMTLIB4_ONLY=QF_BV "
-            "KERN_SMTLIB4_PROOF_TIMEOUT=180 make smtlib-proof-check")
+          "                if (pv.proof_concludes_false) {   // ЛОМАЕМ (#372/#371)")
+    return ("zig build && B=$(mktemp -d) && "
+            "python3 tools/bench_min.py QF_BV add_three.8_bit.smt2 -o \"$B\" && "
+            "KERN_SMTLIB4_ONLY=QF_BV "
+            "python3 tools/smtlib_proof_check.py --dir \"$B\"")
+
 
 
 def case_smtlib_read_limit():
