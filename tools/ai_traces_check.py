@@ -47,6 +47,26 @@ def hits(text: str) -> list[str]:
     return out
 
 
+def hits_at_line_start(text: str) -> list[str]:
+    """Следы ИИ-шаблонов, стоящие В НАЧАЛЕ СТРОКИ (трейлеры сообщений коммитов).
+
+    ДЕФЕКТ #747: трейлер ассистента — отдельная строка (`Co-Authored-By: …`,
+    `Generated with …`). Маркер, процитированный ВНУТРИ фразы как данные
+    (например, в описании двустороннего контроля), подписью не является.
+    """
+    out = []
+    for ln in text.splitlines():
+        s = ln.strip()
+        if not s:
+            continue
+        for pat in PATTERNS:
+            m = re.match(pat, s, re.IGNORECASE)
+            if m:
+                out.append(m.group(0))
+                break
+    return out
+
+
 def tracked_files() -> list[Path]:
     raw = subprocess.run(["git", "ls-files", "-z"], cwd=ROOT,
                          capture_output=True, check=True, timeout=900).stdout
@@ -103,7 +123,14 @@ def main(argv=None) -> int:
             print(f"[FAIL] {p.relative_to(ROOT)}: {h!r}")
             bad += 1
     for body in commit_bodies():
-        for h in hits(body):
+        # ДЕФЕКТ #747 (нашёл ПОЛНЫЙ контур на моём же коммите #738): сообщение
+        # коммита ЦИТИРОВАЛО маркер внутри фразы («проза «Generated with Claude»
+        # → найдено») как ДАННЫЕ двустороннего контроля, и гейт считал это
+        # следом. Настоящий след ассистента — это ТРЕЙЛЕР: отдельная строка,
+        # начинающаяся с маркера (`Co-Authored-By: …`, `Generated with …`).
+        # Поэтому в сообщениях коммитов ищем ТОЛЬКО построчно, а не в середине
+        # фразы; цитирование маркера в тексте — не подпись.
+        for h in hits_at_line_start(body):
             print(f"[FAIL] commit message: {h!r}")
             bad += 1
     if bad:
