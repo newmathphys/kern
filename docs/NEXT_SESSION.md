@@ -669,7 +669,7 @@ they are what must be reworked.
 **What must NOT be claimed:** that the `trusted > 0` residue in `QF_BV` is explained
 by missing BV rules — NOT CONFIRMED by the dump (defect #430).
 
-## Parity notes C ↔ Rust (measured on `anomalyco/opencode`, 2026-12-07)
+## Parity C ↔ Rust — ЗАКРЫТО 2026-12-08 (#740, #741)
 
 Both notes come from the same external run and both are the *same* lesson the C path has
 already learned — the Rust path just has not received it yet:
@@ -688,7 +688,27 @@ already learned — the Rust path just has not received it yet:
    — all four call sites pass `divisor` = 1 or 2, yet `/ divisor` was accused
    ("division by zero"), i.e. the Rust path did not narrow by callers.
 
-Neither is a bug in `opencode`; both are missing rules in KERN. Do not send either upstream.
+Neither was a bug in `opencode`; both were missing rules in KERN. Not sent upstream.
+
+**DONE 2026-12-08.** Both notes implemented and locked with two-sided fixtures:
+
+* **#740 (float / phantom).** The root was not the float filter (#472 worked) but the
+  EXTRACTOR: the C-like branch took a MULTIPLICATION line
+  `peak * smootherstep(clamp(progress / attack))` for a declaration and created a
+  PHANTOM "function `smootherstep`" with a foreign body; its "signature" contains no
+  `f64`, so #472 never fired. For `.rs` only `fn` is accepted now.
+  **Measured** (`packages/cli-rs/crates/tui/src/tabs/pulse.rs`): 30 "functions", 3 checked,
+  1 false `CRASH PATH` → 29 functions, 2 checked, **0 findings**.
+  Lock: `tests/fixtures/precision_clean/rust_multiply_call.rs` (exactly 2 functions,
+  0 findings) + part 1a-quinquies in `tools/xray_precision_check.py`.
+* **#741 (`CALLER-CONST` for a private `fn`).** Three defects inside `_callsite_consts`:
+  (a) `pat_def` matched the FIRST mention of the name — usually a CALL `self.scroll_page(...)`;
+  (b) Rust parameter names were taken as the "last token", i.e. the TYPE (`i32`);
+  (c) calls placed BEFORE the definition were ignored, while inside an `impl` the order is free.
+  **Measured** (`plugins/diffs/viewer.rs::scroll_page`, 4 call sites pass `divisor` = 1|2):
+  `_callsite_consts -> {'direction': {1,-1}, 'divisor': {1,2}}` and the finding carries
+  `[LATENT / CALLER-CONST: direction, divisor]` — policy #616 (latent UB in a private helper
+  is not reported as publicly reachable) is honoured.
 
 ## What must NOT be claimed
 

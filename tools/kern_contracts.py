@@ -9254,7 +9254,20 @@ def _clike_functions(path: Path):
         _ts = path.suffix in {".ts", ".js"}
         m = RE_FN_TS.match(line) if _ts else None
         _via_c = False
-        if m is None:
+        if m is None and path.suffix == ".rs":
+            # ДЕФЕКТ #740 (ИЗМЕРЕНО на `anomalyco/opencode`,
+            # `packages/cli-rs/crates/tui/src/tabs/pulse.rs`): в Rust функции
+            # объявляются ТОЛЬКО словом `fn`. C-подобная ветка (`тип *имя(`)
+            # принимала за объявление строку-УМНОЖЕНИЕ
+            #         peak * smootherstep(clamp(progress / attack))
+            # и создавала ФАНТОМНУЮ «функцию smootherstep» с телом чужой строки.
+            # Отсюда ложный `[CRASH PATH] smootherstep: деление на ноль: attack == 0`
+            # и обход правила #472 (в фантомной сигнатуре нет `f64`, поэтому
+            # float-защита не срабатывала). Для `.rs` — только `fn`.
+            m = RE_FN_FN.match(line)
+            if m is None and i in _joined:
+                m = RE_FN_FN.match(_joined[i])
+        elif m is None:
             m = (RE_FN_FN.match(line) or RE_FN_GO.match(line)
                  or RE_FN_C.match(line))
             # ДЕФЕКТ #682: многострочная сигнатура — склейка продолжений.
@@ -10795,14 +10808,27 @@ def _callsite_consts(src: str, fn: str, suffix: str) -> dict:
     if not src or not fn:
         return {}
     pat_def = r"(^|[\n;}])\s*([^\n;{}]*?)\b" + re.escape(fn) + r"\s*\(([^)]*)\)"
-    m_def = re.search(pat_def, src)
-    if not m_def:
-        return {}
-    head, params_txt = m_def.group(2) or "", m_def.group(3) or ""
-    if suffix == ".go":
-        private = fn[:1].islower()
-    elif suffix == ".rs":
+    if suffix == ".rs":
+        # ДЕФЕКТ #741 (третья грань): `pat_def` ловил ПЕРВОЕ упоминание имени, а
+        # в Rust это обычно ВЫЗОВ (`self.scroll_page(host, 1, 1)`), не определение.
+        # Тогда «параметрами» становились аргументы вызова, и правило умирало.
+        # Определение в Rust — всегда `fn`, с необязательным `pub`.
+        m_def = re.search(r"(pub(?:\([^)]*\))?\s+)?fn\s+" + re.escape(fn)
+                          + r"\s*\(([^)]*)\)", src)
+        if not m_def:
+            return {}
+        head, params_txt = m_def.group(1) or "", m_def.group(2) or ""
+        if "pub" in head:
+            return {}
+    else:
+        m_def = re.search(pat_def, src)
+        if not m_def:
+            return {}
+        head, params_txt = m_def.group(2) or "", m_def.group(3) or ""
+    if suffix == ".rs":
         private = "pub" not in head
+    elif suffix == ".go":
+        private = fn[:1].islower()
     elif suffix == ".py":
         private = fn.startswith("_")
     else:
@@ -10811,12 +10837,26 @@ def _callsite_consts(src: str, fn: str, suffix: str) -> dict:
         return {}
     params = [p.strip().split(" ")[-1].lstrip("*")
               for p in params_txt.split(",") if p.strip()]
+    if suffix == ".rs":
+        # ДЕФЕКТ #741 (ИЗМЕРЕНО на `anomalyco/opencode`,
+        # `plugins/diffs/viewer.rs::scroll_page`): у Rust параметр пишется
+        # `имя: тип`, и «последний токен» даёт ТИП (`i32`), а не имя. Тогда
+        # сужение по вызывающим не срабатывало вовсе, и `viewport / divisor`
+        # объявлялось делением на ноль, хотя все 4 вызова передают 1 или 2.
+        params = [re.split(r"\s*:\s*", p.strip())[0].split()[-1].lstrip("&*")
+                  for p in params_txt.split(",") if ":" in p]
     if not params:
         return {}
     out = {p: set() for p in params}
     calls = 0
     for m in re.finditer(r"\b" + re.escape(fn) + r"\s*\(", src):
-        if m.start() < m_def.end(0):
+        # ДЕФЕКТ #741 (вторая половина): вызовы, стоящие в файле ДО определения,
+        # молча игнорировались (`m.start() < m_def.end(0)`), а в Rust реализация
+        # и вызовы живут в одном `impl` и порядок произволен: у `scroll_page`
+        # все 4 вызова идут на строках 415–418, определение — на 477, и правило
+        # вызывающих не видело НИ ОДНОГО вызова. Пропускаем только совпадение,
+        # которое само является определением.
+        if m_def.start() <= m.start() < m_def.end(0):
             continue
         i = m.end(0)
         depth, j = 1, i
