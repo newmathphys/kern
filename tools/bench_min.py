@@ -35,8 +35,8 @@ def main(argv=None) -> int:
     ap.add_argument("names", nargs="+", help="имена файлов внутри теории")
     ap.add_argument("-o", "--out", type=Path, required=True,
                     help="каталог стенда; внутри будет <теория>/<файл>")
-    ap.add_argument("--copy", action="store_true",
-                    help="копировать, а не символической ссылкой")
+    ap.add_argument("--symlink", action="store_true",
+                    help="символической ссылкой (НЕ по умолчанию: kernc smtlib её не видит)")
     a = ap.parse_args(sys.argv[1:] if argv is None else list(argv))
 
     bank, why = gate.ensure_sample()
@@ -59,10 +59,14 @@ def main(argv=None) -> int:
         dst = dst_dir / name
         if dst.exists() or dst.is_symlink():
             dst.unlink()
-        if a.copy:
-            shutil.copyfile(src, dst)
-        else:
+        if a.symlink:
+            # ИЗМЕРЕНО: `kernc smtlib` на символической ссылке даёт
+            # `файлов всего: 0` — задача не видна. Копия по умолчанию именно
+            # поэтому: иначе банковская половина ворот молча смотрит в пустоту,
+            # а учёт (`файлов всего` == проверено) при этом СХОДИТСЯ.
             dst.symlink_to(src)
+        else:
+            shutil.copyfile(src, dst)
         made.append(dst)
     for d in made:
         print(d)
