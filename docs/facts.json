@@ -5,7 +5,7 @@
  "catalog": 502,
  "check_targets": 227,
  "canfail_cases": 274,
- "mutation_sites": 1688,
+ "mutation_sites": 1701,
  "mutation_files": 21,
  "registry_targets": 318,
  "meta_targets": 68,
