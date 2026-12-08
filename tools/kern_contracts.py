@@ -3668,7 +3668,7 @@ def cmd_lock(files, out_path: str) -> int:
     return 0
 
 
-def cmd_verify_lock(files, lock_path: str) -> int:
+def cmd_verify_lock(files, lock_path: str, sealed_union: bool = False) -> int:
     """УЛУЧШЕНИЕ №2: проверить, что ни один запечатанный контракт не изменён.
 
     ЭТО ЗАЩИТА ОТ ИИ-АГЕНТА: когда починить код под `make contracts` не
@@ -3686,10 +3686,16 @@ def cmd_verify_lock(files, lock_path: str) -> int:
     # стёр ВСЕ аннотации, выпадает из `repo_contract_files()` — и его
     # запечатанные контракты исчезали МОЛЧА: вывод «замок цел», покрытие просто
     # уменьшалось 28 -> 27. Это самый простой чит («снести весь блок
-    # контрактов»), и он проходил. Поэтому обходим ОБЪЕДИНЕНИЕ: текущие файлы
-    # ПЛЮС всё, что запечатано. Файл, выпавший из текущего списка, = удаление.
+    # контрактов»), и он проходил. Поэтому в РЕПОЗИТОРНОМ режиме обходим
+    # ОБЪЕДИНЕНИЕ: текущие файлы ПЛЮС всё, что запечатано.
+    # РЕГРЕССИЯ #736 (поймал CI на `funnel_contract_check.py`): объединение
+    # применялось и к ОДИНОЧНОЙ проверке (`--verify-lock lock spec`), где список
+    # файлов задан явно и точечно: там каждый другой запечатанный файл
+    # объявлялся «ВСЕ КОНТРАКТЫ СТЁРТЫ», и гейт краснел на здоровом дереве.
+    # Поэтому объединение включается ТОЛЬКО флагом `sealed_union` (repo-режим).
     current = {str(x) for x in files}
-    sealed_only = [str(f) for f in data if str(f) not in current]
+    sealed_only = ([str(f) for f in data if str(f) not in current]
+                   if sealed_union else [])
     bad = 0
     for f in list(files) + sealed_only:
         old = data.get(str(f), {})
@@ -4826,7 +4832,7 @@ def main(argv=None) -> int:
         return cmd_lock(files, args.lock_repo)
     if args.verify_lock_repo:
         files = repo_contract_files()
-        rc = cmd_verify_lock(files or None, args.verify_lock_repo)
+        rc = cmd_verify_lock(files or None, args.verify_lock_repo, sealed_union=True)
         if rc != 0:
             return rc
         # Покрытие: новый файл с АННОТАЦИЕЙ контракта обязан попасть в замок.

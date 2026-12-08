@@ -50,7 +50,9 @@ DROP_WITHDRAW_ENSURES = SRC.replace(f"{ANN}ensures result >= 0\ndef withdraw", "
 def run(files, lock: Path) -> tuple[int, str]:
     buf = io.StringIO()
     with contextlib.redirect_stdout(buf):
-        rc = K.cmd_verify_lock(files, str(lock))
+        # sealed_union=True: самотест проверяет именно РЕПОЗИТОРНУЮ семантику
+        # (#731): файл, выпавший из текущего списка, обязан дать rc=2.
+        rc = K.cmd_verify_lock(files, str(lock), sealed_union=True)
     return rc, buf.getvalue()
 
 
@@ -105,7 +107,21 @@ def main() -> int:
         else:
             fails.append(f"R3: rc={rc}, ожидался 2\n{out}")
 
-        # R4: частичное удаление — старое поведение не сломано.
+        # R5 (#736): ОДИНОЧНЫЙ режим (без объединения) не должен кричать на
+        # здоровом дереве. ИЗМЕРЕНО на CI: `--verify-lock lock spec` с
+        # объединением объявлял КАЖДЫЙ другой запечатанный файл «стёртым», и
+        # `make xray-check` краснел (`funnel_contract_check.py`).
+        b.write_text(SRC, encoding="utf-8")
+        a.write_text(SRC, encoding="utf-8")
+        buf5 = io.StringIO()
+        with contextlib.redirect_stdout(buf5):
+            rc5 = K.cmd_verify_lock([a], str(lock))          # sealed_union=False
+        if rc5 == 0:
+            ok += 1
+            print("[OK] R5 точечная проверка одного файла -> rc=0 (другие файлы замка не «стёрты»)")
+        else:
+            fails.append(f"R5: rc={rc5}, ожидался 0 (ложная тревога на здоровом дереве)\n{buf5.getvalue()}")
+
         b.write_text(SRC, encoding="utf-8")
         a.write_text(DROP_WITHDRAW_ENSURES, encoding="utf-8")
         rc, out = run(now(), lock)
@@ -118,9 +134,9 @@ def main() -> int:
     if fails:
         for m in fails:
             print(f"[!] {m}")
-        print(f"[!] ПРОВАЛ: {len(fails)} из 4 правил не выполнены")
+        print(f"[!] ПРОВАЛ: {len(fails)} из 5 правил не выполнены")
         return 1
-    print(f"[OK] замок контрактов ловит полное стирание и удаление файла ({ok}/4)")
+    print(f"[OK] замок контрактов: стирание, удаление и точечная проверка ({ok}/5)")
     return 0
 
 
