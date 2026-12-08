@@ -1,6 +1,6 @@
 # KERN — контракт проекта (СГЕНЕРИРОВАНО, не редактировать)
 
-Сгенерировано `tools/gen_contract.py` в 2026-12-08T15:09:17Z из источников, перечисленных ниже. Каждое число и каждое имя
+Сгенерировано `tools/gen_contract.py` в 2026-12-08T15:14:20Z из источников, перечисленных ниже. Каждое число и каждое имя
 здесь прочитаны из репозитория; вручную не написано ничего. Правите источники — запускаете
 `make contract`; CI запускает `make contract-check`, который падает на расхождении.
 
@@ -51,7 +51,7 @@
 | `CHECK` | 228 |
 | `EXTERNAL` | 5 |
 | `MEASURE` | 4 |
-| `META` | 65 |
+| `META` | 68 |
 
 Цели `CHECK` обязаны уметь падать (у каждой есть can-fail кейс); `MEASURE` только печатает;
 `BUILD`/`META` — обвязка. Цель, которая есть в Makefile и не попала ни в один класс, роняет
@@ -97,8 +97,8 @@
 
 | Источник | sha256 |
 |---|---|
-| `docs/facts.json` | `806d20dfce913ea9` |
-| `docs/CAPABILITY_STATUS.md` | `bb9be0b473e65146` |
+| `docs/facts.json` | `7dda5f488c7b5ee3` |
+| `docs/CAPABILITY_STATUS.md` | `3109d270fba49d36` |
 | `formal/certification/KNOWN_LIMITATIONS.md` | `9f08347bdab41dfd` |
 | `docs/evidence/` | `—` |
 | `src/` | `—` |

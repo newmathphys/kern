@@ -160,4 +160,4 @@ KERN — не сканер. Он не найдёт баги в репозито�
 | Теорем Lean | <!-- fact:lean_theorems -->147 |
 | QuixBugs (SMT) | <!-- fact:quixbugs.smt -->6 |
 | QuixBugs (дифференциальный) | <!-- fact:quixbugs.differential -->40 |
-| META-целей | <!-- fact:meta_targets -->65 |
+| META-целей | <!-- fact:meta_targets -->68 |

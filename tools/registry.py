@@ -422,6 +422,9 @@ CLASS = {
     "help": "META", "venv": "META", "zig": "META", "clean": "META", "clean-cache": "META",
     "echelons": "META", "research": "META", "formal-ci": "META", "test-all": "META",
     "mutate": "CHECK", "prove": "CHECK", "ci": "META", "ci-fast": "META", "registry": "CHECK",
+    # Ночной цикл: канонический раннер — GitHub Actions (`nightly-full-contour`),
+    # эти цели — ручной прогон того же набора на рабочей машине.
+    "nightly": "META", "nightly-fast": "META", "nightly-cloud": "META",
     # #482: полный мутационный свип в ОТДЕЛЬНОМ worktree. Это не гейт (он идёт
     # ~40 минут и пишет docs/evidence), а инструмент сопровождения -> META.
     "mutate-full": "META",

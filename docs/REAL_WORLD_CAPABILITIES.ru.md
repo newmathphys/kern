@@ -83,5 +83,5 @@ python3 tools/real_cases_check.py --selftest
 <!-- fact:catalog -->502 каталог · <!-- fact:check_targets -->227 CHECK ·
 <!-- fact:canfail_cases -->274 кейса can-fail · <!-- fact:anchors -->227 якорей ·
 <!-- fact:registry_targets -->318 целей реестра ·
-<!-- fact:meta_targets -->65 мета · <!-- fact:lean_theorems -->147 теоремы Lean ·
+<!-- fact:meta_targets -->68 мета · <!-- fact:lean_theorems -->147 теоремы Lean ·
 QuixBugs: <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff.

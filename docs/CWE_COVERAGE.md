@@ -71,7 +71,7 @@ through KERN's **own engines** — no mocks, no hand-written verdicts:
 <!-- fact:catalog -->502 catalog · <!-- fact:check_targets -->227 CHECK ·
 <!-- fact:canfail_cases -->274 can-fail cases · <!-- fact:anchors -->227 anchors ·
 <!-- fact:registry_targets -->318 registry targets ·
-<!-- fact:meta_targets -->65 meta · <!-- fact:lean_theorems -->147 Lean theorems ·
+<!-- fact:meta_targets -->68 meta · <!-- fact:lean_theorems -->147 Lean theorems ·
 QuixBugs: <!-- fact:quixbugs.smt -->6 SMT-provable ·
 <!-- fact:quixbugs.differential -->40 differential pairs.
 

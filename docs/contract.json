@@ -1,15 +1,15 @@
 {
  "schema": "kern.contract/1",
- "generated_at": "2026-12-08T15:09:17Z",
+ "generated_at": "2026-12-08T15:14:20Z",
  "generator": "tools/gen_contract.py",
  "sources": [
   {
    "path": "docs/facts.json",
-   "sha256": "806d20dfce913ea95b893bfa5a3e2f9995490e78a1400847d00fa0b6a611838f"
+   "sha256": "7dda5f488c7b5ee3156eeecefed424d922c447ae7651deb3c820176ececd0b7b"
   },
   {
    "path": "docs/CAPABILITY_STATUS.md",
-   "sha256": "bb9be0b473e651466659998989b5a9ffa1f3de10067ab4c2bdfbb7fb83ecaa0d"
+   "sha256": "3109d270fba49d36f10026ee65d1d564187f36e98e6e728d1f175df15988f328"
   },
   {
    "path": "formal/certification/KNOWN_LIMITATIONS.md",
@@ -52,7 +52,7 @@
   "mutation_sites": 1688,
   "mutation_files": 21,
   "registry_targets": 318,
-  "meta_targets": 65,
+  "meta_targets": 68,
   "build_targets": 14,
   "cross_arch_passed": 443,
   "cross_arch_skipped": 8,
@@ -79,7 +79,7 @@
  "registry": {
   "CHECK": 228,
   "BUILD": 14,
-  "META": 65,
+  "META": 68,
   "MEASURE": 4,
   "EXTERNAL": 5
  },
@@ -486,11 +486,11 @@
   },
   {
    "file": "index.json",
-   "bytes": 81565
+   "bytes": 82167
   },
   {
    "file": "index.md",
-   "bytes": 27504
+   "bytes": 27701
   },
   {
    "file": "juliet_real_cwe190.log",

@@ -155,4 +155,4 @@ subset. It is a **scalpel plus a turnstile**:
 | Lean theorems | <!-- fact:lean_theorems -->147 |
 | QuixBugs (SMT) | <!-- fact:quixbugs.smt -->6 |
 | QuixBugs (differential) | <!-- fact:quixbugs.differential -->40 |
-| META targets | <!-- fact:meta_targets -->65 |
+| META targets | <!-- fact:meta_targets -->68 |

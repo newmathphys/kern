@@ -1,6 +1,6 @@
 {
  "schema": "kern.evidence-index/1",
- "generated_at": "2026-12-08T15:09:16Z",
+ "generated_at": "2026-12-08T15:14:20Z",
  "generator": "tools/gen_evidence_index.py",
  "sources": {
   "registry": "tools/registry.py",
@@ -9,7 +9,7 @@
   "evidence_dir": "docs/evidence/"
  },
  "counts": {
-  "targets": 315,
+  "targets": 318,
   "check_targets": 227,
   "guarded": 227,
   "unguarded": 0,
@@ -2496,6 +2496,33 @@
    "evidence": [
     "kern_next_tests.log"
    ],
+   "status": "not_a_check"
+  },
+  {
+   "target": "nightly",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "nightly-cloud",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
+   "status": "not_a_check"
+  },
+  {
+   "target": "nightly-fast",
+   "class": "META",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [],
+   "witness": [],
+   "evidence": [],
    "status": "not_a_check"
   },
   {
