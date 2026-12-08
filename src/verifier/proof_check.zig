@@ -558,6 +558,86 @@ pub fn isComplement(a: Sexp, b: Sexp) bool {
     return false;
 }
 
+// ── AC-НОРМАЛИЗАЦИЯ ЛИТЕРАЛОВ (#742) ───────────────────────────────────────
+//
+// ЗАЧЕМ. В выводах Z3 по `QF_BV` определяющие клаузы приходят с ВЛОЖЕННЫМ `or`,
+// собранным в двух вхождениях в РАЗНОМ ПОРЯДКЕ:
+//     (or (= k!180 (or (not k!130) (not k!170)))
+//         (not (= k!180 (or (not k!170) (not k!130)))))
+// Это `A ∨ ¬A`, то есть ТАВТОЛОГИЯ, но `isComplement` сравнивал СТРУКТУРНО и
+// пары не видел. ИЗМЕРЕНО на `QF_BV/add_three.4_bit`: из 645 доверенных шагов
+// 244 — `def-axiom`, и все они тонут именно здесь.
+//
+// ЗВУЧНОСТЬ. `or` и `and` в классической логике АССОЦИАТИВНЫ и КОММУТАТИВНЫ,
+// поэтому канонизация (сплющить вложенные одноимённые узлы + отсортировать
+// детей) не меняет истинностного значения формулы. Сравнение канонических форм
+// доказывает равенство, а не предполагает его.
+//
+/// Сплющить вложенные узлы с тем же заголовком (ассоциативность).
+fn flattenAc(e: Sexp, h: []const u8, out: *std.array_list.Managed(Sexp)) void {
+    if (e.isList() and e.items.len > 0) {
+        if (e.items[0].atom) |a| {
+            if (std.mem.eql(u8, a, h)) {
+                for (e.items[1..]) |ch| flattenAc(ch, h, out);
+                return;
+            }
+        }
+    }
+    out.append(e) catch {};
+}
+
+fn strLess(_: void, x: []const u8, y: []const u8) bool {
+    return std.mem.lessThan(u8, x, y);
+}
+
+/// Каноническая (AC-нормальная) запись выражения.
+fn canonStr(c: *const Ctx, e: Sexp) []const u8 {
+    var buf = std.array_list.Managed(u8).init(c.arena);
+    if (e.atom) |a| {
+        buf.appendSlice(a) catch {};
+        return buf.items;
+    }
+    if (e.items.len == 0) {
+        buf.appendSlice("()") catch {};
+        return buf.items;
+    }
+    const h = e.items[0].atom orelse "";
+    if (std.mem.eql(u8, h, "or") or std.mem.eql(u8, h, "and")) {
+        var kids = std.array_list.Managed(Sexp).init(c.arena);
+        flattenAc(e, h, &kids);
+        var strs = std.array_list.Managed([]const u8).init(c.arena);
+        for (kids.items) |k| strs.append(canonStr(c, k)) catch {};
+        std.mem.sort([]const u8, strs.items, {}, strLess);
+        buf.append('(') catch {};
+        buf.appendSlice(h) catch {};
+        for (strs.items) |s| {
+            buf.append(' ') catch {};
+            buf.appendSlice(s) catch {};
+        }
+        buf.append(')') catch {};
+        return buf.items;
+    }
+    buf.append('(') catch {};
+    buf.appendSlice(h) catch {};
+    for (e.items[1..]) |ch| {
+        buf.append(' ') catch {};
+        buf.appendSlice(canonStr(c, ch)) catch {};
+    }
+    buf.append(')') catch {};
+    return buf.items;
+}
+
+/// Дополнение с точностью до AC: `a` и `(not b)` равны по модулю `or`/`and`.
+fn isComplementAc(c: *const Ctx, a: Sexp, b: Sexp) bool {
+    if (asNot(a)) |inner| {
+        if (std.mem.eql(u8, canonStr(c, inner), canonStr(c, b))) return true;
+    }
+    if (asNot(b)) |inner| {
+        if (std.mem.eql(u8, canonStr(c, inner), canonStr(c, a))) return true;
+    }
+    return false;
+}
+
 // =========================================================================
 // Разбор вывода: let-связки, шаги, правила
 // =========================================================================
@@ -2148,7 +2228,8 @@ fn isTautologyClause(c: *const Ctx, clause: Sexp) bool {
     flattenOr(clause, &lits);
     for (lits.items, 0..) |a, i| {
         for (lits.items[i + 1 ..]) |b| {
-            if (isComplement(a, b) or isComplementCmp(a, b)) return true;
+            if (isComplement(a, b) or isComplementCmp(a, b)
+                or isComplementAc(c, a, b)) return true;
         }
     }
 
@@ -2315,6 +2396,27 @@ fn collectHypotheses(c: *const Ctx, node: Sexp, out: *std.array_list.Managed(Sex
 ///      дизъюнкты (после `flattenOr`) содержат `¬H` — структурно ИЛИ по
 ///      канонической форме сравнений (`isComplementCmp`).
 /// Нарушение любого -> `false` (шаг остаётся доверенным, НЕ «ок»).
+/// `(lemma @p C)`, где `C` — ТАВТОЛОГИЯ.
+///
+/// ЗАЧЕМ (#744). В выводах `QF_BV` правило `lemma` приходит не только как RAA
+/// (разрядка гипотез), но и как ОПРЕДЕЛЯЮЩАЯ КЛАУЗА битбласта: посылка —
+/// клауза, заключение — другая клауза той же схемы. ИЗМЕРЕНО на
+/// `QF_BV/add_three.4_bit`: 242 из 401 оставшихся доверенных шагов — `lemma`
+/// БЕЗ гипотез (`verifyLemma` требует `hyps.len > 0` и честно отказывался).
+///
+/// ЗВУЧНОСТЬ. Если заключение — тавтология (пропозициональная или по полному
+/// перебору булевых значений), то оно истинно БЕЗ ВСЯКИХ посылок, поэтому шаг
+/// проверяем: предъявлено доказательство, а не доверие.
+fn verifyLemmaTaut(c: *const Ctx, st: Sexp) bool {
+    if (st.items.len < 3) return false;
+    const concl = expand(c, st.items[2], 0);
+    if (!concl.isList() or concl.items.len < 2) return false;
+    const h = concl.items[0].atom orelse return false;
+    if (!std.mem.eql(u8, h, "or")) return false;
+    if (isTautologyClause(c, concl)) return true;
+    return isBoolTautology(concl);
+}
+
 fn verifyLemma(c: *const Ctx, st: Sexp) bool {
     if (st.items.len < 3) return false;
     const pref = st.items[1];
@@ -3469,7 +3571,9 @@ fn linCongruenceEq(a: Sexp, b: Sexp) bool {
 /// `r_nan = x_nan` (тогда `(not r_nan)` и `x_nan` — контрарная пара).
 /// Перебор по всем значениям булевых переменных — это СЕМАНТИКА булевой логики,
 /// ослабления нет (число переменных ограничено).
-const MAX_BOOL_VARS = 6;
+// ДЕФЕКТ #743 (ИЗМЕРЕНО на `QF_BV/add_three.4_bit`): лимит был 6, а клаузы
+// содержат до 12 булевых атомов (медиана 8). 2^12 подстановок — дёшево.
+const MAX_BOOL_VARS = 12;
 
 fn collectBoolVars(s: Sexp, names: *std.array_list.Managed([]const u8)) void {
     if (s.atom) |a| {
@@ -3479,7 +3583,12 @@ fn collectBoolVars(s: Sexp, names: *std.array_list.Managed([]const u8)) void {
         if (names.items.len < MAX_BOOL_VARS) names.append(a) catch {};
         return;
     }
-    for (s.items) |it| collectBoolVars(it, names);
+    // ДЕФЕКТ #743 (вторая половина): обход шёл по `s.items` ВКЛЮЧАЯ ГОЛОВУ, и
+    // имена операторов (`or`, `not`, `=`) попадали в список «переменных»,
+    // съедая бюджет. Настоящие атомы не сэмплировались -> `evalBoolSubst`
+    // возвращал null -> верная тавтология уходила в `trusted`. Голова списка —
+    // ОПЕРАТОР, а не переменная: пропускаем её.
+    for (s.items[1..]) |it| collectBoolVars(it, names);
 }
 
 fn lookupVar(names: []const []const u8, vals: []const bool, a: []const u8) ?bool {
@@ -5819,7 +5928,7 @@ fn verifyProofKindInner(
             // ПУНКТ 3 v2.5: разрядка гипотез (RAA) проверяется СТРУКТУРНО
             // (см. verifyLemma): поддерево выводит `false`, и каждая его
             // гипотеза отрицается в заключении.
-            if (verifyLemma(&c, st)) v.bool_verified += 1 else markTrustedExp(&v, &c, r, st);
+            if (verifyLemma(&c, st) or verifyLemmaTaut(&c, st)) v.bool_verified += 1 else markTrustedExp(&v, &c, r, st);
         } else if (std.mem.eql(u8, r, "intro-def")) {
             // ПУНКТ 3 v2.5: консервативное введение определения проверяется
             // СТРУКТУРНО + по СВЕЖЕСТИ имени (см. verifyIntroDef).

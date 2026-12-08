@@ -669,6 +669,27 @@ they are what must be reworked.
 **What must NOT be claimed:** that the `trusted > 0` residue in `QF_BV` is explained
 by missing BV rules — NOT CONFIRMED by the dump (defect #430).
 
+### MEASURED 2026-12-08: 645 → 401 → 211 on `add_three.4_bit` (#743, #744)
+
+Baseline re-measured on the current tree: **645 trusted** (not 2970 — it had already improved),
+split as **280 `lemma` + 244 `def-axiom` + 121 `rewrite`**. Two sound fixes, each measured:
+
+* **#743 — `collectBoolVars` collected the list HEAD.** The walk `for (s.items) |it| …` included
+  the operator atom, so `or`/`not`/`=` were pushed as "boolean variables" and ATE the
+  `MAX_BOOL_VARS` budget; the real `k!NNN` atoms were never sampled, `evalBoolSubst` returned
+  `null`, and a genuine tautology was marked trusted. Fix: skip the head (it is an operator, never
+  a variable) and raise the cap 6 → 12 (measured: median 8, max 12 atoms per clause; 2^12
+  substitutions is cheap). **Effect: the whole `def-axiom` class verified, 244 → 0; trusted 645 → 401.**
+  Cross-check before patching: the dumped clause was verified by brute force in Python —
+  6 atoms, **0** refuting assignments, i.e. a real tautology the checker had been missing.
+* **#744 — `lemma` without hypotheses.** `verifyLemma` implements RAA and honestly refuses when
+  `hyps.len == 0`, but in `QF_BV` a `lemma` step is also a bit-blasting definition clause: if the
+  conclusion is a TAUTOLOGY it needs no premise at all. Added `verifyLemmaTaut` (reuses
+  `isTautologyClause` + `isBoolTautology`). **Effect: trusted 401 → 211.**
+
+Regression: `zig build test-next` → `RC=0`. The residue left is `rewrite` (~121) — next target.
+
+
 ## Parity C ↔ Rust — ЗАКРЫТО 2026-12-08 (#740, #741)
 
 Both notes come from the same external run and both are the *same* lesson the C path has
