@@ -1081,6 +1081,7 @@ const ExpandBudget = struct {
 };
 
 fn expand(c: *const Ctx, e: Sexp, depth: u32) Sexp {
+    if (ur_collect) expand_calls += 1;
     var b = ExpandBudget{};
     return expandB(c, e, depth, &b);
 }
@@ -1097,6 +1098,7 @@ fn expandB(c: *const Ctx, e: Sexp, depth: u32, b: *ExpandBudget) Sexp {
         return e;
     }
     const out = c.arena.alloc(Sexp, e.items.len) catch return e;
+    if (ur_collect) expand_nodes += e.items.len;
     for (e.items, 0..) |it, i| out[i] = expandB(c, it, depth + 1, b);
     return .{ .items = out };
 }
@@ -5255,6 +5257,41 @@ const CheckResult = enum { verified, bad, unverifiable };
 /// стало 8 * 3 = 24 — прежний бюджет 16 отсекал шаг раньше проверки.
 const MAX_CLAUSE_COMBOS: usize = 64;
 
+/// СЧЁТЧИКИ РАБОТЫ `unit-resolution` (#757).
+///
+/// ЗАЧЕМ. Телеметрия `KERN_PROVE_TIMING=1` показала: 99.4 % времени прогона —
+/// в этом чекере (46.7 с из 47 с), а у 4-битной задачи он вообще не укладывается
+/// в 120 с ПРИ МЕНЬШЕМ выводе (425 КБ против 1.34 МБ). Значит цена шага растёт не
+/// от объёма. Эти счётчики отвечают, ЧТО именно квадратично: разрешение ссылок на
+/// посылки (`премис`) или сравнение литералов с юнитами (`сравнений`).
+///
+/// ПОЧЕМУ СЧЁТЧИКИ, А НЕ СЕКУНДЫ: в `std` этого Zig нет `clock_gettime`, а модуль
+/// не имеет `io()`, чтобы взять `compat.Timer`. Счётчики детерминированы (одинаковы
+/// от прогона к прогону) и не искажают замер собственной стоимостью.
+pub const UrStats = struct {
+    steps: usize = 0,
+    premises: usize = 0,
+    lits: usize = 0,
+    unit_cmp: usize = 0,
+    clause_cmp: usize = 0,
+    combos: usize = 0,
+    /// Худший шаг по числу сравнений — чтобы видеть «один шаг съел всё».
+    worst_step_cmp: usize = 0,
+};
+
+/// Включается `KERN_PROVE_TIMING`; выключен -> только дешёвые ветвления.
+pub var ur_stats: UrStats = .{};
+pub var ur_collect: bool = false;
+
+/// #757: счётчик ВЫЗОВОВ раскрытия термов. Нужен, потому что счётчики сравнений
+/// показали всего 16 тыс. сравнений на 69 с — значит время уходит на КОПИРОВАНИЕ
+/// термов в арену (`expand`), а не на поиск/сравнение. Один инкремент дешевле
+/// любого замера и не искажает цену.
+pub var expand_calls: usize = 0;
+/// #757: суммарное число СКОПИРОВАННЫХ узлов (это и есть объём арены).
+pub var expand_nodes: usize = 0;
+
+
 /// ТРЁХЗНАЧНЫЙ результат проверки комбинации: `unsat` (доказано несовместной),
 /// `sat` (НАЙДЕНА совместная — шаг неверен), `unknown` (перевести не удалось).
 const ComboResult = enum { unsat, sat, unknown };
@@ -5675,12 +5712,19 @@ fn checkBySplitting(c: *const Ctx, units: []const Sexp, clauses: []const Sexp, c
 
 fn checkUnitRes(c: *const Ctx, st: Sexp) CheckResult {
     if (st.items.len < 3) return .unverifiable;
+    if (ur_collect) ur_stats.steps += 1;
+    var step_cmp: usize = 0;
     const concl = expand(c, proved(st), 0);
     const concl_is_false = concl.atom != null and std.mem.eql(u8, concl.atom.?, "false");
 
     var units = std.array_list.Managed(Sexp).init(c.arena);
     var clauses = std.array_list.Managed(Sexp).init(c.arena);
+    defer {
+        if (ur_collect and step_cmp > ur_stats.worst_step_cmp)
+            ur_stats.worst_step_cmp = step_cmp;
+    }
     for (st.items[1 .. st.items.len - 1]) |p| {
+        if (ur_collect) ur_stats.premises += 1;
         const t = premiseTerm(c, p);
         if (isClause(t)) {
             clauses.append(t) catch return .unverifiable;
@@ -5695,6 +5739,7 @@ fn checkUnitRes(c: *const Ctx, st: Sexp) CheckResult {
     for (clauses.items) |cl| {
         var remaining = std.array_list.Managed(Sexp).init(c.arena);
         for (cl.items[1..]) |lit| {
+            if (ur_collect) ur_stats.lits += 1;
             const l = expand(c, lit, 0);
             // ДЕФЕКТ #619a: Z3 пишет дизъюнкт как `(or false $x99)`, и слово
             // `false` попадало в `remaining` обычным литералом — оно никогда не
@@ -5705,6 +5750,10 @@ fn checkUnitRes(c: *const Ctx, st: Sexp) CheckResult {
             if (l.atom != null and std.mem.eql(u8, l.atom.?, "false")) continue;
             var falsified = false;
             for (units.items) |u| {
+                if (ur_collect) {
+                    ur_stats.unit_cmp += 1;
+                    step_cmp += 1;
+                }
                 // Структурная ЛИБО семантическая (по канонической форме) пара,
                 // ЛИБО юнит ВЛЕЧЁТ литерал (`u ⊨ l`) — ИЗМЕРЕНО на QF_S:
                 // `units[0] = ¬A ∧ B` влечёт `¬A`, но это НЕ «дополнение».
@@ -5731,6 +5780,10 @@ fn checkUnitRes(c: *const Ctx, st: Sexp) CheckResult {
                 // доверенным. ЗВУЧНО: все посылки истинны, значит `P` истинно,
                 // значит `l = ¬P` ЛОЖНО -> литерал вычёркивается.
                 for (clauses.items) |c2| {
+                    if (ur_collect) {
+                        ur_stats.clause_cmp += 1;
+                        step_cmp += 1;
+                    }
                     if (c2.items.len == cl.items.len and c2.items.ptr == cl.items.ptr) continue;
                     if (isComplement(l, c2) or isComplementCmp(l, c2)) {
                         falsified = true;
@@ -6046,6 +6099,14 @@ fn verifyProofKindInner(
     smt_text: []const u8,
 ) !ProofVerdict {
     var v = ProofVerdict{};
+    // #757: счётчики работы `unit-resolution` — только под тем же тихим флагом,
+    // что и фазовая телеметрия. Вне флага — одно ветвление на шаг.
+    ur_collect = dbgEnv("KERN_PROVE_TIMING") != null;
+    if (ur_collect) {
+        ur_stats = .{};
+        expand_calls = 0;
+        expand_nodes = 0;
+    }
     v.premises_required = (kind == .refutation);
     var ar = std.heap.ArenaAllocator.init(allocator);
     defer ar.deinit();
@@ -6468,6 +6529,21 @@ fn verifyProofKindInner(
         if (v.reject.len > 0) dbgPrint("[dbg-counters] reject = {s}\n", .{v.reject});
     }
     v.proof_well_formed = v.reject.len == 0;
+    // #757: счётчики `unit-resolution`. Печатаются тем же тихим флагом, что и
+    // фазовая телеметрия, и НАЗЫВАЮТ, что квадратично: разрешение посылок
+    // (шагов/посылок) или сравнение литералов (сравнений). Это замер, а не догадка.
+    if (ur_collect) {
+        dbgPrint(
+            "  [T-ur] шагов {d} | посылок {d} | литералов {d} | " ++
+                "сравнений с юнитами {d} | сравнений клауз {d} | комбинаций {d} | " ++
+                "худший шаг {d} сравнений | expand вызовов {d} | узлов скопировано {d}\n",
+            .{
+                ur_stats.steps,        ur_stats.premises, ur_stats.lits,
+                ur_stats.unit_cmp,     ur_stats.clause_cmp, ur_stats.combos,
+                ur_stats.worst_step_cmp, expand_calls, expand_nodes,
+            },
+        );
+    }
     return v;
 }
 
