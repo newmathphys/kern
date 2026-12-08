@@ -2105,6 +2105,48 @@ fn defNormEq(c: *const Ctx, l: Sexp, r: Sexp) bool {
     return sexpEqNum(nl, nr);
 }
 
+/// `(= NAME term)` — определение ЛОКАЛЬНОГО имени вывода (#746).
+///
+/// ЗАЧЕМ. В выводах `QF_BV` Z3 вводит псевдонимы подтермов шагами
+/// `(rewrite (= tmp_0 (mkbv k!160 k!170 k!180 k!190)))`. Дальше эти имена
+/// используются как обычные термы, но `expand` их не знает (они не пришли из
+/// `let`), поэтому `evalBv` упирается в невычислимый атом и честно отказывается.
+/// ИЗМЕРЕНО: 36 из 106 оставшихся доверенных `rewrite` — ровно такие определения.
+///
+/// ЗВУЧНОСТЬ (три условия, все обязательны):
+///   (a) левая часть — АТОМ без префиксов `?`/`$`/`@` (не ссылка на шаг и не
+///       кванторная связка — они обрабатываются другими правилами);
+///   (b) имя НЕ встречается в шагах `asserted`/`hypothesis`, то есть не является
+///       символом ИСХОДНОЙ формулы: иначе мы приняли бы недоказанное равенство
+///       про входную константу (это была бы подмена семантики);
+///   (c) имя не встречается в собственном правом терме (нет циклов).
+/// При выполнении всех трёх это КОНСЕРВАТИВНОЕ расширение: свежее имя получает
+/// определение, и подстановка его в последующие шаги звучима.
+fn registerLocalDef(c: *Ctx, st: Sexp) bool {
+    if (st.items.len < 2) return false;
+    const t = expand(c, st.items[1], 0);
+    if (!isEq3(t)) return false;
+    const lhs = t.items[1];
+    const nm = lhs.atom orelse return false;
+    if (nm.len == 0) return false;
+    if (nm[0] == '?' or nm[0] == '$' or nm[0] == '@') return false;
+    if (occurs(nm, t.items[2])) return false; // (c) цикл
+    if (nameInInputAsserts(c, nm)) return false; // (b) символ исходной формулы
+    c.abbrev.put(nm, t.items[2]) catch return false;
+    return true;
+}
+
+/// Встречается ли имя в шагах `asserted`/`hypothesis` (символы входной формулы)?
+fn nameInInputAsserts(c: *const Ctx, nm: []const u8) bool {
+    for (c.steps.items) |s| {
+        if (!s.isList() or s.items.len < 2) continue;
+        const rr = s.items[0].atom orelse continue;
+        if (!(std.mem.eql(u8, rr, "asserted") or std.mem.eql(u8, rr, "hypothesis"))) continue;
+        if (occurs(nm, proved(s))) return true;
+    }
+    return false;
+}
+
 fn checkRewrite(c: *const Ctx, st: Sexp) RwResult {
     if (st.items.len < 2) return .unverifiable;
     const eq = expand(c, st.items[1], 0);
@@ -6006,19 +6048,25 @@ fn verifyProofKindInner(
                     v.other_steps += 1; // #663: то же для rewrite
                 },
                 .unverifiable => {
-                    markTrustedExp(&v, &c, r, st);
-                    // ЭТАП А (диагностика): дамп l и r для ДОВЕРЕННОГО rewrite.
-                    if (dbgEnv("KERN_DEBUG_TRUSTED") != null) {
-                        const eq = expand(&c, proved(st), 0);
-                        dbgPrint("[dbg-rw-trusted] eq: ", .{});
-                        dumpSexp(eq);
-                        if (eq.isList() and eq.items.len == 3) {
-                            dbgPrint("\n[dbg-rw-trusted]   L: ", .{});
-                            dumpSexp(eq.items[1]);
-                            dbgPrint("\n[dbg-rw-trusted]   R: ", .{});
-                            dumpSexp(eq.items[2]);
+                    // #746: локальное определение `(= tmp_0 <term>)` — свежее имя
+                    // получает определение (консервативное расширение, см. registerLocalDef).
+                    if (registerLocalDef(&c, st)) {
+                        v.rewrite_verified += 1;
+                    } else {
+                        // ЭТАП А (диагностика): дамп l и r для ДОВЕРЕННОГО rewrite.
+                        if (dbgEnv("KERN_DEBUG_TRUSTED") != null) {
+                            const eq = expand(&c, proved(st), 0);
+                            dbgPrint("[dbg-rw-trusted] eq: ", .{});
+                            dumpSexp(eq);
+                            if (eq.isList() and eq.items.len == 3) {
+                                dbgPrint("\n[dbg-rw-trusted]   L: ", .{});
+                                dumpSexp(eq.items[1]);
+                                dbgPrint("\n[dbg-rw-trusted]   R: ", .{});
+                                dumpSexp(eq.items[2]);
+                            }
+                            dbgPrint("\n", .{});
                         }
-                        dbgPrint("\n", .{});
+                        markTrustedExp(&v, &c, r, st);
                     }
                 },
             }
@@ -6091,7 +6139,10 @@ fn verifyProofKindInner(
     }
     // ЭТАП А (диагностика): печать счётчиков ЗДЕСЬ, а не после `return v`
     // (раньше она стояла ниже раннего возврата и физически не выполнялась).
-    if (dbgEnv("KERN_DEBUG_TRUSTED") != null) {
+    // `KERN_DEBUG_COUNTERS=1` — ТОЛЬКО счётчики, без дампов шагов: полный
+    // `KERN_DEBUG_TRUSTED` печатает ~12 МБ и замедляет прогон с ~30 с до минут,
+    // поэтому для ЗАМЕРА нужен тихий флаг.
+    if (dbgEnv("KERN_DEBUG_TRUSTED") != null or dbgEnv("KERN_DEBUG_COUNTERS") != null) {
         dbgPrint(
             "[dbg-counters] steps={d} holes={d} prem={d}/{d} unbound={d} " ++
                 "mp_bad={d} unitres_bad={d} farkas_bad={d} rewrite_bad={d} " ++
