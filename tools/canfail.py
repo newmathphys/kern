@@ -3306,14 +3306,21 @@ def case_smtlib_proof_partial_label():
     `[PROOF VERIFIED] steps: 21916 | ... | trusted: 18998 | holes: 0`, а ворота
     отвечают `[FAIL] QF_BV/add_three.8_bit.smt2: [PROOF VERIFIED] при
     ДОВЕРЕННЫХ 18998` (rc=1, класс #371).
+
+    ПОЧЕМУ КОМАНДА ИМЕННО ТАКАЯ (fail-closed). Харнесс считает успехом ЛЮБОЙ
+    `rc != 0` (`verdict()`), поэтому упавший починкой шаг («банк недоступен»,
+    `rc=2`) зачёл бы кейс как «цель покраснела» — то есть вернул бы ту же
+    вакуумность с другой стороны. Если стенд собрать НЕ удалось, кейс обязан
+    вернуть `rc=0` и быть объявленным ВАКУУМНЫМ ГРОМКО, а не засчитанным.
     """
     patch("src/main.zig",
           "                if (pv.checksPass() and pv.proof_concludes_false and pv.trusted_steps == 0) {",
           "                if (pv.proof_concludes_false) {   // ЛОМАЕМ (#372/#371)")
     return ("zig build && B=$(mktemp -d) && "
-            "python3 tools/bench_min.py QF_BV add_three.8_bit.smt2 -o \"$B\" && "
+            "if python3 tools/bench_min.py QF_BV add_three.8_bit.smt2 -o \"$B\"; then "
             "KERN_SMTLIB4_ONLY=QF_BV "
-            "python3 tools/smtlib_proof_check.py --dir \"$B\"")
+            "python3 tools/smtlib_proof_check.py --dir \"$B\"; "
+            "else echo '[SKIP] стенд не собран — кейс НЕ проверен (не зачитывать)'; fi")
 
 
 
