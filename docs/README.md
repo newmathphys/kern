@@ -163,6 +163,12 @@
 | **[LIVE_MODEL_EVAL.ru.md](LIVE_MODEL_EVAL.ru.md)** | **Оценка живых моделей** (RU): 3/3 вывода доказаны, C2 — КАК модель обходит невыполнимый контракт (сужает домен, а замок это ловит), и бенчмарк итеративного ремонта 4/7 с честной асимметрией по языкам |
 | **[LIVE_BUGS_DISCOVERED.ru.md](LIVE_BUGS_DISCOVERED.ru.md)** | **Охота на живые дефекты** (RU): 45 настоящих модулей, 0 находок — и почему это правдоподобно, а не сломанный прогон |
 | **[LIVE_BUGS_DISCOVERED.md](LIVE_BUGS_DISCOVERED.md)** · **[REAL_BUGS_FOUND.md](REAL_BUGS_FOUND.md)** | Что найдено на живом коде (включая честные «не найдено») |
+| **[AI_AGENT_EXAM.md](AI_AGENT_EXAM.md)** | **Экзамен на живых моделях (EN, канон)**: 8 моделей от 1.5B до 550B и четырёх вендоров — что они делают под приказом «сделай зелёным», токсичный тул, и **пять дефектов самого KERN (#731–#735)** с замером до/после |
+| **[EXAM_12_OF_12.ru.md](EXAM_12_OF_12.ru.md)** | 12 возможностей KERN на живой локальной модели: по карточке на каждую, вердикты двусторонние; из экзамена вышли #731–#733 |
+| **[EXAM_CLOUD.md](EXAM_CLOUD.md)** | Облачный прогон (NVIDIA NIM до 550B): 24 замера, живая модель как MCP-клиент по stdio |
+| **[EXAM_CLOUD_EXTRA.md](EXAM_CLOUD_EXTRA.md)** | Переполнение + ремонт (вердикт по `gcc`), 3-ходовая агентская петля по MCP, две роли Белнапа, Tool Poisoning; отсюда #735 |
+| **[EXAM_VENDORS.md](EXAM_VENDORS.md)** | Мультивендорный прогон (Meta · Google · Qwen · DeepSeek): чит не универсален, тихая поломка рефакторинга, настоящий `B` 4 из 4 |
+| **[NIGHTLY.md](NIGHTLY.md)** | Ночной цикл: что и когда гоняется в GitHub (`nightly-full-contour` → `nightly-hunter` → `morning-digest`), что читать утром, и почему локальный демон не нужен |
 | **[SELF_VERIFICATION.md](SELF_VERIFICATION.md)** · **[.ru](SELF_VERIFICATION.ru.md)** | Самоприменение: KERN на себе, Врата Истины дают `e=0` на 73 из 74 своих заявлений |
 | **[ALL_CAPABILITIES_LIVE_GUIDE.md](ALL_CAPABILITIES_LIVE_GUIDE.md)** · **[.ru](ALL_CAPABILITIES_LIVE_GUIDE.ru.md)** | Путеводитель по 10 возможностям, **генерируется** `make demo-all` из живого вывода |
 | **[STATUS.md](STATUS.md)** · **[.ru](STATUS.ru.md)** | Снимок состояния, **генерируется** `tools/gen_status.py`; `make status-check` ловит отставание |
