@@ -842,7 +842,19 @@ pub fn main(init: std.process.Init) !void {
                 bridge.max_stdout = @max(bridge.max_stdout, 256 * 1024 * 1024);
                 bridge.mem_mb = @max(bridge.mem_mb, 2048);
             }
+            // ТЕЛЕМЕТРИЯ ФАЗ (#752-диагностика): где именно уходят минуты —
+            // в Z3 (решение + вывод доказательства) или в НАШЕМ чекере. Печать
+            // ПОШАГОВАЯ, а не в конце: прогон могут убить по таймауту, и тогда
+            // именно последняя напечатанная фаза и есть виновник. По умолчанию
+            // выключено (влияние на обычный вывод — ноль).
+            const timing = compat.envVar("KERN_PROVE_TIMING") != null;
+            var tm = compat.Timer.start();
             const cap = bridge.executeCapture(q.items());
+            if (timing) {
+                std.debug.print("  [T] z3: решение+вывод {d} мс | вывод {d} Б\n",
+                    .{ tm.read() / std.time.ns_per_ms, cap.stdout.len });
+                tm = compat.Timer.start();
+            }
             defer alloc.free(cap.stdout);
             if (cap.status == .Unsat) {
                 // Файл .smt2 может содержать СВОЙ `(check-sat)` — тогда ответов
@@ -868,7 +880,16 @@ pub fn main(init: std.process.Init) !void {
                 defer ar.deinit();
                 const ta = ar.allocator();
                 const contract = try proof_check.extractAsserts(ta, smt_eff);
+                if (timing) {
+                    std.debug.print("  [T] extractAsserts {d} мс | утверждений {d}\n",
+                        .{ tm.read() / std.time.ns_per_ms, contract.len });
+                    tm = compat.Timer.start();
+                }
                 const pv = try proof_check.verifyProofKindSmt(ta, proof, contract, query_kind, smt_eff);
+                if (timing) {
+                    std.debug.print("  [T] verifyProofKindSmt {d} мс\n",
+                        .{tm.read() / std.time.ns_per_ms});
+                }
                 std.debug.print("  [i] вид запроса: {s} | привязка посылок обязательна: {s}\n", .{
                     @tagName(query_kind), if (pv.premises_required) "да" else "нет",
                 });
