@@ -1902,6 +1902,132 @@ fn evalBit(ev: *BitEval, t: Sexp, mask: u32) ?u1 {
 }
 
 /// ТОЖДЕСТВО 1-БИТНОЙ АЛГЕБРЫ: `(= l r)` верно при ВСЕХ `2^m` наборах листьев.
+// ── УЗКИЙ BitVec: конкретная оценка + полный перебор (#745) ─────────────────
+//
+// ЗАЧЕМ. В `QF_BV` Z3 оформляет битбласт шагами `rewrite` над СВОЕЙ внутренней
+// формой: `(mkbv b_{n-1} … b_0)` (n бит) и `((_ extract i i) X)`. `evalBit`
+// знала только 1-аргументный `mkbv` (мост Bool→BV1), поэтому ВЕРНЫЕ тождества
+//     (= ((_ extract 0 0) (mkbv k!160 k!170 k!180 k!190)) (mkbv k!160))
+// оставались ДОВЕРЕННЫМИ. ИЗМЕРЕНО: 121 доверенный `rewrite` на
+// `QF_BV/add_three.4_bit` (52 с `bvnot`, 30 `bvor`, 16 `bvand`, 13 `bvxor`,
+// 5 `concat`, 36 «определений» через `mkbv`/`extract`).
+//
+// ЗВУЧНОСТЬ. Значения считаются КОНКРЕТНО при ПОЛНОМ переборе всех наборов
+// 1-битных листьев (`BIT_ATOM_LIMIT` = 8 -> 256 наборов). Если хотя бы один
+// терм не вычислим (широкий вектор, неизвестная функция, листья сверх лимита)
+// — ОТКАЗ: шаг остаётся доверенным, а не «проверенным».
+
+const BvVal = struct { w: u5, v: u32 };
+
+fn maskFor(w: u5) u32 {
+    if (w >= 32) return 0xFFFF_FFFF;
+    return (@as(u32, 1) << @intCast(w)) - 1;
+}
+
+fn evalBv(ev: *BitEval, t: Sexp, mask: u32) ?BvVal {
+    if (ev.overflow) return null;
+    if (t.atom) |a| {
+        if (bitNameEq(a, "true")) return .{ .w = 1, .v = 1 };
+        if (bitNameEq(a, "false")) return .{ .w = 1, .v = 0 };
+        const j = bitLeafIndex(ev, t) orelse return null;
+        return .{ .w = 1, .v = @intCast((mask >> @intCast(j)) & 1) };
+    }
+    if (t.items.len == 0) return null;
+    const h = t.items[0].atom orelse {
+        // Голова — СПИСОК: `((_ extract i j) X)`.
+        const hli = t.items[0];
+        if (hli.items.len == 4 and t.items.len == 2) {
+            const h1 = hli.items[1].atom orelse return null;
+            if (bitNameEq(h1, "extract")) {
+                const lo_s = hli.items[2].atom orelse return null;
+                const hi_s = hli.items[3].atom orelse return null;
+                const lo = std.fmt.parseInt(u5, lo_s, 10) catch return null;
+                const hi = std.fmt.parseInt(u5, hi_s, 10) catch return null;
+                const x = evalBv(ev, t.items[1], mask) orelse return null;
+                if (hi >= x.w or lo > hi) return null;
+                const width: u5 = hi - lo + 1;
+                const v = (x.v >> @intCast(lo)) & maskFor(width);
+                return .{ .w = width, .v = v };
+            }
+        }
+        // Иначе — однобитный лист.
+        const j = bitLeafIndex(ev, t) orelse return null;
+        return .{ .w = 1, .v = @intCast((mask >> @intCast(j)) & 1) };
+    };
+    if (bitNameEq(h, "_")) {
+        // `(_ bvN W)` — константа ширины W (1..32).
+        if (t.items.len != 3) return null;
+        const nm = t.items[1].atom orelse return null;
+        const w_s = t.items[2].atom orelse return null;
+        const width = std.fmt.parseInt(u5, w_s, 10) catch return null;
+        if (width < 1 or width > 32) return null;
+        if (!std.mem.startsWith(u8, nm, "bv")) return null;
+        const val = std.fmt.parseInt(u32, nm[2..], 10) catch return null;
+        return .{ .w = width, .v = val & maskFor(width) };
+    }
+    if (bitNameEq(h, "mkbv")) {
+        // N аргументов -> вектор ширины N.
+        // ПОРЯДОК УСТАНОВЛЕН ПО ДАННЫМ (не угадан): в дампе Z3
+        //   `(= ((_ extract 0 0) (mkbv k!160 k!170 k!180 k!190)) (mkbv k!160))`
+        //   `(= ((_ extract 1 1) (mkbv …)) (mkbv k!170))`
+        //   `(= ((_ extract 2 2) (mkbv …)) (mkbv k!180))`
+        // то есть ПЕРВЫЙ аргумент — МЛАДШИЙ бит (LSB-first).
+        const n = t.items.len - 1;
+        if (n < 1 or n > 32) return null;
+        var v: u32 = 0;
+        for (t.items[1..], 0..) |it, i| {
+            const b = evalBit(ev, it, mask) orelse return null;
+            v |= @as(u32, b) << @intCast(i);
+        }
+        return .{ .w = @intCast(n), .v = v };
+    }
+    if (bitNameEq(h, "bvnot") and t.items.len == 2) {
+        const x = evalBv(ev, t.items[1], mask) orelse return null;
+        return .{ .w = x.w, .v = (~x.v) & maskFor(x.w) };
+    }
+    const is_and = bitNameEq(h, "bvand");
+    const is_or = bitNameEq(h, "bvor");
+    const is_xor = bitNameEq(h, "bvxor");
+    if ((is_and or is_or or is_xor) and t.items.len >= 3) {
+        const first = evalBv(ev, t.items[1], mask) orelse return null;
+        var acc = first.v;
+        for (t.items[2..]) |it| {
+            const y = evalBv(ev, it, mask) orelse return null;
+            if (y.w != first.w) return null; // разная ширина — не наш случай
+            acc = if (is_and) (acc & y.v) else if (is_or) (acc | y.v) else (acc ^ y.v);
+        }
+        return .{ .w = first.w, .v = acc & maskFor(first.w) };
+    }
+    if (bitNameEq(h, "concat") and t.items.len == 3) {
+        const a = evalBv(ev, t.items[1], mask) orelse return null;
+        const b = evalBv(ev, t.items[2], mask) orelse return null;
+        const w: u5 = a.w + b.w;
+        if (w > 32) return null;
+        return .{ .w = w, .v = ((a.v & maskFor(a.w)) << @intCast(b.w)) | (b.v & maskFor(b.w)) };
+    }
+    return null;
+}
+
+/// `l = r` верно при ВСЕХ наборах 1-битных листьев (полный перебор).
+fn bvEqTautology(l: Sexp, r: Sexp, arena: std.mem.Allocator) bool {
+    var atoms = std.array_list.Managed(Sexp).init(arena);
+    var ev = BitEval{ .atoms = &atoms };
+    // Первый проход — СОБРАТЬ листья (значения не важны).
+    _ = evalBv(&ev, l, 0);
+    _ = evalBv(&ev, r, 0);
+    if (ev.overflow) return false;
+    const m = ev.atoms.items.len;
+    if (m == 0 or m > BIT_ATOM_LIMIT) return false;
+    const total: u32 = @as(u32, 1) << @intCast(m);
+    var mask: u32 = 0;
+    while (mask < total) : (mask += 1) {
+        const a = evalBv(&ev, l, mask) orelse return false;
+        const b = evalBv(&ev, r, mask) orelse return false;
+        if (a.w != b.w or a.v != b.v) return false;
+    }
+    return true;
+}
+
 fn bitTautology(l: Sexp, r: Sexp, arena: std.mem.Allocator) bool {
     var atoms = std.array_list.Managed(Sexp).init(arena);
     var ev = BitEval{ .atoms = &atoms };
@@ -2007,6 +2133,9 @@ fn checkRewrite(c: *const Ctx, st: Sexp) RwResult {
     // `2^m` наборов булевых листьев. ЗВУЧНО (нет переноса между битами; листья
     // только заведомо 1-битные — см. комментарий у `evalBit`).
     if (bitTautology(l, r, c.arena)) return .verified;
+    // #745: узкий BitVec — конкретная оценка `mkbv`/`extract`/`bvnot`/`bvand`/
+    // `bvor`/`bvxor`/`concat` с ПОЛНЫМ перебором 1-битных листьев.
+    if (bvEqTautology(l, r, c.arena)) return .verified;
     // КОНГРУЭНЦИЯ подтермов (CVE-B): формулы отличаются только записью
     // одного и того же линейного выражения ВНУТРИ ветвей ite. Звучимо по
     // Лейбницу; за лимитом глубины -> false (шаг остаётся доверенным).
@@ -7897,3 +8026,37 @@ test "ПЕРЕПОЛНЕНИЕ константной арифметики — �
     _ = max;
 }
 
+
+// ДВУСТОРОННИЙ КОНТРОЛЬ к #745: узкий BitVec-перебор обязан ПРИНИМАТЬ верные
+// тождества и ОТВЕРГАТЬ подложные. Второе важнее первого: если проверка
+// «всегда true», она бесполезна.
+test "#745: узкий BitVec — верные тождества приняты, ложные отвергнуты" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+
+    // (1) ВЕРНО: extract 0 0 из mkbv(LSB-first) равен первому аргументу.
+    try std.testing.expect(bvEqTautology(
+        try parseSexp(a, "((_ extract 0 0) (mkbv k!160 k!170 k!180 k!190))"),
+        try parseSexp(a, "(mkbv k!160)"), a));
+    // (2) ВЕРНО: extract 1 1 -> второй аргумент (порядок установлен по данным).
+    try std.testing.expect(bvEqTautology(
+        try parseSexp(a, "((_ extract 1 1) (mkbv k!160 k!170 k!180 k!190))"),
+        try parseSexp(a, "(mkbv k!170)"), a));
+    // (3) ВЕРНО: двойное bvnot по модулю ширины.
+    try std.testing.expect(bvEqTautology(
+        try parseSexp(a, "(bvnot (bvnot (mkbv k!120 k!130 k!140 k!150)))"),
+        try parseSexp(a, "(mkbv k!120 k!130 k!140 k!150)"), a));
+    // (4) САБОТАЖ: bvnot подменён на bvand — тождество ЛОЖНО, обязан отвергнуть.
+    try std.testing.expect(!bvEqTautology(
+        try parseSexp(a, "(bvnot (mkbv k!120 k!130 k!140 k!150))"),
+        try parseSexp(a, "(bvand (mkbv k!120 k!130 k!140 k!150) (_ bv1 4))"), a));
+    // (5) САБОТАЖ: extract по чужой позиции — ЛОЖНО.
+    try std.testing.expect(!bvEqTautology(
+        try parseSexp(a, "((_ extract 0 0) (mkbv k!160 k!170 k!180 k!190))"),
+        try parseSexp(a, "(mkbv k!170)"), a));
+    // (6) ШИРИНА не совпала — не «равно» и не «не равно», а ОТКАЗ.
+    try std.testing.expect(!bvEqTautology(
+        try parseSexp(a, "(mkbv k!160 k!170)"),
+        try parseSexp(a, "(mkbv k!160)"), a));
+}
