@@ -29,9 +29,20 @@ SKIP = (".git/", ".venv", "node_modules/", ".zig-cache/", "zig-out/",
 
 
 def hits(text: str) -> list[str]:
+    """Следы ИИ-шаблонов в ПРОЗЕ (не в цитатах).
+
+    ДЕФЕКТ #738 (нашёл полный контур 2026-12-08): гейт краснел на `docs/HUNT_LOG.md`,
+    где маркеры перечислены КАК ДАННЫЕ — «вот что мы вырезаем из коммитов»
+    (`Co-authored-by: Claude`, `Generated with Claude Code`, `Copilot`, `aider`).
+    Цитировать маркер — не значит его оставить. Поэтому код-спаны и ```-блоки
+    исключаются: тот же принцип, что в #506 («кириллица в коде/цитатах легальна»).
+    Настоящий след (трейлер в коммите, фраза в прозе) по-прежнему ловится.
+    """
+    scan = re.sub(r"```.*?```", "", text, flags=re.S)   # фенсы
+    scan = re.sub(r"`[^`\n]*`", "", scan)               # инлайн-код
     out = []
     for pat in PATTERNS:
-        for m in re.finditer(pat, text, re.IGNORECASE):
+        for m in re.finditer(pat, scan, re.IGNORECASE):
             out.append(m.group(0))
     return out
 

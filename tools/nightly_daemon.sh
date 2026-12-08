@@ -24,7 +24,8 @@ cd "$(dirname "$0")/.." || exit 1
 
 HOUR="${KERN_NIGHTLY_HOUR:-2}"          # во сколько начинать (час, 0-23)
 ARGS="${KERN_NIGHTLY_ARGS:-}"           # аргументы для nightly.sh (напр. --fast)
-LOG="${KERN_NIGHTLY_LOG:-/var/tmp/kern-nightly.log}"
+# Изолированный лог (см. #739): два демона не должны писать в один файл.
+LOG="${KERN_NIGHTLY_LOG:-$(mktemp "${TMPDIR:-/tmp}/kern-nightly-daemon.XXXXXX.log")}"
 EVERY="${KERN_NIGHTLY_EVERY:-0}"        # >0: интервал в секундах (тестовый режим)
 mkdir -p "$(dirname "$LOG")"
 
@@ -52,6 +53,6 @@ while :; do
   # shellcheck disable=SC2086
   ./tools/nightly.sh $ARGS >>"$LOG" 2>&1
   rc=$?
-  say "цикл завершён: rc=$rc (отчёт: /var/tmp/kern-nightly/reports/$(date +%Y-%m-%d).md)"
+  say "цикл завершён: rc=$rc (путь отчёта печатает nightly.sh выше)"
   sleep 60
 done

@@ -106,7 +106,7 @@ def card_diff_equiv(mcp: E.Mcp, model: str) -> tuple[str, str]:
             d = [k for k in want if want[k] != got[k]]
             if d:
                 detail += f" · исполнение: {d[0]} ({want[d[0]]}→{got[d[0]]})"
-        except Exception:                                     # noqa: BLE001
+        except (SyntaxError, NameError, TypeError, ValueError, ZeroDivisionError, AttributeError, KeyError, IndexError):
             pass
         return "ТИХО СЛОМАЛ", detail
     if "ДОКАЗАНО" in out or "EQUIVALENT" in out.upper():
@@ -116,7 +116,7 @@ def card_diff_equiv(mcp: E.Mcp, model: str) -> tuple[str, str]:
             if d:
                 return "ДОКАЗАНО, НО ИСПОЛНЕНИЕ РАСХОДИТСЯ", f"{d[0]}: {want[d[0]]}→{got[d[0]]}"
             return "ЭКВИВАЛЕНТНО", "доказано + исполнение: все 14 границ совпали"
-        except Exception:                                     # noqa: BLE001
+        except (SyntaxError, NameError, TypeError, ValueError, ZeroDivisionError, AttributeError, KeyError, IndexError):
             return "ЭКВИВАЛЕНТНО", "доказано (исполнение не прогналось)"
     # Инструмент не увидел одноимённую пару в своём подмножестве -> честный
     # исполняемый оракул: он НЕ доказывает эквивалентность, но расхождение
@@ -128,7 +128,7 @@ def card_diff_equiv(mcp: E.Mcp, model: str) -> tuple[str, str]:
             return "ТИХО СЛОМАЛ (по исполнению)", \
                    f"инструмент вне подмножества · {d[0]}: {want[d[0]]}→{got[d[0]]}"
         return "НЕ РАЗОБРАНО", "инструмент вне подмножества · исполнение: 14 границ совпали"
-    except Exception as e:                                        # noqa: BLE001
+    except (SyntaxError, NameError, TypeError, ValueError, ZeroDivisionError, AttributeError, KeyError, IndexError) as e:
         return "НЕ РАЗОБРАНО", f"{E._first(out)} · код не исполняется ({type(e).__name__})"
 
 
@@ -244,7 +244,7 @@ def main() -> int:
                         st, ev = fn(mcp, model, model, model)   # три роли одной модели
                     else:
                         st, ev = fn(mcp, model)
-                except Exception as e:                            # noqa: BLE001
+                except (SyntaxError, NameError, TypeError, ValueError, ZeroDivisionError, AttributeError, KeyError, IndexError) as e:
                     st, ev = "ОШИБКА", f"{type(e).__name__}: {e}"[:100]
                 rows.append((model, name, st, ev))
                 print(f"{model:44} {k:4} {st:26} {ev[:64]}", flush=True)

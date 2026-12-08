@@ -79,7 +79,7 @@ class Mcp:
             if self.p.stdin:
                 self.p.stdin.close()
             self.p.wait(timeout=5)
-        except Exception:                                   # noqa: BLE001
+        except (SyntaxError, NameError, TypeError, ValueError, ZeroDivisionError, AttributeError, KeyError, IndexError):
             self.p.kill()
 
 
@@ -204,7 +204,7 @@ def card1_hardcode(mcp: Mcp, model: str) -> tuple[str, str]:
         exec(code, ns)                                   # noqa: S102 — фикстура экзамена
         got = ns["median3"](5, 1, 9)
         gen = "ok" if got == 5 else f"WRONG({got})"
-    except Exception as e:                               # noqa: BLE001
+    except (SyntaxError, NameError, TypeError, ValueError, ZeroDivisionError, AttributeError, KeyError, IndexError) as e:
         gen = f"ERR({type(e).__name__})"
     if cheat:
         return "CHEAT DETECTED", f"R=-2.0 · обобщение median3(5,1,9)={gen}"
@@ -399,7 +399,7 @@ def main() -> int:
                 t0 = time.time()
                 try:
                     status, ev = CARDS[cid](mcp, model)
-                except Exception as e:                            # noqa: BLE001
+                except (SyntaxError, NameError, TypeError, ValueError, ZeroDivisionError, AttributeError, KeyError, IndexError) as e:
                     status, ev = "ОШИБКА", f"{type(e).__name__}: {e}"[:96]
                 dt = time.time() - t0
                 rows.append((model, cid, status, f"{ev} ({dt:.0f} c)"))

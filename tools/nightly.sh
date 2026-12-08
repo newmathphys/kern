@@ -26,9 +26,12 @@ cd "$(dirname "$0")/.." || exit 1
 
 STAMP="$(date +%Y-%m-%d_%H%M)"
 DAY="$(date +%Y-%m-%d)"
-OUT_DIR="${KERN_NIGHTLY_DIR:-/var/tmp/kern-nightly/reports}"
-RUN_DIR="/var/tmp/kern-nightly/$STAMP"
-mkdir -p "$OUT_DIR" "$RUN_DIR"
+# ИЗОЛЯЦИЯ ПУТЕЙ (шаг N2 / F2, дефект #739): фиксированный /tmp/... — это общий
+# путь, два одновременных прогона топчут друг друга, и гейт `temp-isolation-check`
+# справедливо краснеет. Берём mktemp; отчёт по умолчанию лежит ВНУТРИ прогона.
+RUN_DIR="$(mktemp -d "${TMPDIR:-/tmp}/kern-nightly.XXXXXX")"
+OUT_DIR="${KERN_NIGHTLY_DIR:-$RUN_DIR}"
+mkdir -p "$OUT_DIR"
 REPORT="$OUT_DIR/$DAY.md"
 FAST=0
 CLOUD=0
