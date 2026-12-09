@@ -591,7 +591,12 @@ fn strLess(_: void, x: []const u8, y: []const u8) bool {
 
 /// Каноническая (AC-нормальная) запись выражения.
 fn canonStr(c: *const Ctx, e: Sexp) []const u8 {
-    var buf = std.array_list.Managed(u8).init(c.arena);
+    // #P0-ПАМЯТЬ (НАЙДЕНО стектрейсом alloc-обёртки): здесь было `c.arena` —
+    // ОСНОВНАЯ арена, которая не сбрасывается до конца прогона. При росте буфера
+    // (18 -> 27 -> 173 -> 260 -> 390 МБ) КАЖДАЯ реаллокация оставляла старый
+    // буфер в арене навсегда: сумма и давала 4,4 ГБ RSS на файле 1,15 МБ.
+    // Строка живёт ОДИН шаг (её сразу сравнивают), поэтому — scratch.
+    var buf = std.array_list.Managed(u8).init(scratchAlloc(c));
     if (e.atom) |a| {
         buf.appendSlice(a) catch {};
         return buf.items;
@@ -6196,6 +6201,69 @@ pub fn verifyProofKindSmt(
     return verifyProofKindInner(allocator, proof_text, contract, kind, smt_text);
 }
 
+/// #P0-ПАМЯТЬ: обёртка над аллокатором с печатью КРУПНЫХ аллокаций (>1 МБ) и
+/// адреса возврата. Ставится БЭКЕНГОМ основной арены, чтобы `ret_addr` указывал
+/// в код чекера, а не внутрь ArenaAllocator. Включается `KERN_ALLOC_TRACE=1`.
+const CountingAlloc = struct {
+    child: std.mem.Allocator,
+    total: usize = 0,
+    next_mark: usize = 256 * 1024 * 1024,
+
+    fn on(_: *CountingAlloc) bool {
+        return dbgEnv("KERN_ALLOC_TRACE") != null;
+    }
+
+    fn allocator(self: *CountingAlloc) std.mem.Allocator {
+        return .{ .ptr = self, .vtable = &.{
+            .alloc = allocFn,
+            .resize = resizeFn,
+            .remap = remapFn,
+            .free = freeFn,
+        } };
+    }
+
+    fn record(self: *CountingAlloc, len: usize, ret_addr: usize) void {
+        self.total += len;
+        if (len >= 1024 * 1024) {
+            dbgPrint("  [ALLOC] {d} Б (всего {d} МБ) ret={x}\n",
+                .{ len, self.total / (1024 * 1024), ret_addr });
+        }
+        // Для КРУПНЫХ аллокаций печатаем стек средствами Zig: `addr2line` не
+        // читает DWARF5 этого компилятора (проверено: «неизвестный формат»).
+        if (len >= 64 * 1024 * 1024) {
+            dbgPrint("  [ALLOC-СТЕК] {d} МБ:\n", .{len / (1024 * 1024)});
+            std.debug.dumpCurrentStackTrace(.{ .first_address = ret_addr });
+        }
+        if (self.total >= self.next_mark) {
+            self.next_mark = self.total + 256 * 1024 * 1024;
+            dbgPrint("  [ALLOC-ИТОГ] {d} МБ\n", .{self.total / (1024 * 1024)});
+        }
+    }
+
+    fn allocFn(ctx: *anyopaque, len: usize, alignment: std.mem.Alignment, ret_addr: usize) ?[*]u8 {
+        const self: *CountingAlloc = @ptrCast(@alignCast(ctx));
+        if (self.on()) self.record(len, ret_addr);
+        return self.child.vtable.alloc(self.child.ptr, len, alignment, ret_addr);
+    }
+
+    fn resizeFn(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, ret_addr: usize) bool {
+        const self: *CountingAlloc = @ptrCast(@alignCast(ctx));
+        if (self.on() and new_len > memory.len) self.record(new_len - memory.len, ret_addr);
+        return self.child.vtable.resize(self.child.ptr, memory, alignment, new_len, ret_addr);
+    }
+
+    fn remapFn(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, new_len: usize, ret_addr: usize) ?[*]u8 {
+        const self: *CountingAlloc = @ptrCast(@alignCast(ctx));
+        if (self.on() and new_len > memory.len) self.record(new_len - memory.len, ret_addr);
+        return self.child.vtable.remap(self.child.ptr, memory, alignment, new_len, ret_addr);
+    }
+
+    fn freeFn(ctx: *anyopaque, memory: []u8, alignment: std.mem.Alignment, ret_addr: usize) void {
+        const self: *CountingAlloc = @ptrCast(@alignCast(ctx));
+        self.child.vtable.free(self.child.ptr, memory, alignment, ret_addr);
+    }
+};
+
 fn verifyProofKindInner(
     allocator: std.mem.Allocator,
     proof_text: []const u8,
@@ -6214,7 +6282,10 @@ fn verifyProofKindInner(
         expand_nodes = 0;
     }
     v.premises_required = (kind == .refutation);
-    var ar = std.heap.ArenaAllocator.init(allocator);
+    // #P0-ПАМЯТЬ: основная арена сидит на считающей обёртке (см. CountingAlloc),
+    // чтобы крупные аллокации печатались ВМЕСТЕ с адресом возврата в код чекера.
+    var counting = CountingAlloc{ .child = allocator };
+    var ar = std.heap.ArenaAllocator.init(counting.allocator());
     defer ar.deinit();
     const arena = ar.allocator();
 
