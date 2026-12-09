@@ -5296,6 +5296,18 @@ pub const UrStats = struct {
 pub var ur_stats: UrStats = .{};
 pub var ur_collect: bool = false;
 
+/// #P0-ДИАГНОСТИКА: пошаговый след провалов (`KERN_STEP_TRACE=1`).
+pub var step_trace: bool = false;
+
+/// Режим освобождения scratch. По умолчанию `.free_all` (детектор UAF),
+/// `KERN_SCRATCH=retain` возвращает старое поведение БЕЗ пересборки — так
+/// два прогона на ОДНОМ бинарнике сравниваются напрямую.
+fn scratchReset(c: *const Ctx) void {
+    const m = @constCast(c);
+    const keep = if (dbgEnv("KERN_SCRATCH")) |v| std.mem.eql(u8, v, "retain") else false;
+    if (keep) _ = m.scratch.reset(.retain_capacity) else _ = m.scratch.reset(.free_all);
+}
+
 /// #757: счётчик ВЫЗОВОВ раскрытия термов. Нужен, потому что счётчики сравнений
 /// показали всего 16 тыс. сравнений на 69 с — значит время уходит на КОПИРОВАНИЕ
 /// термов в арену (`expand`), а не на поиск/сравнение. Один инкремент дешевле
@@ -6053,6 +6065,11 @@ fn markTrustedExp(v: *ProofVerdict, c: *const Ctx, rule: []const u8, st: Sexp) v
 fn markTrusted(v: *ProofVerdict, rule: []const u8, st: Sexp) void {
     v.trusted_steps += 1;
     if (v.first_trusted.len == 0) v.first_trusted = rule;
+    // #P0-ДИАГНОСТИКА: пошаговый след ТОЛЬКО провалов. Различаются именно они
+    // (13 458 против 12 579), поэтому первая разошедшаяся строка двух прогонов
+    // (`reset(.free_all)` против `reset(.retain_capacity)`) и есть тот шаг, где
+    // решение зависит от содержимого памяти scratch.
+    if (step_trace) dbgPrint("[MISS {d}] {s}\n", .{ v.trusted_steps, rule });
     if (dbgEnv("KERN_DEBUG_TRUSTED") != null) {
         dbgPrint("[dbg-trusted] #{d} {s} :: ", .{ v.trusted_steps, rule });
         dumpSexp(st);
@@ -6122,6 +6139,7 @@ fn verifyProofKindInner(
     // #757: счётчики работы `unit-resolution` — только под тем же тихим флагом,
     // что и фазовая телеметрия. Вне флага — одно ветвление на шаг.
     ur_collect = dbgEnv("KERN_PROVE_TIMING") != null;
+    step_trace = dbgEnv("KERN_STEP_TRACE") != null;
     if (ur_collect) {
         ur_stats = .{};
         expand_calls = 0;
@@ -6204,7 +6222,7 @@ fn verifyProofKindInner(
             }
         }
     }
-    _ = c.scratch.reset(.free_all);
+    scratchReset(&c);
 
     for (c.steps.items) |st| {
         const r = ruleOf(st) orelse {
@@ -6506,7 +6524,7 @@ fn verifyProofKindInner(
             // учитываем как «доверенные», а не как «проверенные».
             markTrusted(&v, r, st);
         }
-        _ = c.scratch.reset(.free_all);
+        scratchReset(&c);
     }
 
     // Корень обязан выводить false (пустую клаузу).
