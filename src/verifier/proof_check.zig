@@ -6481,6 +6481,24 @@ fn verifyProofKindInner(
                 }
             }
         } else if (std.mem.eql(u8, r, "rewrite")) {
+            // #P0-ДИАГНОСТИКА: дамп содержимого `c.abbrev` на КАЖДОМ шаге `rewrite`
+            // (`KERN_ABBREV_DUMP=1`). Текст шага печатается рядом, поэтому diff двух
+            // режимов (`free` против `retain`) сам показывает первое расхождение.
+            if (dbgEnv("KERN_ABBREV_DUMP") != null) {
+                var ks = std.array_list.Managed([]const u8).init(c.arena);
+                var kit = c.abbrev.keyIterator();
+                while (kit.next()) |k| ks.append(k.*) catch {};
+                std.mem.sort([]const u8, ks.items, {}, struct {
+                    fn lt(_: void, x: []const u8, y: []const u8) bool {
+                        return std.mem.lessThan(u8, x, y);
+                    }
+                }.lt);
+                dbgPrint("[RW] ", .{});
+                dumpSexp(st);
+                dbgPrint(" | abbrev {d}:", .{ks.items.len});
+                for (ks.items) |k| dbgPrint(" {s}", .{k});
+                dbgPrint("\n", .{});
+            }
             // Элементарные тождества: если равенство доказано нормализацией
             // сравнений (или рефлексивностью) — шаг ПРОВЕРЕН, иначе остаётся
             // доверенным. Никогда не выдаём непроверенное за проверенное.
