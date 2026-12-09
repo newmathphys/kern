@@ -264,27 +264,33 @@ def selftest() -> int:
 
         orig = MAP.read_text(encoding="utf-8")
 
-        # 2. Склейка строки
-        MAP.write_text(orig.replace("| Документ | Что внутри |",
-                                    "| Документ | Что внутри |  || | дубль |", 1),
-                       encoding="utf-8")
-        if check() == 0:
-            failures.append("склейка `||` НЕ поймана")
-        MAP.write_text(orig, encoding="utf-8")
+        # ДЕФЕКТ #758 (ИЗМЕРЕНО в ночном прогоне 48155911693): откат карты НЕ был
+        # гарантирован — подсадки ниже восстанавливались обычной строкой, а не в
+        # `finally`. Прерывание между подсадкой и откатом (таймаут, отмена джобы,
+        # OOM) ОСТАВЛЯЛО в РЕАЛЬНОМ `docs/README.md` поддельную строку
+        # `| **[nope.md](nope.md)** | нет такого файла |`, после чего гейт краснел
+        # уже не на дефекте, а на собственном мусоре. Теперь откат гарантирован.
+        try:
+            # 2. Склейка строки
+            MAP.write_text(orig.replace("| Документ | Что внутри |",
+                                        "| Документ | Что внутри |  || | дубль |", 1),
+                           encoding="utf-8")
+            if check() == 0:
+                failures.append("склейка `||` НЕ поймана")
 
-        # 3. Ссылка в никуда
-        MAP.write_text(orig + "\n| **[nope.md](nope.md)** | нет такого файла |\n",
-                       encoding="utf-8")
-        if check() == 0:
-            failures.append("ссылка в никуда НЕ поймана")
-        MAP.write_text(orig, encoding="utf-8")
+            # 3. Ссылка в никуда
+            MAP.write_text(orig + "\n| **[nope.md](nope.md)** | нет такого файла |\n",
+                           encoding="utf-8")
+            if check() == 0:
+                failures.append("ссылка в никуда НЕ поймана")
 
-        # 4. Устаревший диапазон `§N` (R4; дефекты #404/#406 — «журнал вырос,
-        #    карта нет»). Подсадка делается в ПЕРВЫЙ диапазон `§1–§B` карты.
-        MAP.write_text(RANGE_FROM_ONE.sub("§1–§1", orig, count=1), encoding="utf-8")
-        if check() == 0:
-            failures.append("устаревший диапазон `§N` НЕ пойман")
-        MAP.write_text(orig, encoding="utf-8")
+            # 4. Устаревший диапазон `§N` (R4; дефекты #404/#406 — «журнал вырос,
+            #    карта нет»). Подсадка делается в ПЕРВЫЙ диапазон `§1–§B` карты.
+            MAP.write_text(RANGE_FROM_ONE.sub("§1–§1", orig, count=1), encoding="utf-8")
+            if check() == 0:
+                failures.append("устаревший диапазон `§N` НЕ пойман")
+        finally:
+            MAP.write_text(orig, encoding="utf-8")
 
     DOCS, MAP = saved_docs, saved_map
     if failures:
