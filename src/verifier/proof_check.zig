@@ -42,7 +42,6 @@ const builtin = @import("builtin");
 /// возвращаем `false` на этапе comptime: невыбранная ветвь не анализируется,
 /// и `compat` (чтение `/proc/self/environ`) в WASM не тянется.
 /// Поведение на нативных платформах не меняется.
-
 /// Буфер-писатель БЕЗ зависимости от `compat` (нужен для wasm): обёртка над
 /// `std.Io.Writer.Allocating` — ИЗМЕРЕНО, собирается в `wasm32-freestanding`.
 const BufWriter = struct {
@@ -650,19 +649,19 @@ const HOLE_RULES = [_][]const u8{ "hole", "trust", "sorry", "unknown" };
 /// и учитывается отдельно, но не отклоняется — иначе валидный вывод с редкой
 /// тактикой был бы отвергнут.
 const KNOWN_RULES = [_][]const u8{
-    "asserted",        "hypothesis",  "mp",         "rewrite",
-    "unit-resolution", "lemma",       "th-lemma",   "trans",
-    "trans*",          "def-axiom",
-    "symm",            "refl",        "not-or-elim", "and-elim",
-    "or-elim",         "not-elim",    "iff-elim",   "commutativity",
-    "distributivity",  "definition",  "monotonicity", "bind",
-    "pull-quant",      "sk",          "nnf-pos",    "nnf-neg",
-    "quant-inst",      "quant-intro", "elim",       "asserted-commutativity",
+    "asserted",        "hypothesis",             "mp",             "rewrite",
+    "unit-resolution", "lemma",                  "th-lemma",       "trans",
+    "trans*",          "def-axiom",              "symm",           "refl",
+    "not-or-elim",     "and-elim",               "or-elim",        "not-elim",
+    "iff-elim",        "commutativity",          "distributivity", "definition",
+    "monotonicity",    "bind",                   "pull-quant",     "sk",
+    "nnf-pos",         "nnf-neg",                "quant-inst",     "quant-intro",
+    "elim",            "asserted-commutativity",
     // ЭТАЛОН QF_S (измерено дампом): `iff-true` / `iff-false` ОТСУТСТВОВАЛИ
     // в таблице, поэтому `isStepExpr` не считал их шагами, и `premiseTerm`
     // возвращал САМ шаг (`(iff-true @x78 (= $x74 true))`) вместо доказываемой
     // формулы (`(= $x74 true)`). Из-за этого цепочка `trans*` рвалась.
-    "iff-true",        "iff-false",
+    "iff-true",       "iff-false",
     // ДЕФЕКТ #90 (найден при работе над ветвлениями `ite`): этих правил не было
     // в списке, поэтому `isStepExpr` НЕ считал их шагами, и `premiseTerm`
     // возвращал САМ шаг (`(intro-def X)`) вместо доказываемой формулы (`X`).
@@ -727,6 +726,10 @@ const FunDef = struct { params: []const []const u8, body: Sexp };
 
 pub const Ctx = struct {
     arena: std.mem.Allocator,
+    /// #756: короткоживущая арена для раскрытых термов `expand`.
+    /// Сбрасывается после каждого шага; в долгоживущие таблицы попадают
+    /// только глубокие копии в основной арене.
+    scratch: std.heap.ArenaAllocator,
     abbrev: std.StringHashMap(Sexp),
     stepexpr: std.StringHashMap(Sexp),
     steps: std.array_list.Managed(Sexp),
@@ -751,6 +754,7 @@ pub const Ctx = struct {
 fn newCtx(arena: std.mem.Allocator) Ctx {
     return .{
         .arena = arena,
+        .scratch = std.heap.ArenaAllocator.init(arena),
         .abbrev = std.StringHashMap(Sexp).init(arena),
         .stepexpr = std.StringHashMap(Sexp).init(arena),
         .steps = std.array_list.Managed(Sexp).init(arena),
@@ -1086,6 +1090,19 @@ fn expand(c: *const Ctx, e: Sexp, depth: u32) Sexp {
     return expandB(c, e, depth, &b);
 }
 
+/// Глубоко скопировать раскрытый терм из scratch-арены в основную.
+/// Нужно только для значений, которые переживают шаг (abbrev/defs).
+fn copyToMain(c: *Ctx, e: Sexp) ?Sexp {
+    if (e.atom != null) return e;
+    const out = c.arena.alloc(Sexp, e.items.len) catch return null;
+    for (e.items, 0..) |it, i| out[i] = copyToMain(c, it) orelse return null;
+    return .{ .items = out };
+}
+
+fn scratchAlloc(c: *const Ctx) std.mem.Allocator {
+    return @constCast(c).scratch.allocator();
+}
+
 fn expandB(c: *const Ctx, e: Sexp, depth: u32, b: *ExpandBudget) Sexp {
     if (depth > 128) return e;
     // Бюджет исчерпан: НЕ раскрываем дальше (консервативно — вывод будет
@@ -1097,7 +1114,7 @@ fn expandB(c: *const Ctx, e: Sexp, depth: u32, b: *ExpandBudget) Sexp {
         if (c.abbrev.get(a)) |v| return expandB(c, v, depth + 1, b);
         return e;
     }
-    const out = c.arena.alloc(Sexp, e.items.len) catch return e;
+    const out = scratchAlloc(c).alloc(Sexp, e.items.len) catch return e;
     if (ur_collect) expand_nodes += e.items.len;
     for (e.items, 0..) |it, i| out[i] = expandB(c, it, depth + 1, b);
     return .{ .items = out };
@@ -1484,7 +1501,6 @@ fn iteCmpEq(c: *const Ctx, l: Sexp, r: Sexp) bool {
     return sexpEqNum(eval_, kval);
 }
 
-
 fn isExcludedMiddle(c: *const Ctx, e: Sexp, want_true: bool) bool {
     if (!e.isList() or e.items.len != 3) return false;
     const h = e.items[0].atom orelse return false;
@@ -1501,7 +1517,6 @@ fn isExcludedMiddle(c: *const Ctx, e: Sexp, want_true: bool) bool {
     }
     return false;
 }
-
 
 /// `cmp(s, head, x, y)`: узел `(head x y)` с ПОБАЙТОВО теми же `x`, `y`.
 fn cmpDirect(s: Sexp, head: []const u8, x: Sexp, y: Sexp) bool {
@@ -1810,7 +1825,6 @@ fn constIntEq(l: Sexp, r: Sexp) bool {
 // алгоритмическая работа, а не поднятие потолка.
 const BIT_ATOM_LIMIT: usize = 12;
 
-
 const BitEval = struct {
     atoms: *std.array_list.Managed(Sexp),
     /// текст атома -> индекс в `atoms` (интернирование, #749)
@@ -2069,8 +2083,8 @@ fn evalBv(ev: *BitEval, t: Sexp, mask: u32) ?BvVal {
 //
 // ЧЕГО НЕ ДЕЛАЕМ: арифметику (bvadd/bvsub/bvshl/…) — в остатке
 // `add_three.4_bit` их НЕТ (замер дампа, #748); для них честный `null`.
-const BS_MAXW = 4;            // ширина для срезов (остаток 4-битный; 2 КБ на вектор)
-const BS_WORDS = 64;          // 4096 подстановок / 64 бита
+const BS_MAXW = 4; // ширина для срезов (остаток 4-битный; 2 КБ на вектор)
+const BS_WORDS = 64; // 4096 подстановок / 64 бита
 const BsVec = [BS_MAXW][BS_WORDS]u64;
 
 fn bsFabMasks() [6]u64 {
@@ -2237,7 +2251,6 @@ fn bvEqTautologyBits(l: Sexp, r: Sexp, arena: std.mem.Allocator) bool {
     return true;
 }
 
-
 /// `l = r` верно при ВСЕХ наборах 1-битных листьев (конкретный перебор; до 8).
 fn bvEqTautology(l: Sexp, r: Sexp, arena: std.mem.Allocator) bool {
     var atoms = std.array_list.Managed(Sexp).init(arena);
@@ -2303,12 +2316,11 @@ fn mkL2(a: std.mem.Allocator, head: []const u8, x: Sexp, y: Sexp) Sexp {
 }
 
 fn normDefDepth(a: std.mem.Allocator, t: Sexp, depth: u32) Sexp {
-    if (depth > 64) return t;                       // за лимитом — без переписи
+    if (depth > 64) return t; // за лимитом — без переписи
     if (!t.isList() or t.items.len == 0) return t;
     const h = t.headAtom() orelse return t;
     if (std.mem.eql(u8, h, "distinct") and t.items.len == 3) {
-        const inner = mkL2(a, "=", normDefDepth(a, t.items[1], depth + 1),
-                           normDefDepth(a, t.items[2], depth + 1));
+        const inner = mkL2(a, "=", normDefDepth(a, t.items[1], depth + 1), normDefDepth(a, t.items[2], depth + 1));
         return mkL1(a, "not", inner);
     }
     if (std.mem.eql(u8, h, "and")) {
@@ -2365,7 +2377,8 @@ fn registerLocalDef(c: *Ctx, st: Sexp) bool {
     if (nm[0] == '?' or nm[0] == '$' or nm[0] == '@') return false;
     if (occurs(nm, t.items[2])) return false; // (c) цикл
     if (nameInInputAsserts(c, nm)) return false; // (b) символ исходной формулы
-    c.abbrev.put(nm, t.items[2]) catch return false;
+    const rhs = copyToMain(c, t.items[2]) orelse return false;
+    c.abbrev.put(nm, rhs) catch return false;
     return true;
 }
 
@@ -2635,8 +2648,7 @@ fn isTautologyClause(c: *const Ctx, clause: Sexp) bool {
     flattenOr(clause, &lits);
     for (lits.items, 0..) |a, i| {
         for (lits.items[i + 1 ..]) |b| {
-            if (isComplement(a, b) or isComplementCmp(a, b)
-                or isComplementAc(c, a, b)) return true;
+            if (isComplement(a, b) or isComplementCmp(a, b) or isComplementAc(c, a, b)) return true;
         }
     }
 
@@ -2715,7 +2727,10 @@ fn verifyIntroDef(c: *Ctx, st: Sexp) bool {
     // ЗАПОМИНАЕМ определение: `z3name!k = (ite cond a b)`. Оно доказано этим
     // шагом (свежее имя + консервативное расширение), поэтому разворачивать его
     // в последующих шагах ЗВУЧНО.
-    c.defs.put(p.z, .{ .cond = p.cond, .a = p.a, .b = p.b }) catch {};
+    const cond = copyToMain(c, p.cond) orelse return false;
+    const aa = copyToMain(c, p.a) orelse return false;
+    const bb = copyToMain(c, p.b) orelse return false;
+    c.defs.put(p.z, .{ .cond = cond, .a = aa, .b = bb }) catch {};
     return true;
 }
 
@@ -3600,8 +3615,8 @@ fn constBoolEq(l: Sexp, r: Sexp) bool {
 /// `(commutativity (= (< a1 a2) (< a2 a1)))` обязан быть ОТВЕРГНУТ.
 fn isCommutativeOp(op: []const u8) bool {
     const OPS = [_][]const u8{
-        "=",     "+",     "*",     "and",   "or",    "xor",
-        "bvadd", "bvmul", "bvand", "bvor",  "bvxor",
+        "=",     "+",     "*",     "and",  "or",    "xor",
+        "bvadd", "bvmul", "bvand", "bvor", "bvxor",
     };
     for (OPS) |o| if (std.mem.eql(u8, op, o)) return true;
     return false;
@@ -3890,7 +3905,6 @@ fn cmpCanonEq(a: Sexp, b: Sexp) bool {
     if (ta.items.len == 0 and tb.items.len == 0) return false;
     return sumsMatch(ta.items, ka, tb.items, kb, 1);
 }
-
 
 fn eqZeroLhs(s: Sexp) ?Sexp {
     if (!s.isList() or s.items.len != 3) return null;
@@ -5144,7 +5158,6 @@ fn verifyThLemmaArith(c: *const Ctx, st: Sexp, clause: Sexp) FarkasResult {
     };
 }
 
-
 /// Проверить сертификат Фаркаша: коэффициенты, число литерал и арифметику.
 fn verifyFarkas(c: *const Ctx, head: Sexp, clause: Sexp) FarkasResult {
     var coeffs = std.array_list.Managed(i64).init(c.arena);
@@ -5290,7 +5303,6 @@ pub var ur_collect: bool = false;
 pub var expand_calls: usize = 0;
 /// #757: суммарное число СКОПИРОВАННЫХ узлов (это и есть объём арены).
 pub var expand_nodes: usize = 0;
-
 
 /// ТРЁХЗНАЧНЫЙ результат проверки комбинации: `unsat` (доказано несовместной),
 /// `sat` (НАЙДЕНА совместная — шаг неверен), `unknown` (перевести не удалось).
@@ -5941,8 +5953,8 @@ fn checkUnitRes(c: *const Ctx, st: Sexp) CheckResult {
         saw_remaining = true;
         return .verified;
     }
-        // ЭТАП А: печать ТОЛЬКО НЕУДАВШЕГОСЯ шага (того, что вернёт .unverifiable),
-        // чтобы видеть ровно его units/clauses/concl, а не те, что уже сошлись.
+    // ЭТАП А: печать ТОЛЬКО НЕУДАВШЕГОСЯ шага (того, что вернёт .unverifiable),
+    // чтобы видеть ровно его units/clauses/concl, а не те, что уже сошлись.
     if (!saw_remaining) {
         if (dbgEnv("KERN_DEBUG_LIA") != null) {
             dbgPrint("[dbg-ur-fail] НЕ сошёлся: units={d} clauses={d} concl_false={}\n", .{ units.items.len, clauses.items.len, concl_is_false });
@@ -6149,6 +6161,7 @@ fn verifyProofKindInner(
     v.proof_present = true;
 
     var c = newCtx(arena);
+    defer c.scratch.deinit();
     // ДЕФЕКТ #344: определения `define-fun` из шапки SMT — чтобы раскрывать
     // вызовы при сопоставлении с контрактом (Z3 в выводе подставляет тела).
     if (smt_text.len != 0) loadFunDefs(&c, smt_text);
@@ -6183,6 +6196,7 @@ fn verifyProofKindInner(
             }
         }
     }
+    _ = c.scratch.reset(.free_all);
 
     for (c.steps.items) |st| {
         const r = ruleOf(st) orelse {
@@ -6346,7 +6360,6 @@ fn verifyProofKindInner(
                     }
                     markTrusted(&v, "unit-resolution", st);
                 },
-
             }
         } else if (std.mem.eql(u8, r, "th-lemma")) {
             const clause = expand(&c, proved(st), 0);
@@ -6358,54 +6371,54 @@ fn verifyProofKindInner(
                 // (тождество деления, границы остатка и две их переформулировки).
                 v.farkas_checked += 1;
             } else {
-            var res = verifyFarkas(&c, st.items[0], clause);
-            if (res == .structural_only) {
-                // ПУНКТ 3 ПЛАНА v2.5 (дефект #123): весов Фаркаша в выводе НЕТ
-                // (`((_ th-lemma arith) p1 … pm concl)`), поэтому сертификат не
-                // проверить напрямую. Пробуем доказать лемму САМИ: посылки как
-                // есть + отрицание заключения -> несовместность через
-                // Фурье — Моцкина. `.ok` ставится ТОЛЬКО если система доказана
-                // несовместной; иначе шаг остаётся доверенным (не «ок»).
-                res = verifyThLemmaArith(&c, st, clause);
-            }
-            switch (res) {
-                .ok => v.farkas_checked += 1,
-                // ДЕФЕКТ #155 (найден эволюционным фаззером). `.structural_only`
-                // означает «сертификат НЕ проверен». Раньше он лишь увеличивал
-                // `farkas_structural`, а в `trusted_steps` НЕ попадал, поэтому
-                // `checksPass()` проходил: ИЗМЕРЕНО — переименование определения
-                // шага (@x147 -> @x9) при живых ссылках давало `Фаркаш 3 -> 0`,
-                // `ДОВЕРЕННЫХ 0` и `PROOF VERIFIED trusted: 0`, rc=0.
-                // Теперь непроверенная лемма честно становится ДОВЕРЕННОЙ,
-                // и гейт закрывается (rc != 0) — как и для unit-resolution.
-                // ДЕФЕКТ #433 (найден ТОЖДЕСТВОМ отчёта из #432). `.structural_only`
-                // означает «сертификат НЕ проверен», но шаг при этом НЕ становился
-                // доверенным — он ИСЧЕЗАЛ из отчёта: ни проверен, ни доверен,
-                // ни дыра. Комментарий выше обещал обратное («теперь непроверенная
-                // лемма честно становится ДОВЕРЕННОЙ»), а код лишь увеличивал
-                // счётчик `farkas_structural`, который НЕ печатается.
-                // ИЗМЕРЕНО на `storeinv…00002_001.cvc`: 11 таких шагов, из-за чего
-                // Σ категорий (67) не сходилась с числом шагов (78).
-                .structural_only => {
-                    v.farkas_structural += 1;
-                    // ДЕФЕКТ #444 (Вариант А плана): печатаем РАСКРЫТУЮ форму,
-                    // чтобы решить, проверяемы ли эти шаги (аксиомы массивов
-                    // Маккарти / экстенсиональность / простые равенства).
-                    markTrustedExp(&v, &c, "th-lemma (структурно)", st);
-                },
-                .bad => {
-                    v.farkas_bad += 1;
-                    v.other_steps += 1; // #663: то же для арифметики
-                    // ЭТАП А (диагностика): дамп шага, признанного НЕВЕРНЫМ.
-                    if (dbgEnv("KERN_DEBUG_TRUSTED") != null) {
-                        dbgPrint("[dbg-farkas-bad] шаг: ", .{});
-                        dumpSexp(st);
-                        dbgPrint("\n[dbg-farkas-bad] клауза: ", .{});
-                        dumpSexp(clause);
-                        dbgPrint("\n", .{});
-                    }
-                },
-            }
+                var res = verifyFarkas(&c, st.items[0], clause);
+                if (res == .structural_only) {
+                    // ПУНКТ 3 ПЛАНА v2.5 (дефект #123): весов Фаркаша в выводе НЕТ
+                    // (`((_ th-lemma arith) p1 … pm concl)`), поэтому сертификат не
+                    // проверить напрямую. Пробуем доказать лемму САМИ: посылки как
+                    // есть + отрицание заключения -> несовместность через
+                    // Фурье — Моцкина. `.ok` ставится ТОЛЬКО если система доказана
+                    // несовместной; иначе шаг остаётся доверенным (не «ок»).
+                    res = verifyThLemmaArith(&c, st, clause);
+                }
+                switch (res) {
+                    .ok => v.farkas_checked += 1,
+                    // ДЕФЕКТ #155 (найден эволюционным фаззером). `.structural_only`
+                    // означает «сертификат НЕ проверен». Раньше он лишь увеличивал
+                    // `farkas_structural`, а в `trusted_steps` НЕ попадал, поэтому
+                    // `checksPass()` проходил: ИЗМЕРЕНО — переименование определения
+                    // шага (@x147 -> @x9) при живых ссылках давало `Фаркаш 3 -> 0`,
+                    // `ДОВЕРЕННЫХ 0` и `PROOF VERIFIED trusted: 0`, rc=0.
+                    // Теперь непроверенная лемма честно становится ДОВЕРЕННОЙ,
+                    // и гейт закрывается (rc != 0) — как и для unit-resolution.
+                    // ДЕФЕКТ #433 (найден ТОЖДЕСТВОМ отчёта из #432). `.structural_only`
+                    // означает «сертификат НЕ проверен», но шаг при этом НЕ становился
+                    // доверенным — он ИСЧЕЗАЛ из отчёта: ни проверен, ни доверен,
+                    // ни дыра. Комментарий выше обещал обратное («теперь непроверенная
+                    // лемма честно становится ДОВЕРЕННОЙ»), а код лишь увеличивал
+                    // счётчик `farkas_structural`, который НЕ печатается.
+                    // ИЗМЕРЕНО на `storeinv…00002_001.cvc`: 11 таких шагов, из-за чего
+                    // Σ категорий (67) не сходилась с числом шагов (78).
+                    .structural_only => {
+                        v.farkas_structural += 1;
+                        // ДЕФЕКТ #444 (Вариант А плана): печатаем РАСКРЫТУЮ форму,
+                        // чтобы решить, проверяемы ли эти шаги (аксиомы массивов
+                        // Маккарти / экстенсиональность / простые равенства).
+                        markTrustedExp(&v, &c, "th-lemma (структурно)", st);
+                    },
+                    .bad => {
+                        v.farkas_bad += 1;
+                        v.other_steps += 1; // #663: то же для арифметики
+                        // ЭТАП А (диагностика): дамп шага, признанного НЕВЕРНЫМ.
+                        if (dbgEnv("KERN_DEBUG_TRUSTED") != null) {
+                            dbgPrint("[dbg-farkas-bad] шаг: ", .{});
+                            dumpSexp(st);
+                            dbgPrint("\n[dbg-farkas-bad] клауза: ", .{});
+                            dumpSexp(clause);
+                            dbgPrint("\n", .{});
+                        }
+                    },
+                }
             }
         } else if (std.mem.eql(u8, r, "rewrite")) {
             // Элементарные тождества: если равенство доказано нормализацией
@@ -6485,6 +6498,7 @@ fn verifyProofKindInner(
             // учитываем как «доверенные», а не как «проверенные».
             markTrusted(&v, r, st);
         }
+        _ = c.scratch.reset(.free_all);
     }
 
     // Корень обязан выводить false (пустую клаузу).
@@ -6519,11 +6533,11 @@ fn verifyProofKindInner(
                 "unknown_rules={d} trusted={d} concl_false={} reject_len={d} " ++
                 "abbrev $x={d} ?x={d}\n",
             .{
-                v.proof_steps,        v.holes,          v.premises_bound,
-                v.premises_total,     v.premises_unbound, v.mp_bad,
-                v.unitres_bad,        v.farkas_bad,     v.rewrite_bad,
-                v.unknown_rules,      v.trusted_steps,  v.proof_concludes_false,
-                v.reject.len,         c.dbg_dx,         c.dbg_qx,
+                v.proof_steps,    v.holes,            v.premises_bound,
+                v.premises_total, v.premises_unbound, v.mp_bad,
+                v.unitres_bad,    v.farkas_bad,       v.rewrite_bad,
+                v.unknown_rules,  v.trusted_steps,    v.proof_concludes_false,
+                v.reject.len,     c.dbg_dx,           c.dbg_qx,
             },
         );
         if (v.reject.len > 0) dbgPrint("[dbg-counters] reject = {s}\n", .{v.reject});
@@ -6538,9 +6552,9 @@ fn verifyProofKindInner(
                 "сравнений с юнитами {d} | сравнений клауз {d} | комбинаций {d} | " ++
                 "худший шаг {d} сравнений | expand вызовов {d} | узлов скопировано {d}\n",
             .{
-                ur_stats.steps,        ur_stats.premises, ur_stats.lits,
-                ur_stats.unit_cmp,     ur_stats.clause_cmp, ur_stats.combos,
-                ur_stats.worst_step_cmp, expand_calls, expand_nodes,
+                ur_stats.steps,          ur_stats.premises,   ur_stats.lits,
+                ur_stats.unit_cmp,       ur_stats.clause_cmp, ur_stats.combos,
+                ur_stats.worst_step_cmp, expand_calls,        expand_nodes,
             },
         );
     }
@@ -6678,16 +6692,16 @@ pub fn check(
 /// и базой для тестов подделок.
 const REAL_LIA_PROOF =
     \\((set-logic QF_LIA)
-     \\(proof
-      \\(let (($x42 (>= x 5)))
-       \\(let (($x41 (not $x42)))
-        \\(let ((@x45 (rewrite (= (not (<= 5 x)) $x41))))
-         \\(let (($x36 (not (<= 5 x))))
-          \\(let ((@x52 (mp (mp (asserted (< x 5)) (rewrite (= (< x 5) $x36)) $x36) (rewrite (= $x36 $x36)) $x36)))
-           \\(let (($x27 (<= x 10)))
-            \\(let (($x28 (not $x27)))
-             \\(let ((@x31 (mp (asserted (> x 10)) (rewrite (= (> x 10) $x28)) $x28)))
-              \\(unit-resolution ((_ th-lemma arith farkas 1 1) (or $x42 $x27)) (mp @x31 (rewrite (= $x28 $x28)) $x28) (mp @x52 @x45 $x41) false)))))))))))
+    \\(proof
+    \\(let (($x42 (>= x 5)))
+    \\(let (($x41 (not $x42)))
+    \\(let ((@x45 (rewrite (= (not (<= 5 x)) $x41))))
+    \\(let (($x36 (not (<= 5 x))))
+    \\(let ((@x52 (mp (mp (asserted (< x 5)) (rewrite (= (< x 5) $x36)) $x36) (rewrite (= $x36 $x36)) $x36)))
+    \\(let (($x27 (<= x 10)))
+    \\(let (($x28 (not $x27)))
+    \\(let ((@x31 (mp (asserted (> x 10)) (rewrite (= (> x 10) $x28)) $x28)))
+    \\(unit-resolution ((_ th-lemma arith farkas 1 1) (or $x42 $x27)) (mp @x31 (rewrite (= $x28 $x28)) $x28) (mp @x52 @x45 $x41) false)))))))))))
 ;
 
 const REAL_LIA_CONTRACT = [_][]const u8{ "(< x 5)", "(> x 10)" };
@@ -7138,11 +7152,9 @@ test "ХАРДКОР: verifyEqRule — trans проверяется по СУЩ�
     // Совпадающий средний терм -> TRUE.
     // Убивает мутанта `if (n < 4) return false` -> `if (true)`: он отверг бы
     // ЛЮБОЙ trans, и этот тест упал бы.
-    try std.testing.expect(verifyEqRule(&c, "trans",
-        try parseSexp(a, "(trans @x1 @x2 @x3)")));
+    try std.testing.expect(verifyEqRule(&c, "trans", try parseSexp(a, "(trans @x1 @x2 @x3)")));
     // НЕсовпадающий средний терм -> FALSE.
-    try std.testing.expect(!verifyEqRule(&c, "trans",
-        try parseSexp(a, "(trans @x1 @y1 @x3)")));
+    try std.testing.expect(!verifyEqRule(&c, "trans", try parseSexp(a, "(trans @x1 @y1 @x3)")));
 }
 
 test "ХАРДКОР: verifyEqRule — symm и защита от не-равенств" {
@@ -7154,13 +7166,11 @@ test "ХАРДКОР: verifyEqRule — symm и защита от не-равен
     try c.stepexpr.put("@x4", try parseSexp(a, "(asserted (= b a))"));
     try c.stepexpr.put("@x5", try parseSexp(a, "(asserted true)"));
 
-    try std.testing.expect(verifyEqRule(&c, "symm",
-        try parseSexp(a, "(symm @x1 @x4)")));
+    try std.testing.expect(verifyEqRule(&c, "symm", try parseSexp(a, "(symm @x1 @x4)")));
     // ЗАЩИТА: q — НЕ равенство. Корректный код обязан вернуть false.
     // Убивает мутанта `!isEq3(p) or !isEq3(q)` -> `and`: он прошёл бы дальше
     // и обратился к `q.items[2]` у АТОМА -> паника (выход за границы).
-    try std.testing.expect(!verifyEqRule(&c, "symm",
-        try parseSexp(a, "(symm @x1 @x5)")));
+    try std.testing.expect(!verifyEqRule(&c, "symm", try parseSexp(a, "(symm @x1 @x5)")));
 }
 
 test "ХАРДКОР: verifyAndElim — конъюнкт из and выводится" {
@@ -7170,10 +7180,8 @@ test "ХАРДКОР: verifyAndElim — конъюнкт из and выводит
     var c = newCtx(a);
     try c.stepexpr.put("@x1", try parseSexp(a, "(asserted (and A B))"));
     // A выводится, C — нет.
-    try std.testing.expect(verifyAndElim(&c,
-        try parseSexp(a, "(and-elim @x1 A)")));
-    try std.testing.expect(!verifyAndElim(&c,
-        try parseSexp(a, "(and-elim @x1 C)")));
+    try std.testing.expect(verifyAndElim(&c, try parseSexp(a, "(and-elim @x1 A)")));
+    try std.testing.expect(!verifyAndElim(&c, try parseSexp(a, "(and-elim @x1 C)")));
 }
 
 test "ХАРДКОР: verifyMonotonicity — подстановка A -> B проверяется" {
@@ -7185,17 +7193,14 @@ test "ХАРДКОР: verifyMonotonicity — подстановка A -> B пр�
 
     // (= (f a) (f b)) получается подстановкой a->b -> TRUE.
     // Убивает мутанта `if (sexpEq(s, y)) return true` -> `return false`.
-    try std.testing.expect(verifyMonotonicity(&c,
-        try parseSexp(a, "(monotonicity @x1 (= (f a) (f b)))")));
+    try std.testing.expect(verifyMonotonicity(&c, try parseSexp(a, "(monotonicity @x1 (= (f a) (f b)))")));
     // (= (f a) (f c)) НЕ получается -> FALSE.
-    try std.testing.expect(!verifyMonotonicity(&c,
-        try parseSexp(a, "(monotonicity @x1 (= (f a) (f c)))")));
+    try std.testing.expect(!verifyMonotonicity(&c, try parseSexp(a, "(monotonicity @x1 (= (f a) (f c)))")));
     // ЗАЩИТА (строка 864): заключение — НЕ равенство. Корректный код обязан
     // вернуть false ДО обращения к `q.items[1]`.
     // Убивает мутанта `!isEq3(p) or !isEq3(q)` -> `and`: он прошёл бы дальше и
     // обратился к полям АТОМА -> паника (выход за границы).
-    try std.testing.expect(!verifyMonotonicity(&c,
-        try parseSexp(a, "(monotonicity @x1 just_an_atom)")));
+    try std.testing.expect(!verifyMonotonicity(&c, try parseSexp(a, "(monotonicity @x1 just_an_atom)")));
 }
 
 // =========================================================================
@@ -7228,16 +7233,13 @@ test "ХАРДКОР: trans с БИТЫМ числом посылок отвер
     try c.stepexpr.put("@n1", try parseSexp(a, "(asserted true)"));
 
     // Валидный trans -> true (нормальный путь).
-    try std.testing.expect(verifyEqRule(&c, "trans",
-        try parseSexp(a, "(trans @x1 @x2 @x3)")));
+    try std.testing.expect(verifyEqRule(&c, "trans", try parseSexp(a, "(trans @x1 @x2 @x3)")));
     // (a) МАЛО посылок (n=3 < 4) -> false.
     // Убивает мутанта `if (n < 4) return false` -> `return true`.
-    try std.testing.expect(!verifyEqRule(&c, "trans",
-        try parseSexp(a, "(trans @x1 @x2)")));
+    try std.testing.expect(!verifyEqRule(&c, "trans", try parseSexp(a, "(trans @x1 @x2)")));
     // (b) посылка — НЕ равенство -> false.
     // Убивает мутанта `!isEq3(p1) or !isEq3(p2) or !isEq3(q)` -> `and`.
-    try std.testing.expect(!verifyEqRule(&c, "trans",
-        try parseSexp(a, "(trans @x1 @n1 @x3)")));
+    try std.testing.expect(!verifyEqRule(&c, "trans", try parseSexp(a, "(trans @x1 @n1 @x3)")));
 }
 
 test "ХАРДКОР: parseLin отвергает список без атомарной головы (стр. 933)" {
@@ -7384,8 +7386,7 @@ test "ХАРДКОР: unit-resolution с парой (not P), P -> verified (ст
     // поэтому `isComplementCmp` даёт false.
     // Убивает мутанта `isComplement(u,w) or isComplementCmp(u,w)` -> `and`:
     // с `and` условие ложно, и шаг стал бы `.unverifiable` вместо `.verified`.
-    try std.testing.expectEqual(CheckResult.verified,
-        checkUnitRes(&c, try parseSexp(a, "(unit-resolution @p1 @p2 false)")));
+    try std.testing.expectEqual(CheckResult.verified, checkUnitRes(&c, try parseSexp(a, "(unit-resolution @p1 @p2 false)")));
 }
 
 test "ХАРДКОР: аксиомы теории массивов ROW1/ROW2/Extensionality (#445)" {
@@ -7466,16 +7467,13 @@ test "ХАРДКОР: monotonicity — конгруэнция по аргуме�
     // разрушала ВЕРНЫЙ шаг (ИЗМЕРЕНО дампом `[dbg-mono-fail]`).
     try c.stepexpr.put("@p1", try parseSexp(a, "(asserted (= i1 ext))"));
     const M = "(store a1 i1 (select a2 i1))";
-    const good = try std.fmt.allocPrint(
-        a, "(monotonicity @p1 (= (select {s} i1) (select {s} ext)))", .{ M, M });
+    const good = try std.fmt.allocPrint(a, "(monotonicity @p1 (= (select {s} i1) (select {s} ext)))", .{ M, M });
     try std.testing.expect(verifyMonotonicity(&c, try parseSexp(a, good)));
     // АТАКА 1: ГОЛОВЫ РАЗНЫЕ (`select` против `store`) -> отказ.
-    const bad1 = try std.fmt.allocPrint(
-        a, "(monotonicity @p1 (= (select {s} i1) (store {s} ext x)))", .{ M, M });
+    const bad1 = try std.fmt.allocPrint(a, "(monotonicity @p1 (= (select {s} i1) (store {s} ext x)))", .{ M, M });
     try std.testing.expect(!verifyMonotonicity(&c, try parseSexp(a, bad1)));
     // АТАКА 2: аргументы НЕ связаны посылкой (`j` вместо `ext`) -> отказ.
-    const bad2 = try std.fmt.allocPrint(
-        a, "(monotonicity @p1 (= (select {s} i1) (select {s} j)))", .{ M, M });
+    const bad2 = try std.fmt.allocPrint(a, "(monotonicity @p1 (= (select {s} i1) (select {s} j)))", .{ M, M });
     try std.testing.expect(!verifyMonotonicity(&c, try parseSexp(a, bad2)));
 }
 
@@ -7529,8 +7527,7 @@ test "ХАРДКОР: ruleOf не падает на ПУСТОМ списке в
     // границы (паника вместо `null`).
     try std.testing.expect(ruleOf(try parseSexp(a, "(())")) == null);
     // Контроль: голова-список ДОСТАТОЧНОЙ длины по-прежнему разбирается.
-    try std.testing.expectEqualStrings("th-lemma",
-        ruleOf(try parseSexp(a, "((_ th-lemma arith farkas 1 1) cl)")).?);
+    try std.testing.expectEqualStrings("th-lemma", ruleOf(try parseSexp(a, "((_ th-lemma arith farkas 1 1) cl)")).?);
 }
 
 test "ХАРДКОР: isComplementCmp отвергает СОВПАДАЮЩИЕ сравнения (стр. 478)" {
@@ -7542,8 +7539,7 @@ test "ХАРДКОР: isComplementCmp отвергает СОВПАДАЮЩИЕ 
     const x = try parseSexp(a, "(<= p q)");
     try std.testing.expect(!isComplementCmp(x, x));
     // Контроль: настоящая пара (литерал и его отрицание) — комплементарна.
-    try std.testing.expect(isComplementCmp(try parseSexp(a, "(>= p q)"),
-                                           try parseSexp(a, "(< p q)")));
+    try std.testing.expect(isComplementCmp(try parseSexp(a, "(>= p q)"), try parseSexp(a, "(< p q)")));
 }
 
 test "ХАРДКОР: verifyEqRule symm требует >= 3 элементов (стр. 798)" {
@@ -7592,7 +7588,6 @@ test "ХАРДКОР: mp отвергает ЧУЖУЮ голову посылк
     // Контроль: настоящая импликация с тем же заключением принимается.
     try std.testing.expect(checkMp(&c, try parseSexp(a, "(mp x (=> x y) y)")));
 }
-
 
 test "PROOF: let-БОМБА не раздувает память — бюджет раскрытия держит" {
     var ar = std.heap.ArenaAllocator.init(std.testing.allocator);
@@ -7752,12 +7747,14 @@ test "ПУНКТ 3: rewrite (3) переворот ite под равенство
     defer ar.deinit();
     const a = ar.allocator();
     var c = newCtx(a);
-    try std.testing.expect(iteSwapEq(&c,
+    try std.testing.expect(iteSwapEq(
+        &c,
         try parseSexp(a, "(= result (ite (< a 0) (- a) a))"),
         try parseSexp(a, "(= result (ite (<= 0 a) a (* (- 1) a)))"),
     ));
     // НЕГАТИВ: условия НЕ противоположны.
-    try std.testing.expect(!iteSwapEq(&c,
+    try std.testing.expect(!iteSwapEq(
+        &c,
         try parseSexp(a, "(= result (ite (< a 0) (- a) a))"),
         try parseSexp(a, "(= result (ite (< a 0) a (* (- 1) a)))"),
     ));
@@ -7895,19 +7892,14 @@ test "ПУНКТ 26: constIteEq — свёртка ite с КОНСТАНТНЫМ
     defer ar.deinit();
     const a = ar.allocator();
     // (= (ite false 100 0) 0) — ложное условие выбирает ветвь ELSE.
-    try std.testing.expect(constIteEq(try parseSexp(a, "(ite false 100 0)"),
-                                      try parseSexp(a, "0")));
+    try std.testing.expect(constIteEq(try parseSexp(a, "(ite false 100 0)"), try parseSexp(a, "0")));
     // (= (ite true 100 0) 100) — истинное условие выбирает ветвь THEN.
-    try std.testing.expect(constIteEq(try parseSexp(a, "(ite true 100 0)"),
-                                      try parseSexp(a, "100")));
+    try std.testing.expect(constIteEq(try parseSexp(a, "(ite true 100 0)"), try parseSexp(a, "100")));
     // НЕГАТИВНЫЙ ДВОЙНИК: не та ветвь — НЕ равно.
-    try std.testing.expect(!constIteEq(try parseSexp(a, "(ite false 100 0)"),
-                                       try parseSexp(a, "100")));
+    try std.testing.expect(!constIteEq(try parseSexp(a, "(ite false 100 0)"), try parseSexp(a, "100")));
     // НЕГАТИВНЫЙ ДВОЙНИК: НЕконстантное условие сворачивать НЕЛЬЗЯ.
-    try std.testing.expect(!constIteEq(try parseSexp(a, "(ite (< x 0) 100 0)"),
-                                       try parseSexp(a, "0")));
-    try std.testing.expect(!constIteEq(try parseSexp(a, "(ite (< x 0) 100 0)"),
-                                       try parseSexp(a, "100")));
+    try std.testing.expect(!constIteEq(try parseSexp(a, "(ite (< x 0) 100 0)"), try parseSexp(a, "0")));
+    try std.testing.expect(!constIteEq(try parseSexp(a, "(ite (< x 0) 100 0)"), try parseSexp(a, "100")));
 }
 
 test "ПУНКТ 26: рефлексивность равенства (= A A) = true, разные термы — НЕТ" {
@@ -7915,8 +7907,7 @@ test "ПУНКТ 26: рефлексивность равенства (= A A) = t
     defer ar.deinit();
     const a = ar.allocator();
     try std.testing.expectEqual(@as(?bool, true), evalBoolConst(try parseSexp(a, "(= x x)")));
-    try std.testing.expectEqual(@as(?bool, false),
-        evalBoolConst(try parseSexp(a, "(not (= x x))")));
+    try std.testing.expectEqual(@as(?bool, false), evalBoolConst(try parseSexp(a, "(not (= x x))")));
     // НЕГАТИВНЫЙ ДВОЙНИК: `(= x y)` при разных переменных — НЕ константа
     // (иначе чекер «доказывал» бы произвольные равенства).
     try std.testing.expectEqual(@as(?bool, null), evalBoolConst(try parseSexp(a, "(= x y)")));
@@ -7959,8 +7950,7 @@ test "МУТАНТ 2140: контрарная пара НЕ-сравнений -
     const units = [_]Sexp{try parseSexp(a, "p")};
     const picks = [_]Sexp{};
     const nc = try parseSexp(a, "(not p)");
-    try std.testing.expectEqual(ComboResult.unsat,
-        unitsPlusPicksUnsat(&c, &units, &picks, nc));
+    try std.testing.expectEqual(ComboResult.unsat, unitsPlusPicksUnsat(&c, &units, &picks, nc));
 }
 
 // Убивает `proof_check.zig:1920 [>=->>]`: де-Морган для `(not (or Y))`
@@ -8124,8 +8114,7 @@ test "ПУНКТ 27: linTautEq — тавтология доказана, НЕт
     const wrong = try parseSexp(a, "(= (>= a1 0) false)");
     try std.testing.expect(!linTautEq(&c, wrong.items[1], wrong.items[2]));
     // Не-сравнение (атом/терм) не является линейной тавтологией.
-    try std.testing.expect(!linTautEq(&c, try parseSexp(a, "(+ a1 1)"),
-                                      try parseSexp(a, "true")));
+    try std.testing.expect(!linTautEq(&c, try parseSexp(a, "(+ a1 1)"), try parseSexp(a, "true")));
 }
 
 // ОТБРОС НУЛЕВЫХ КОЭФФИЦИЕНТОВ в `pushLin`: без него ограничение, ставшее
@@ -8144,8 +8133,7 @@ test "ПУНКТ 27: pushLin отбрасывает нулевые коэффи�
     try std.testing.expectEqual(@as(i64, 1), cons.items[0].constant);
     var s = builtin_lia.Solver.init(a);
     defer s.deinit();
-    try std.testing.expectEqual(builtin_lia.Verdict.unsat,
-        builtin_lia.checkUnsat(&s, cons.items));
+    try std.testing.expectEqual(builtin_lia.Verdict.unsat, builtin_lia.checkUnsat(&s, cons.items));
 }
 
 // ЭШЕЛОН 5, ПУНКТЫ 26/29/30: правила, добавленные ПО ДАМПАМ. Каждое — с
@@ -8155,15 +8143,11 @@ test "ПУНКТ 29: commEq — коммутативность +/* приним�
     var ar = std.heap.ArenaAllocator.init(std.testing.allocator);
     defer ar.deinit();
     const a = ar.allocator();
-    try std.testing.expect(commEq(try parseSexp(a, "(* x 1000000)"),
-                                  try parseSexp(a, "(* 1000000 x)")));
-    try std.testing.expect(commEq(try parseSexp(a, "(+ a b)"),
-                                  try parseSexp(a, "(+ b a)")));
+    try std.testing.expect(commEq(try parseSexp(a, "(* x 1000000)"), try parseSexp(a, "(* 1000000 x)")));
+    try std.testing.expect(commEq(try parseSexp(a, "(+ a b)"), try parseSexp(a, "(+ b a)")));
     // НЕГАТИВНЫЕ: разные операнды и НЕкоммутативная операция.
-    try std.testing.expect(!commEq(try parseSexp(a, "(+ a b)"),
-                                   try parseSexp(a, "(+ b c)")));
-    try std.testing.expect(!commEq(try parseSexp(a, "(- a b)"),
-                                   try parseSexp(a, "(- b a)")));
+    try std.testing.expect(!commEq(try parseSexp(a, "(+ a b)"), try parseSexp(a, "(+ b c)")));
+    try std.testing.expect(!commEq(try parseSexp(a, "(- a b)"), try parseSexp(a, "(- b a)")));
 }
 
 test "ПУНКТ 26/30: deMorganEq — обе стороны, полярность, НЕ-эквивалент отвергнут" {
@@ -8171,17 +8155,13 @@ test "ПУНКТ 26/30: deMorganEq — обе стороны, полярност
     defer ar.deinit();
     const a = ar.allocator();
     // ¬(A ∧ B) ≡ ¬A ∨ ¬B
-    try std.testing.expect(deMorganEq(try parseSexp(a, "(not (and A B))"),
-                                      try parseSexp(a, "(or (not A) (not B))")));
+    try std.testing.expect(deMorganEq(try parseSexp(a, "(not (and A B))"), try parseSexp(a, "(or (not A) (not B))")));
     // ¬(A ∨ B) ≡ ¬A ∧ ¬B
-    try std.testing.expect(deMorganEq(try parseSexp(a, "(not (or A B))"),
-                                      try parseSexp(a, "(and (not A) (not B))")));
+    try std.testing.expect(deMorganEq(try parseSexp(a, "(not (or A B))"), try parseSexp(a, "(and (not A) (not B))")));
     // ДВОЙНОЕ ОТРИЦАНИЕ + де Морган: (and A B) ≡ ¬(¬A ∨ ¬B).
-    try std.testing.expect(deMorganEq(try parseSexp(a, "(and A B)"),
-                                      try parseSexp(a, "(not (or (not A) (not B)))")));
+    try std.testing.expect(deMorganEq(try parseSexp(a, "(and A B)"), try parseSexp(a, "(not (or (not A) (not B)))")));
     // НЕГАТИВНЫЙ: другой дизъюнкт.
-    try std.testing.expect(!deMorganEq(try parseSexp(a, "(not (and A B))"),
-                                       try parseSexp(a, "(or (not A) (not C))")));
+    try std.testing.expect(!deMorganEq(try parseSexp(a, "(not (and A B))"), try parseSexp(a, "(or (not A) (not C))")));
 }
 
 test "ПУНКТ 26: andTautEq — тавтологичный конъюнкт отбрасывается, не-тавтология НЕТ" {
@@ -8190,13 +8170,9 @@ test "ПУНКТ 26: andTautEq — тавтологичный конъюнкт �
     const a = ar.allocator();
     var c = newCtx(a);
     // (not (and A TAUT)) ≡ (not A), где TAUT = (<= x x) — тавтология.
-    try std.testing.expect(andTautEq(&c,
-        try parseSexp(a, "(not (and (>= x 0) (<= x x)))"),
-        try parseSexp(a, "(not (>= x 0))")));
+    try std.testing.expect(andTautEq(&c, try parseSexp(a, "(not (and (>= x 0) (<= x x)))"), try parseSexp(a, "(not (>= x 0))")));
     // НЕГАТИВНЫЙ: (<= x 5) тавтологией НЕ является -> отбрасывать нельзя.
-    try std.testing.expect(!andTautEq(&c,
-        try parseSexp(a, "(not (and (>= x 0) (<= x 5)))"),
-        try parseSexp(a, "(not (>= x 0))")));
+    try std.testing.expect(!andTautEq(&c, try parseSexp(a, "(not (and (>= x 0) (<= x 5)))"), try parseSexp(a, "(not (>= x 0))")));
 }
 
 test "ПУНКТ 29: andEquivEq — эквивалентные конъюнкции, НЕэквивалентные отвергнуты" {
@@ -8205,13 +8181,9 @@ test "ПУНКТ 29: andEquivEq — эквивалентные конъюнкц�
     const a = ar.allocator();
     var c = newCtx(a);
     // `0 <= 2x <= 10` ≡ `0 <= x <= 5` над целыми.
-    try std.testing.expect(andEquivEq(&c,
-        try parseSexp(a, "(not (and (>= (* x 2) 0) (<= (* x 2) 10)))"),
-        try parseSexp(a, "(not (and (>= x 0) (<= x 5)))")));
+    try std.testing.expect(andEquivEq(&c, try parseSexp(a, "(not (and (>= (* x 2) 0) (<= (* x 2) 10)))"), try parseSexp(a, "(not (and (>= x 0) (<= x 5)))")));
     // НЕГАТИВНЫЙ: `x <= 3` не эквивалентно `2x <= 10`.
-    try std.testing.expect(!andEquivEq(&c,
-        try parseSexp(a, "(not (and (>= (* x 2) 0) (<= (* x 2) 10)))"),
-        try parseSexp(a, "(not (and (>= x 0) (<= x 3)))")));
+    try std.testing.expect(!andEquivEq(&c, try parseSexp(a, "(not (and (>= (* x 2) 0) (<= (* x 2) 10)))"), try parseSexp(a, "(not (and (>= x 0) (<= x 3)))")));
 }
 
 test "ИСПЫТАНИЕ А: 30 подделок реального вывода abs.c ОТВЕРГАЮТСЯ" {
@@ -8294,12 +8266,10 @@ test "КЛАМП: верхняя оценка ite-терма доказуема 
     defer ar.deinit();
     const a = ar.allocator();
     var c = newCtx(a);
-    const t = try parseSexp(a,
-        "(rewrite (= (<= (ite (< a 0) a 0) 0) (or (not (< a 0)) (<= a 0))))");
+    const t = try parseSexp(a, "(rewrite (= (<= (ite (< a 0) a 0) 0) (or (not (< a 0)) (<= a 0))))");
     try std.testing.expectEqual(RwResult.verified, checkRewrite(&c, t));
     // НЕГАТИВНЫЙ двойник: оценка ДРУГОЙ границей — не эквивалентна.
-    const bad = try parseSexp(a,
-        "(rewrite (= (<= (ite (< a 0) a 0) 0) (or (not (< a 0)) (<= a 1))))");
+    const bad = try parseSexp(a, "(rewrite (= (<= (ite (< a 0) a 0) 0) (or (not (< a 0)) (<= a 1))))");
     try std.testing.expect(checkRewrite(&c, bad) != .verified);
 }
 
@@ -8318,7 +8288,6 @@ test "#303: вид запроса управляет требованием пр
     v.mp_bad = 1; // подделанный шаг — тоже
     try std.testing.expect(!v.checksPass());
 }
-
 
 test "CVE-B: n-арные суммы и канонизация сравнений (trusted: 0)" {
     // ИЗМЕРЕНО на `ptr_wrap_guard.smt2`: Z3 пишет сумму N-АРНО
@@ -8428,18 +8397,14 @@ test "ЕВКЛИДОВО деление при b < 0 (SMT-LIB2), а не floor �
     // ЗАЩИТА ОТ ПАНИКИ: `a = MIN, b = -1` даёт в Z3 2^63 — ВНЕ i64, значит
     // значение не представимо и обязан быть ОТКАЗ, а не `integer overflow`.
     // Сначала — что сам литерал MIN РАЗБИРАЕТСЯ (иначе guard недостижим).
-    try std.testing.expectEqual(@as(?i64, std.math.minInt(i64)),
-        evalConstInt(try parseSexp(a, "(- 9223372036854775808)")));
-    try std.testing.expectEqual(@as(?i64, std.math.minInt(i64)),
-        evalConstInt(try parseSexp(a, "-9223372036854775808")));
+    try std.testing.expectEqual(@as(?i64, std.math.minInt(i64)), evalConstInt(try parseSexp(a, "(- 9223372036854775808)")));
+    try std.testing.expectEqual(@as(?i64, std.math.minInt(i64)), evalConstInt(try parseSexp(a, "-9223372036854775808")));
     try std.testing.expect(evalConstInt(try parseSexp(a, "(div (- 9223372036854775808) (- 1))")) == null);
     try std.testing.expect(evalConstInt(try parseSexp(a, "(div 1 (- 9223372036854775808))")) == null);
     try std.testing.expect(evalConstInt(try parseSexp(a, "(mod 1 (- 9223372036854775808))")) == null);
     // Guard обязан срабатывать и на ВЫЧИСЛЯЕМОМ MIN — иначе он мёртвый код.
-    try std.testing.expectEqual(@as(?i64, std.math.minInt(i64)),
-        evalConstInt(try parseSexp(a, "(- (- 1) 9223372036854775807)")));
-    try std.testing.expect(evalConstInt(
-        try parseSexp(a, "(div (- (- 1) 9223372036854775807) (- 1))")) == null);
+    try std.testing.expectEqual(@as(?i64, std.math.minInt(i64)), evalConstInt(try parseSexp(a, "(- (- 1) 9223372036854775807)")));
+    try std.testing.expect(evalConstInt(try parseSexp(a, "(div (- (- 1) 9223372036854775807) (- 1))")) == null);
     // `mod(MIN, -1) = 0` — влезает в i64, значение обязано быть.
     try std.testing.expectEqual(@as(?i64, 0), evalConstInt(try parseSexp(a, "(mod (- 9223372036854775808) (- 1))")));
 }
@@ -8454,14 +8419,12 @@ test "ПЕРЕПОЛНЕНИЕ константной арифметики — �
     try std.testing.expect(evalConstInt(try parseSexp(a, "(+ 9223372036854775807 1)")) == null);
     try std.testing.expect(evalConstInt(try parseSexp(a, "(- (- 9223372036854775808) 1)")) == null);
     try std.testing.expect(evalConstInt(try parseSexp(a, "(* 9223372036854775807 2)")) == null);
-    try std.testing.expect(!constIntEq(try parseSexp(a, "(+ 9223372036854775807 1)"),
-                                     try parseSexp(a, "(- 9223372036854775808)")));
+    try std.testing.expect(!constIntEq(try parseSexp(a, "(+ 9223372036854775807 1)"), try parseSexp(a, "(- 9223372036854775808)")));
     // Непереполняющие случаи по-прежнему вычисляются.
     try std.testing.expectEqual(@as(?i64, 3), evalConstInt(try parseSexp(a, "(+ 1 2)")));
     try std.testing.expectEqual(@as(?i64, -3), evalConstInt(try parseSexp(a, "(- 0 3)")));
     _ = max;
 }
-
 
 // ДВУСТОРОННИЙ КОНТРОЛЬ к #745: узкий BitVec-перебор обязан ПРИНИМАТЬ верные
 // тождества и ОТВЕРГАТЬ подложные. Второе важнее первого: если проверка
@@ -8472,29 +8435,17 @@ test "#745: узкий BitVec — верные тождества приняты
     const a = arena_state.allocator();
 
     // (1) ВЕРНО: extract 0 0 из mkbv(LSB-first) равен первому аргументу.
-    try std.testing.expect(bvEqTautology(
-        try parseSexp(a, "((_ extract 0 0) (mkbv k!160 k!170 k!180 k!190))"),
-        try parseSexp(a, "(mkbv k!160)"), a));
+    try std.testing.expect(bvEqTautology(try parseSexp(a, "((_ extract 0 0) (mkbv k!160 k!170 k!180 k!190))"), try parseSexp(a, "(mkbv k!160)"), a));
     // (2) ВЕРНО: extract 1 1 -> второй аргумент (порядок установлен по данным).
-    try std.testing.expect(bvEqTautology(
-        try parseSexp(a, "((_ extract 1 1) (mkbv k!160 k!170 k!180 k!190))"),
-        try parseSexp(a, "(mkbv k!170)"), a));
+    try std.testing.expect(bvEqTautology(try parseSexp(a, "((_ extract 1 1) (mkbv k!160 k!170 k!180 k!190))"), try parseSexp(a, "(mkbv k!170)"), a));
     // (3) ВЕРНО: двойное bvnot по модулю ширины.
-    try std.testing.expect(bvEqTautology(
-        try parseSexp(a, "(bvnot (bvnot (mkbv k!120 k!130 k!140 k!150)))"),
-        try parseSexp(a, "(mkbv k!120 k!130 k!140 k!150)"), a));
+    try std.testing.expect(bvEqTautology(try parseSexp(a, "(bvnot (bvnot (mkbv k!120 k!130 k!140 k!150)))"), try parseSexp(a, "(mkbv k!120 k!130 k!140 k!150)"), a));
     // (4) САБОТАЖ: bvnot подменён на bvand — тождество ЛОЖНО, обязан отвергнуть.
-    try std.testing.expect(!bvEqTautology(
-        try parseSexp(a, "(bvnot (mkbv k!120 k!130 k!140 k!150))"),
-        try parseSexp(a, "(bvand (mkbv k!120 k!130 k!140 k!150) (_ bv1 4))"), a));
+    try std.testing.expect(!bvEqTautology(try parseSexp(a, "(bvnot (mkbv k!120 k!130 k!140 k!150))"), try parseSexp(a, "(bvand (mkbv k!120 k!130 k!140 k!150) (_ bv1 4))"), a));
     // (5) САБОТАЖ: extract по чужой позиции — ЛОЖНО.
-    try std.testing.expect(!bvEqTautology(
-        try parseSexp(a, "((_ extract 0 0) (mkbv k!160 k!170 k!180 k!190))"),
-        try parseSexp(a, "(mkbv k!170)"), a));
+    try std.testing.expect(!bvEqTautology(try parseSexp(a, "((_ extract 0 0) (mkbv k!160 k!170 k!180 k!190))"), try parseSexp(a, "(mkbv k!170)"), a));
     // (6) ШИРИНА не совпала — не «равно» и не «не равно», а ОТКАЗ.
-    try std.testing.expect(!bvEqTautology(
-        try parseSexp(a, "(mkbv k!160 k!170)"),
-        try parseSexp(a, "(mkbv k!160)"), a));
+    try std.testing.expect(!bvEqTautology(try parseSexp(a, "(mkbv k!160 k!170)"), try parseSexp(a, "(mkbv k!160)"), a));
 }
 
 // ДВУСТОРОННИЙ КОНТРОЛЬ к #750: бит-слайсинг обязан принимать верные тождества
@@ -8504,24 +8455,13 @@ test "#750: бит-слайсинг — верное принято, сабот�
     defer arena_state.deinit();
     const a = arena_state.allocator();
     // ВЕРНО: extract 0 0 из mkbv(LSB-first) = первый аргумент.
-    try std.testing.expect(bvEqTautologyBits(
-        try parseSexp(a, "((_ extract 0 0) (mkbv k!160 k!170 k!180 k!190))"),
-        try parseSexp(a, "(mkbv k!160)"), a));
+    try std.testing.expect(bvEqTautologyBits(try parseSexp(a, "((_ extract 0 0) (mkbv k!160 k!170 k!180 k!190))"), try parseSexp(a, "(mkbv k!160)"), a));
     // ВЕРНО: двойное bvnot.
-    try std.testing.expect(bvEqTautologyBits(
-        try parseSexp(a, "(bvnot (bvnot (mkbv k!120 k!130 k!140 k!150)))"),
-        try parseSexp(a, "(mkbv k!120 k!130 k!140 k!150)"), a));
+    try std.testing.expect(bvEqTautologyBits(try parseSexp(a, "(bvnot (bvnot (mkbv k!120 k!130 k!140 k!150)))"), try parseSexp(a, "(mkbv k!120 k!130 k!140 k!150)"), a));
     // ВЕРНО на 12 листьях (то, ради чего делался слайсинг).
-    try std.testing.expect(bvEqTautologyBits(
-        try parseSexp(a, "(bvor (mkbv k!1 k!2 k!3 k!4) (bvor (mkbv k!5 k!6 k!7 k!8) (mkbv k!9 k!10 k!11 k!12)))"),
-        try parseSexp(a, "(bvor (bvor (mkbv k!1 k!2 k!3 k!4) (mkbv k!5 k!6 k!7 k!8)) (mkbv k!9 k!10 k!11 k!12))"), a));
+    try std.testing.expect(bvEqTautologyBits(try parseSexp(a, "(bvor (mkbv k!1 k!2 k!3 k!4) (bvor (mkbv k!5 k!6 k!7 k!8) (mkbv k!9 k!10 k!11 k!12)))"), try parseSexp(a, "(bvor (bvor (mkbv k!1 k!2 k!3 k!4) (mkbv k!5 k!6 k!7 k!8)) (mkbv k!9 k!10 k!11 k!12))"), a));
     // САБОТАЖ: bvnot подменён на bvand — ЛОЖНО.
-    try std.testing.expect(!bvEqTautologyBits(
-        try parseSexp(a, "(bvnot (mkbv k!120 k!130 k!140 k!150))"),
-        try parseSexp(a, "(bvand (mkbv k!120 k!130 k!140 k!150) (_ bv1 4))"), a));
+    try std.testing.expect(!bvEqTautologyBits(try parseSexp(a, "(bvnot (mkbv k!120 k!130 k!140 k!150))"), try parseSexp(a, "(bvand (mkbv k!120 k!130 k!140 k!150) (_ bv1 4))"), a));
     // САБОТАЖ: чужая позиция extract — ЛОЖНО.
-    try std.testing.expect(!bvEqTautologyBits(
-        try parseSexp(a, "((_ extract 0 0) (mkbv k!160 k!170 k!180 k!190))"),
-        try parseSexp(a, "(mkbv k!170)"), a));
+    try std.testing.expect(!bvEqTautologyBits(try parseSexp(a, "((_ extract 0 0) (mkbv k!160 k!170 k!180 k!190))"), try parseSexp(a, "(mkbv k!170)"), a));
 }
-
