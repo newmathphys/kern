@@ -85,7 +85,7 @@ pub const Tokenizer = struct {
 
 /// Имя оператора -> тег. Всё неизвестное становится `.other` (имя сохраняется
 /// как первый аргумент — узел-атом), поэтому НИЧЕГО не теряется молча.
-fn tagOf(name: []const u8) Tag {
+pub fn tagOf(name: []const u8) Tag {
     const tab = [_]struct { n: []const u8, t: Tag }{
         .{ .n = "and", .t = .and_ },   .{ .n = "or", .t = .or_ },
         .{ .n = "xor", .t = .xor_ },   .{ .n = "=", .t = .eq },

@@ -1,0 +1,461 @@
+// Copyright (c) 2026 Vital Kalinousky. SPDX-License-Identifier: AGPL-3.0-or-later.
+//! ШАГ 3, ПУНКТ 1: `@xNNNN`-резолвинг — построение ЗАПИСЕЙ ШАГОВ (не проверка).
+//!
+//! Разведка `/tmp/a8.proof` (см. docs/NEXT_SESSION.md) показала: формат Z3 здесь
+//! ПОЗИЦИОННЫЙ — `:rule`/`:args`/`:conclusion` отсутствуют (0 вхождений):
+//!   (rewrite (= a b))                            посылок нет, заключение = (= a b)
+//!   (trans A B (= a c))                          посылки A,B; заключение — ПОСЛЕДНИЙ
+//!   (unit-resolution @x9945 @x17332 $x8100)      посылки-шаги; заключение — терм
+//!   (lemma @x13576 (or ...)) / (hypothesis $x8117) / (def-axiom (or ...))
+//! Общие термы — `$xNNNN`, ссылки на шаги — `@xNNNN`; и то, и другое живёт по
+//! правилам ЛЕКСИЧЕСКОЙ ВИДИМОСТИ `let`, поэтому у обоих пространств имён
+//! ОДИН механизм отката (undo-log), иначе затенение даст тихо неверную ссылку.
+//!
+//! ГРАНИЦА ЭТОГО ПУНКТА: только СТРУКТУРА (заключение, правило, посылки).
+//! Ни один шаг здесь не «доказан»: правила пока помечены `trusted`, а звуковые
+//! проверки (RUP, trans, monotonicity, rewrite по NodeId) — пункты 2–3.
+//! `proof_check.zig` не тронут.
+
+const std = @import("std");
+const dag = @import("dag_pool.zig");
+const lower = @import("dag_lower.zig");
+
+pub const NodeId = dag.NodeId;
+pub const DagPool = dag.DagPool;
+
+/// Идентификатор шага. `0xFFFF_FFFF` — «нет шага».
+pub const StepId = u32;
+pub const no_step: StepId = std.math.maxInt(StepId);
+
+/// Имена правил, которые в этом выводе встречаются (перепись дала ровно их).
+pub const rules = [_][]const u8{
+    "unit-resolution", "monotonicity", "def-axiom", "lemma",
+    "rewrite",         "trans",        "hypothesis", "asserted",
+    "mp",
+};
+
+pub fn isRule(name: []const u8) bool {
+    for (rules) |r| {
+        if (std.mem.eql(u8, name, r)) return true;
+    }
+    return false;
+}
+
+pub const Step = struct {
+    /// Имя правила — срез в тексте доказательства (0 копий).
+    rule: []const u8,
+    /// Заключение: последний аргумент формы.
+    concl: NodeId,
+    /// Начало/длина посылок-ШАГОВ в общем пуле `prem`.
+    prem_start: u32 = 0,
+    prem_len: u32 = 0,
+    /// Заключение-ссылка вида `false` и т.п. — просто терм, отдельного поля не нужно.
+    /// Пока правило не проверено звуковым правилом — шаг считается доверенным.
+    trusted: bool = true,
+};
+
+const Val = union(enum) { term: NodeId, step: StepId };
+
+const Kind = enum {
+    list, // (op a b) -> терм (AC-канонизация в пуле)
+    rule, // (rule p1 p2 concl) -> запись шага
+    passthrough, // (proof X) / внешний контейнер -> последний аргумент
+    let_, // (let ((name expr) …) body) -> body
+    bindings,
+    binding,
+};
+
+const Frame = struct {
+    kind: Kind = .list,
+    head_name: ?[]const u8 = null,
+    arg_start: usize,
+    undo_start: usize = 0,
+};
+
+const Undo = struct {
+    name: []const u8,
+    is_step: bool,
+    /// Предыдущее значение: `no_step` для шагов и `-1` для термов означает «не было».
+    prev: u32,
+};
+
+pub const DagCheck = struct {
+    alloc: std.mem.Allocator,
+    pool: *DagPool,
+    args: std.array_list.Managed(Val),
+    stack: std.array_list.Managed(Frame),
+    /// `$xNNNN` -> терм.
+    term_env: std.StringHashMap(NodeId),
+    /// `@xNNNN` -> шаг. ЗАЧЕМ ОТДЕЛЬНО: `@`-ссылка указывает на ПРОИЗВЕДЁННЫЙ шаг,
+    /// а не на подтерм; смешать их — значит «доказать» шаг ссылкой на терм.
+    step_env: std.StringHashMap(StepId),
+    undo: std.array_list.Managed(Undo),
+    steps: std.array_list.Managed(Step),
+    prem: std.array_list.Managed(StepId),
+
+    // --- статистика разбора (для отчёта пункта 1) ---
+    pub var unresolved_refs: usize = 0;
+    pub var max_depth: usize = 0;
+
+    pub fn init(alloc: std.mem.Allocator, pool: *DagPool) DagCheck {
+        return .{
+            .alloc = alloc,
+            .pool = pool,
+            .args = std.array_list.Managed(Val).init(alloc),
+            .stack = std.array_list.Managed(Frame).init(alloc),
+            .term_env = std.StringHashMap(NodeId).init(alloc),
+            .step_env = std.StringHashMap(StepId).init(alloc),
+            .undo = std.array_list.Managed(Undo).init(alloc),
+            .steps = std.array_list.Managed(Step).init(alloc),
+            .prem = std.array_list.Managed(StepId).init(alloc),
+        };
+    }
+
+    pub fn deinit(self: *DagCheck) void {
+        self.args.deinit();
+        self.stack.deinit();
+        self.term_env.deinit();
+        self.step_env.deinit();
+        self.undo.deinit();
+        self.steps.deinit();
+        self.prem.deinit();
+    }
+
+    pub fn stepCount(self: *const DagCheck) usize {
+        return self.steps.items.len;
+    }
+
+    pub fn step(self: *const DagCheck, id: StepId) Step {
+        return self.steps.items[id];
+    }
+
+    /// Посылки-шаги шага `id`.
+    pub fn premOf(self: *const DagCheck, id: StepId) []const StepId {
+        const s = self.steps.items[id];
+        return self.prem.items[s.prem_start .. s.prem_start + s.prem_len];
+    }
+
+    /// Сколько шагов по каждому правилу (`rules` + всё непредвиденное).
+    pub fn census(self: *const DagCheck, out: *std.StringHashMap(usize)) !void {
+        for (self.steps.items) |s| {
+            const gop = try out.getOrPut(s.rule);
+            if (!gop.found_existing) gop.value_ptr.* = 0;
+            gop.value_ptr.* += 1;
+        }
+    }
+
+    /// Разобрать весь текст: построить термы в пуле и записи шагов.
+    pub fn build(self: *DagCheck, text: []const u8) !?Val {
+        var tk = lower.Tokenizer.init(text);
+        var last: ?Val = null;
+        while (tk.next()) |t| {
+            switch (t) {
+                .open => try self.pushFrame(),
+                .close => {
+                    if (try self.closeFrame()) |v| {
+                        if (self.stack.items.len != 0) {
+                            try self.args.append(v);
+                        } else last = v;
+                    }
+                },
+                .atom => |name| try self.atomTok(name),
+            }
+            if (self.stack.items.len > max_depth) max_depth = self.stack.items.len;
+        }
+        if (self.stack.items.len != 0) return error.UnbalancedParens;
+        return last;
+    }
+
+    fn pushFrame(self: *DagCheck) !void {
+        var kind: Kind = .list;
+        if (self.stack.items.len != 0) {
+            const pi = self.stack.items.len - 1;
+            const parent = self.stack.items[pi];
+            if (parent.kind == .let_) {
+                if (self.args.items.len == parent.arg_start) kind = .bindings;
+            } else if (parent.kind == .bindings) {
+                kind = .binding;
+            } else if (parent.kind == .list and parent.head_name == null and
+                self.args.items.len == parent.arg_start)
+            {
+                // Голова — СПИСОК (внешний контейнер файла): это не терм и не шаг.
+                self.stack.items[pi].kind = .passthrough;
+            }
+        }
+        try self.stack.append(.{
+            .kind = kind,
+            .arg_start = self.args.items.len,
+            .undo_start = self.undo.items.len,
+        });
+    }
+
+    fn atomTok(self: *DagCheck, name: []const u8) !void {
+        const ti = self.stack.items.len - 1;
+        const top = &self.stack.items[ti];
+        if (top.head_name == null and self.args.items.len == top.arg_start) {
+            top.head_name = name;
+            if (std.mem.eql(u8, name, "let")) {
+                top.kind = .let_;
+            } else if (isRule(name)) {
+                top.kind = .rule;
+            } else if (std.mem.eql(u8, name, "proof")) {
+                top.kind = .passthrough;
+            }
+            return;
+        }
+        try self.args.append(try self.resolveAtom(name));
+    }
+
+    /// `@x` -> шаг, `$x`/иное имя -> терм. Неразрешённая ссылка НЕ бросает молча:
+    /// она считается в `unresolved_refs` (иначе «доказано» по несуществующей посылке).
+    fn resolveAtom(self: *DagCheck, name: []const u8) !Val {
+        if (name.len > 1 and name[0] == '@') {
+            if (self.step_env.get(name)) |id| return .{ .step = id };
+            unresolved_refs += 1;
+            return .{ .term = try self.pool.atomByName(name) };
+        }
+        if (self.term_env.get(name)) |id| return .{ .term = id };
+        return .{ .term = try self.pool.atomByName(name) };
+    }
+
+    /// Привязка имени в НУЖНОЕ пространство имён + undo-запись (затенение).
+    fn bind(self: *DagCheck, name: []const u8, val: Val) !void {
+        if (name.len > 1 and name[0] == '@') {
+            const sid = switch (val) {
+                .step => |s| s,
+                .term => return error.StepNameBoundToTerm,
+            };
+            const prev = self.step_env.get(name) orelse no_step;
+            try self.undo.append(.{ .name = name, .is_step = true, .prev = prev });
+            try self.step_env.put(name, sid);
+        } else {
+            const tid = switch (val) {
+                .term => |t| t,
+                .step => return error.TermNameBoundToStep,
+            };
+            const prev = self.term_env.get(name) orelse std.math.maxInt(NodeId);
+            try self.undo.append(.{ .name = name, .is_step = false, .prev = prev });
+            try self.term_env.put(name, tid);
+        }
+    }
+
+    fn unwind(self: *DagCheck, to: usize) !void {
+        while (self.undo.items.len > to) {
+            const u = self.undo.pop().?;
+            if (u.is_step) {
+                if (u.prev == no_step) {
+                    _ = self.step_env.remove(u.name);
+                } else try self.step_env.put(u.name, u.prev);
+            } else {
+                if (u.prev == std.math.maxInt(NodeId)) {
+                    _ = self.term_env.remove(u.name);
+                } else try self.term_env.put(u.name, u.prev);
+            }
+        }
+    }
+
+    fn closeFrame(self: *DagCheck) !?Val {
+        if (self.stack.items.len == 0) return error.UnbalancedParens;
+        const f = self.stack.pop().?;
+        const args = self.args.items[f.arg_start..];
+        defer self.args.shrinkRetainingCapacity(f.arg_start);
+
+        switch (f.kind) {
+            .binding => {
+                const name = f.head_name orelse return error.MalformedBinding;
+                if (args.len == 0) return error.MalformedBinding;
+                const v = args[args.len - 1];
+                try self.bind(name, v);
+                return v;
+            },
+            .bindings => {
+                if (args.len == 0) return null;
+                return args[args.len - 1];
+            },
+            .let_ => {
+                const r: ?Val = if (args.len != 0) args[args.len - 1] else null;
+                try self.unwind(f.undo_start);
+                return r;
+            },
+            .passthrough => {
+                if (args.len == 0) return null;
+                return args[args.len - 1];
+            },
+            .rule => {
+                if (args.len == 0) return error.RuleWithoutConclusion;
+                // ЗАКЛЮЧЕНИЕ — ПОСЛЕДНИЙ аргумент (формат позиционный).
+                const concl: NodeId = switch (args[args.len - 1]) {
+                    .term => |t| t,
+                    .step => |s| self.steps.items[s].concl,
+                };
+                const ps = self.prem.items.len;
+                for (args[0 .. args.len - 1]) |a| {
+                    switch (a) {
+                        .step => |s| try self.prem.append(s),
+                        .term => {}, // терм-посылка: для RUP понадобится, отмечено в статистике
+                    }
+                }
+                const id: StepId = @intCast(self.steps.items.len);
+                try self.steps.append(.{
+                    .rule = f.head_name orelse "?",
+                    .concl = concl,
+                    .prem_start = @intCast(ps),
+                    .prem_len = @intCast(self.prem.items.len - ps),
+                });
+                return .{ .step = id };
+            },
+            .list => {
+                const head = f.head_name orelse {
+                    // безымянный контейнер: значение — последний элемент
+                    if (args.len == 0) return null;
+                    return args[args.len - 1];
+                };
+                var tmp = std.array_list.Managed(NodeId).init(self.alloc);
+                defer tmp.deinit();
+                for (args) |a| switch (a) {
+                    .term => |t| try tmp.append(t),
+                    .step => |s| try tmp.append(self.steps.items[s].concl),
+                };
+                const tag = lower.tagOf(head);
+                if (tag == .not and tmp.items.len == 1) {
+                    return .{ .term = try self.pool.neg(tmp.items[0]) };
+                }
+                if (tag == .other) {
+                    const hid = try self.pool.atomByName(head);
+                    var t2 = std.array_list.Managed(NodeId).init(self.alloc);
+                    defer t2.deinit();
+                    try t2.append(hid);
+                    try t2.appendSlice(tmp.items);
+                    return .{ .term = try self.pool.intern(.other, t2.items) };
+                }
+                return .{ .term = try self.pool.intern(tag, tmp.items) };
+            },
+        }
+    }
+};
+
+// ===========================================================================
+//  ТЕСТЫ ПУНКТА 1 (входят в `zig build test`)
+// ===========================================================================
+
+const testing = std.testing;
+
+test "STEP: @x резолвится в запись шага, посылка и заключение на месте" {
+    const text = "(lemma (hypothesis p1) (or p1 q2))";
+    var pool = DagPool.init(testing.allocator);
+    pool.text = text;
+    defer pool.deinit();
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+
+    _ = try chk.build(text);
+    try testing.expectEqual(@as(usize, 2), chk.stepCount());
+    // шаг 0 — hypothesis, шаг 1 — lemma
+    try testing.expectEqualStrings("hypothesis", chk.step(0).rule);
+    try testing.expectEqualStrings("lemma", chk.step(1).rule);
+    try testing.expectEqual(@as(usize, 1), chk.premOf(1).len);
+    try testing.expectEqual(@as(StepId, 0), chk.premOf(1)[0]);
+}
+
+test "STEP: let привязывает @x, ссылка после закрытия let не висит" {
+    const text = "(let ((@x1 (hypothesis p1))) (lemma @x1 p1))";
+    var pool = DagPool.init(testing.allocator);
+    pool.text = text;
+    defer pool.deinit();
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+
+    DagCheck.unresolved_refs = 0;
+    _ = try chk.build(text);
+    try testing.expectEqual(@as(usize, 0), DagCheck.unresolved_refs);
+    try testing.expectEqual(@as(usize, 2), chk.stepCount());
+    try testing.expectEqual(@as(StepId, 0), chk.premOf(1)[0]);
+}
+
+test "STEP: затенение @x берёт ВНУТРЕННЮЮ привязку, а после let восстанавливает внешнюю" {
+    // Внутренний let привязывает @x1 к другому шагу; lemma обязан взять внутренний.
+    const text = "(let ((@x1 (hypothesis p1))) (let ((@x1 (hypothesis q2))) (lemma @x1 q2)))";
+    var pool = DagPool.init(testing.allocator);
+    pool.text = text;
+    defer pool.deinit();
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+
+    DagCheck.unresolved_refs = 0;
+    _ = try chk.build(text);
+    try testing.expectEqual(@as(usize, 0), DagCheck.unresolved_refs);
+    try testing.expectEqual(@as(usize, 3), chk.stepCount());
+    // premises: 0 = hypothesis p1, 1 = hypothesis q2, 2 = lemma
+    const p = chk.premOf(2)[0];
+    try testing.expectEqual(@as(StepId, 1), p); // ВНУТРЕННИЙ, не 0
+}
+
+test "STEP: неразрешённая @-ссылка СЧИТАЕТСЯ, а не выдаётся за посылку" {
+    const text = "(lemma @x999 p1)";
+    var pool = DagPool.init(testing.allocator);
+    pool.text = text;
+    defer pool.deinit();
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+
+    DagCheck.unresolved_refs = 0;
+    _ = try chk.build(text);
+    try testing.expectEqual(@as(usize, 1), DagCheck.unresolved_refs);
+    try testing.expectEqual(@as(usize, 1), chk.stepCount());
+    try testing.expectEqual(@as(usize, 0), chk.premOf(0).len);
+}
+
+test "STEP: census считает шаги по правилам" {
+    const text = "(lemma (hypothesis p1) p2) (trans (rewrite (= p1 p2)) (hypothesis p2) (= p1 p2))";
+    var pool = DagPool.init(testing.allocator);
+    pool.text = text;
+    defer pool.deinit();
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(text);
+
+    var m = std.StringHashMap(usize).init(testing.allocator);
+    defer m.deinit();
+    try chk.census(&m);
+    try testing.expectEqual(@as(?usize, 2), m.get("hypothesis"));
+    try testing.expectEqual(@as(?usize, 1), m.get("rewrite"));
+    try testing.expectEqual(@as(?usize, 1), m.get("trans"));
+}
+
+// ЗАМЕР ПУНКТА 1: сумма шагов обязана сойтись к переписи (18 676).
+// Пропускается без `KERN_DAG_CHECK=<путь>`.
+test "STEP: замер разбора на файле доказательства (KERN_DAG_CHECK)" {
+    const path = @import("compat").envVar("KERN_DAG_CHECK") orelse return;
+    const text = try @import("compat").readFileAlloc(testing.allocator, path, 256 * 1024 * 1024);
+    defer testing.allocator.free(text);
+
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = text;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+
+    DagCheck.unresolved_refs = 0;
+    var timer = @import("compat").Timer.start();
+    _ = try chk.build(text);
+    const ms = timer.read() / 1_000_000;
+
+    var m = std.StringHashMap(usize).init(testing.allocator);
+    defer m.deinit();
+    try chk.census(&m);
+    var total: usize = 0;
+    var it = m.iterator();
+    while (it.next()) |e| total += e.value_ptr.*;
+
+    std.debug.print(
+        "[DAG-CHECK] шагов {d} | термов {d} | неразрешённых ссылок {d} | время {d} мс | глубина {d}\n",
+        .{ total, pool.len(), DagCheck.unresolved_refs, ms, DagCheck.max_depth },
+    );
+    var it2 = m.iterator();
+    while (it2.next()) |e| {
+        std.debug.print("[DAG-CHECK]   {s:<18} {d}\n", .{ e.key_ptr.*, e.value_ptr.* });
+    }
+    // Перепись: 18 671 форм правил + 5 mp = 18 676.
+    try testing.expectEqual(@as(usize, 18_676), total);
+    try testing.expectEqual(@as(usize, 0), DagCheck.unresolved_refs);
+}
