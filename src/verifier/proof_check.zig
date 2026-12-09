@@ -1148,6 +1148,7 @@ fn copyToMain(c: *Ctx, e: Sexp) ?Sexp {
 }
 
 fn scratchAlloc(c: *const Ctx) std.mem.Allocator {
+    if (scratch_counting) |sc| return sc.allocator();
     return @constCast(c).scratch.allocator();
 }
 
@@ -6237,6 +6238,9 @@ pub fn verifyProofKindSmt(
 /// #P0-ПАМЯТЬ: обёртка над аллокатором с печатью КРУПНЫХ аллокаций (>1 МБ) и
 /// адреса возврата. Ставится БЭКЕНГОМ основной арены, чтобы `ret_addr` указывал
 /// в код чекера, а не внутрь ArenaAllocator. Включается `KERN_ALLOC_TRACE=1`.
+/// #P0: счётчик scratch-аллокаций (main уже чист -> растёт scratch).
+var scratch_counting: ?*CountingAlloc = null;
+
 const CountingAlloc = struct {
     const Entry = struct { addr: usize = 0, bytes: usize = 0, dumped: bool = false };
     const MAX_ENTRIES = 64;
@@ -6396,6 +6400,10 @@ fn verifyProofKindInner(
     // `free` и `retain` на одном выводе. Теперь scratch берёт память у
     // настоящего аллокатора, и `free_all` освобождает её по назначению.
     c.scratch = std.heap.ArenaAllocator.init(allocator);
+    // #P0: счётчик ПОВЕРХ scratch — чтобы атрибутировать его рост (main уже чист).
+    var scratch_count = CountingAlloc{ .child = c.scratch.allocator() };
+    scratch_counting = &scratch_count;
+    defer scratch_counting = null;
     defer c.scratch.deinit();
     // ДЕФЕКТ #344: определения `define-fun` из шапки SMT — чтобы раскрывать
     // вызовы при сопоставлении с контрактом (Z3 в выводе подставляет тела).
