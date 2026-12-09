@@ -864,7 +864,7 @@ pub fn loadFunDefs(c: *Ctx, smt_text: []const u8) void {
             i += 1;
         }
         const frag = smt_text[start..@min(i, smt_text.len)];
-        const e = parseSexp(c.arena, frag) catch continue;
+        const e = parseSexp(c.main, frag) catch continue;
         loadFunDefsRec(c, e);
     }
 }
@@ -2450,7 +2450,7 @@ fn registerLocalDef(c: *Ctx, st: Sexp) bool {
     // сравнивал имена с мусором: при `retain_capacity` байты были целы
     // (определения находились), при `free_all` — затёрты, и те же шаги уходили
     // в доверенные. Отсюда 13 458 против 12 579 на ОДНОМ замороженном выводе.
-    const nm_owned = c.arena.dupe(u8, nm) catch return false;
+    const nm_owned = c.main.dupe(u8, nm) catch return false;
     c.abbrev.put(nm_owned, rhs) catch return false;
     return true;
 }
@@ -2808,7 +2808,7 @@ fn verifyIntroDef(c: *Ctx, st: Sexp) bool {
     // КАК ЕСТЬ — тогда как значения копировались в основную арену. После
     // `scratchReset` ключ указывал в освобождённую память, и поиск определения
     // сравнивал имя с мусором.
-    const z_owned = c.arena.dupe(u8, p.z) catch return false;
+    const z_owned = c.main.dupe(u8, p.z) catch return false;
     c.defs.put(z_owned, .{ .cond = cond, .a = aa, .b = bb }) catch {};
     return true;
 }
@@ -6170,6 +6170,11 @@ fn markTrustedExp(v: *ProofVerdict, c: *const Ctx, rule: []const u8, st: Sexp) v
 }
 
 fn markTrusted(v: *ProofVerdict, rule: []const u8, st: Sexp) void {
+    if (std.mem.eql(u8, rule, "rewrite") and dbgEnv("KERN_RW_TRACE") != null) {
+        dbgPrint("[RW-TRUSTED] ", .{});
+        dumpSexp(st);
+        dbgPrint("\n", .{});
+    }
     v.trusted_steps += 1;
     if (v.first_trusted.len == 0) v.first_trusted = rule;
     // #P0-ДИАГНОСТИКА: пошаговый след ТОЛЬКО провалов. Различаются именно они
@@ -6417,9 +6422,7 @@ fn verifyProofKindInner(
     // ИНВЕРСИЯ (#P0-ПАМЯТЬ): ВСЕ пошаговые вычисления по умолчанию идут в
     // СБРАСЫВАЕМУЮ арену. Постоянная память доступна только как `c.main`
     // (парс вывода, таблицы, `copyToMain`). Класс утечек закрыт архитектурно.
-    // ИНВЕРСИЯ ОТКЛЮЧЕНА: тест «30 подделок abs.c» поймал ПРИНЯТУЮ подделку —
-    // значит что-то, что обязано переживать шаг, уехало в сбрасываемую арену.
-    // c.arena = c.scratch.allocator();
+    c.arena = c.scratch.allocator();   // ИНВЕРСИЯ ВКЛЮЧЕНА (диагностика abs.c)
     defer c.scratch.deinit();
     // ДЕФЕКТ #344: определения `define-fun` из шапки SMT — чтобы раскрывать
     // вызовы при сопоставлении с контрактом (Z3 в выводе подставляет тела).
@@ -8485,6 +8488,11 @@ test "ИСПЫТАНИЕ А: 30 подделок реального вывода
     const good = try verifyProof(a, abs_fx.ABS_PROOF, contract);
     try std.testing.expect(good.checksPass());
     try std.testing.expect(good.proof_concludes_false);
+    // ДИАГНОСТИКА (временно): при инверсии эталон теряет ОДИН проверенный шаг.
+    if (good.trusted_steps != 0) std.debug.print(
+        "[GOOD-TRUSTED] trusted={d} first_rule={s}\n",
+        .{ good.trusted_steps, good.first_trusted },
+    );
     try std.testing.expectEqual(@as(usize, 0), good.trusted_steps);
     try std.testing.expectEqual(@as(usize, 51), good.proof_steps);
 
@@ -8495,6 +8503,8 @@ test "ИСПЫТАНИЕ А: 30 подделок реального вывода
         applied += 1;
         const v = try verifyProof(a, tampered, contract);
         const passes = v.checksPass() and v.proof_concludes_false and v.trusted_steps == 0;
+        // ДИАГНОСТИКА (временно): назвать подделку, которая ПРОШЛА.
+        if (passes) std.debug.print("[TAMPER-PASSED] #{d} needle={s} repl={s} occ={d}\n", .{ applied, t.needle, t.repl, t.occ });
         if (!passes) rejected += 1;
     }
     // Ни одна подделка не должна пройти; и подделок должно быть ровно 30.
