@@ -5329,16 +5329,26 @@ pub var col_abbrev: usize = 0;
 pub var col_stepexpr: usize = 0;
 
 
-/// Режим освобождения scratch. По умолчанию `.free_all` (детектор UAF),
-/// `KERN_SCRATCH=retain` возвращает старое поведение БЕЗ пересборки — так
-/// два прогона на ОДНОМ бинарнике сравниваются напрямую.
+/// Режим освобождения scratch.
+///
+/// ДЕФОЛТ — `retain_with_limit` 64 МБ: блоки берутся у НАСТОЯЩЕГО аллокатора
+/// (см. `verifyProofKindInner`), переиспользуются без syscall на обычных шагах
+/// (~45 КБ), но после всплеска ёмкость срезается до 64 МБ и страницы уходят ОС.
+/// ИЗМЕРЕНО: чистый `retain_capacity` доходил до 8,9 ГБ RSS (удерживал пиковую
+/// ёмкость до конца прогона). `KERN_SCRATCH=free|retain` — диагностика.
 fn scratchReset(c: *const Ctx) void {
     const m = @constCast(c);
-    // ДЕФОЛТ — `retain_capacity`: блоки берутся у НАСТОЯЩЕГО аллокатора (см.
-    // `verifyProofKindInner`) и переиспользуются — быстро, без syscall на шаг, и
-    // арена-родитель не затрагивается. `KERN_SCRATCH=free` оставлен диагностикой.
-    const keep = if (dbgEnv("KERN_SCRATCH")) |v| std.mem.eql(u8, v, "retain") else true;
-    if (keep) _ = m.scratch.reset(.retain_capacity) else _ = m.scratch.reset(.free_all);
+    if (dbgEnv("KERN_SCRATCH")) |v| {
+        if (std.mem.eql(u8, v, "free")) {
+            _ = m.scratch.reset(.free_all);
+            return;
+        }
+        if (std.mem.eql(u8, v, "retain")) {
+            _ = m.scratch.reset(.retain_capacity);
+            return;
+        }
+    }
+    _ = m.scratch.reset(.{ .retain_with_limit = 64 * 1024 * 1024 });
 }
 
 /// #757: счётчик ВЫЗОВОВ раскрытия термов. Нужен, потому что счётчики сравнений
