@@ -6264,6 +6264,8 @@ var scratch_counting: ?*CountingAlloc = null;
 /// #P0-ПАМЯТЬ: бюджет шага исчерпан -> текущий шаг прерывается и уходит в trusted,
 /// БЕЗ повторных попыток нормализации (иначе тесты замедляются в 4+ раза).
 var budget_exceeded: bool = false;
+/// Сколько раз за прогон бюджет РЕАЛЬНО отказал (0 => дело в CPU, а не в бюджете).
+pub var budget_hits: usize = 0;
 
 const CountingAlloc = struct {
     const Entry = struct { addr: usize = 0, bytes: usize = 0, dumped: bool = false };
@@ -6333,6 +6335,7 @@ const CountingAlloc = struct {
         const self: *CountingAlloc = @ptrCast(@alignCast(ctx));
         if (self.limit != 0 and self.used + len > self.limit) {
             budget_exceeded = true;   // шаг прерывается, повторов не будет
+            budget_hits += 1;
             return null;
         }
         self.used += len;
@@ -6432,7 +6435,14 @@ fn verifyProofKindInner(
     // настоящего аллокатора, и `free_all` освобождает её по назначению.
     c.scratch = std.heap.ArenaAllocator.init(allocator);
     // #P0: счётчик ПОВЕРХ scratch — чтобы атрибутировать его рост (main уже чист).
-    var scratch_count = CountingAlloc{ .child = c.scratch.allocator(), .limit = 256 * 1024 * 1024 };
+    // Бюджет шага: 256 МБ по умолчанию, переопределяется `KERN_BUDGET_MB`
+    // (нужно для замера компромисса «память / время»).
+    var budget_mb: usize = 256;
+    if (dbgEnv("KERN_BUDGET_MB")) |bv| {
+        budget_mb = std.fmt.parseInt(usize, bv, 10) catch 256;
+        if (budget_mb == 0) budget_mb = 256;
+    }
+    var scratch_count = CountingAlloc{ .child = c.scratch.allocator(), .limit = budget_mb * 1024 * 1024 };
     scratch_counting = &scratch_count;
     defer scratch_counting = null;
     // ИНВЕРСИЯ (#P0-ПАМЯТЬ): ВСЕ пошаговые вычисления по умолчанию идут в
@@ -6849,6 +6859,9 @@ try collect(&c, body.?);
             },
         );
         if (v.reject.len > 0) dbgPrint("[dbg-counters] reject = {s}\n", .{v.reject});
+    }
+    if (dbgEnv("KERN_PROVE_TIMING") != null or dbgEnv("KERN_BUDGET_STATS") != null) {
+        dbgPrint("  [BUDGET] срабатываний бюджета за прогон: {d}\n", .{budget_hits});
     }
     v.proof_well_formed = v.reject.len == 0;
     // #757: счётчики `unit-resolution`. Печатаются тем же тихим флагом, что и
