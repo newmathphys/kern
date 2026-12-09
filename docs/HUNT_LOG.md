@@ -985,3 +985,29 @@ body 0xFF: OK frame_bytes=Ok(32)     <-- мусор в теле кадра па�
 УРОК (третий за сессию, тот же класс): «тест прошёл» без двустороннего контроля —
 не результат. Здесь это поймано явно: `base: OK` доказывает достижимость, а
 underflow-тест помечен как НЕПРОВЕРЕННЫЙ, а не «чистый».
+
+### bink2-decoder: underflow/past-end ЗАКРЫТЫ, декодер кадра проверен — паник нет
+
+Разгадка layout (по коду, а не подбором): для ревизии `>= 'i'` парсер читает
+ДОПОЛНИТЕЛЬНЫЙ u32 на `0x2C` и таблица смещений начинается с **48**, а не с 44;
+`tables_end = off + 12*n_audio + 4*num_frames`.
+
+ИЗМЕРЕНО (`cargo test`, два кадра, offsets в 48 и 52):
+```
+increasing: OK frames=2 f0=Ok(32) f1=Ok(32)                     <-- база валидна
+decreasing: ERR InvalidHeader("frame offsets not increasing")    <-- underflow отсечён
+equal:      ERR InvalidHeader("frame offsets not increasing")
+past_end:   ERR InvalidHeader("frame offset past the end of the file")
+```
+
+И САМОЕ ГЛАВНОЕ — дальний слой (то, о чём предупредили): вырезанные 32 Б кадра
+поданы в РЕАЛЬНЫЙ декодер `Decoder::decode(packet, keyframe)`:
+```
+junk_zero: decode ERR Truncated
+junk_ff:   decode ERR Truncated
+junk_rand: decode ERR Truncated
+```
+Паник нет: битый битпоток 16x16 отвергается честной ошибкой, а не паникой индекса.
+
+ИТОГ ПО bink2-decoder: проверены ОБА слоя (демуксер контейнера + декодер кадра),
+паник не найдено. Код крепкий: явные `MAX_*`, названные отказы, `Result` везде.
