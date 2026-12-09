@@ -1080,6 +1080,26 @@ pub fn main(init: std.process.Init) !void {
     }
 
     if (std.mem.eql(u8, command, "audit")) {
+        // ДЕФЕКТ #760 (ИЗМЕРЕНО): `kernc audit <file> --xray` МОЛЧА игнорировал файл и
+        // печатал зашитое демо теорий с rc=0 — вывод был ПОБАЙТОВО одинаков для .c и
+        // .rs. Это fail-open: инструмент выглядел работающим, но не проверял ничего.
+        // Здесь `audit` — это САМОТЕСТ теорий ядра; рентген-скан исходника живёт в
+        // экстракторе. Поэтому явный отказ (rc=2), а не ложный «зелёный».
+        for (args[2..]) |a| {
+            const is_xray = std.mem.eql(u8, a, "--xray");
+            const is_src = std.mem.endsWith(u8, a, ".c") or std.mem.endsWith(u8, a, ".rs") or
+                std.mem.endsWith(u8, a, ".py") or std.mem.endsWith(u8, a, ".zig") or
+                std.mem.endsWith(u8, a, ".go") or std.mem.endsWith(u8, a, ".ts");
+            if (is_xray or is_src) {
+                std.debug.print(
+                    "[!] `kernc audit` — это САМОТЕСТ SMT-теорий ядра, а НЕ сканер исходника.\n" ++
+                        "    Рентген-проверка файла: python3 tools/kern_contracts.py --xray <file>\n" ++
+                        "    (офлайн, без решателя; находки: CRASH PATH / DEAD BRANCH / BOUNDS).\n",
+                    .{},
+                );
+                std.process.exit(2);
+            }
+        }
         var bridge = z3b.Z3Bridge.init(alloc);
         bridge.timeout_ms = 10000;
         if (bridge.executeStatus("(check-sat)\n") == .ToolError) {
