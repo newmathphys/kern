@@ -4343,7 +4343,10 @@ fn subst(c: *const Ctx, e: Sexp, from: Sexp, to: Sexp, depth: u32) ?Sexp {
     if (depth > 64) return null;
     if (sexpEq(e, from)) return to;
     if (!e.isList()) return e;
-    const out = c.arena.alloc(Sexp, e.items.len) catch return null;
+    // #P0-ПАМЯТЬ (НАЙДЕНО ТОП-5 по ret_addr): `subst` аллоцировал в ОСНОВНОЙ арене
+    // на каждый вызов — сумма тысяч мелких копий давала гигабайты. Результат
+    // живёт внутри шага (пересчёт `x` по посылкам), поэтому — scratch.
+    const out = scratchAlloc(c).alloc(Sexp, e.items.len) catch return null;
     for (e.items, 0..) |it, i| out[i] = subst(c, it, from, to, depth + 1) orelse return null;
     return .{ .items = out };
 }
@@ -6229,9 +6232,15 @@ pub fn verifyProofKindSmt(
 /// адреса возврата. Ставится БЭКЕНГОМ основной арены, чтобы `ret_addr` указывал
 /// в код чекера, а не внутрь ArenaAllocator. Включается `KERN_ALLOC_TRACE=1`.
 const CountingAlloc = struct {
+    const Entry = struct { addr: usize = 0, bytes: usize = 0, dumped: bool = false };
+    const MAX_ENTRIES = 64;
+
     child: std.mem.Allocator,
     total: usize = 0,
     next_mark: usize = 256 * 1024 * 1024,
+    /// ТОП по адресу возврата. ФИКСИРОВАННЫЙ массив, а не HashMap: иначе
+    /// счётчик аллоцировал бы сам через `child`, искажая замер и рискуя рекурсией.
+    entries: [MAX_ENTRIES]Entry = @splat(.{}),
 
     fn on(_: *CountingAlloc) bool {
         return dbgEnv("KERN_ALLOC_TRACE") != null;
@@ -6248,19 +6257,39 @@ const CountingAlloc = struct {
 
     fn record(self: *CountingAlloc, len: usize, ret_addr: usize) void {
         self.total += len;
-        if (len >= 1024 * 1024) {
-            dbgPrint("  [ALLOC] {d} Б (всего {d} МБ) ret={x}\n",
-                .{ len, self.total / (1024 * 1024), ret_addr });
+        // Учёт по адресу возврата (линейный проход, <=64 точек, без аллокаций).
+        var slot: ?*Entry = null;
+        for (&self.entries) |*e| {
+            if (e.addr == ret_addr) {
+                slot = e;
+                break;
+            }
+            if (e.addr == 0 and slot == null) slot = e;
         }
-        // Для КРУПНЫХ аллокаций печатаем стек средствами Zig: `addr2line` не
-        // читает DWARF5 этого компилятора (проверено: «неизвестный формат»).
-        if (len >= 64 * 1024 * 1024) {
-            dbgPrint("  [ALLOC-СТЕК] {d} МБ:\n", .{len / (1024 * 1024)});
-            std.debug.dumpCurrentStackTrace(.{ .first_address = ret_addr });
+        if (slot) |e| {
+            if (e.addr == 0) e.addr = ret_addr;
+            e.bytes += len;
+            // ОДИН раз на точку вызова: стек, когда её сумма перевалит 64 МБ.
+            if (!e.dumped and e.bytes >= 64 * 1024 * 1024) {
+                e.dumped = true;
+                dbgPrint("  [ТОП] {d} МБ из {x}:\n", .{ e.bytes / (1024 * 1024), ret_addr });
+                std.debug.dumpCurrentStackTrace(.{ .first_address = ret_addr });
+            }
         }
         if (self.total >= self.next_mark) {
             self.next_mark = self.total + 256 * 1024 * 1024;
-            dbgPrint("  [ALLOC-ИТОГ] {d} МБ\n", .{self.total / (1024 * 1024)});
+            dbgPrint("  [ИТОГ] {d} МБ. ТОП-5 по адресу возврата:\n", .{self.total / (1024 * 1024)});
+            var i: usize = 0;
+            while (i < 5) : (i += 1) {
+                var best: ?*Entry = null;
+                for (&self.entries) |*e| {
+                    if (e.addr == 0 or e.bytes == 0) continue;
+                    if (best == null or e.bytes > best.?.bytes) best = e;
+                }
+                const b = best orelse break;
+                dbgPrint("    {d} МБ из {x}\n", .{ b.bytes / (1024 * 1024), b.addr });
+                b.bytes = 0; // чтобы не выбрать повторно в этом выводе
+            }
         }
     }
 
