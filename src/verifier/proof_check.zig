@@ -603,6 +603,7 @@ const MAX_CANON_BYTES: usize = 1024 * 1024;
 /// Проверка размера стоит ДО каждой вставки, иначе `ArrayList` успел бы
 /// удвоить буфер до сотен мегабайт ещё до срабатывания предела.
 fn canonStr(c: *const Ctx, e: Sexp) ?[]const u8 {
+        if (budget_exceeded) return null;
     var buf = std.array_list.Managed(u8).init(scratchAlloc(c));
     if (e.atom) |a| {
         if (a.len > MAX_CANON_BYTES) return null;
@@ -647,6 +648,7 @@ fn canonStr(c: *const Ctx, e: Sexp) ?[]const u8 {
 
 /// Дополнение с точностью до AC: `a` и `(not b)` равны по модулю `or`/`and`.
 fn isComplementAc(c: *const Ctx, a: Sexp, b: Sexp) bool {
+        if (budget_exceeded) return false;
     if (asNot(a)) |inner| {
         // Отказ нормализации (`null` — слишком большой терм) = шаг НЕ «ок»:
         // честно возвращаем false, и шаг остаётся доверенным.
@@ -1163,6 +1165,7 @@ fn scratchAlloc(c: *const Ctx) std.mem.Allocator {
 }
 
 fn expandB(c: *const Ctx, e: Sexp, depth: u32, b: *ExpandBudget) Sexp {
+        if (budget_exceeded) return e;
     if (depth > 128) return e;
     // Бюджет исчерпан: НЕ раскрываем дальше (консервативно — вывод будет
     // отклонён как непривязанный, а не принят на веру).
@@ -4263,6 +4266,7 @@ fn verifyIffFalse(c: *const Ctx, st: Sexp) bool {
 }
 
 fn verifyDefAxiom(c: *const Ctx, st: Sexp) bool {
+        if (budget_exceeded) return false;
     const t = expand(c, proved(st), 0);
     if (!t.isList() or t.items.len < 3) return false;
     const h = t.items[0].atom orelse return false;
@@ -5402,6 +5406,8 @@ var copy_printed: usize = 0;
 /// ёмкость до конца прогона). `KERN_SCRATCH=free|retain` — диагностика.
 fn scratchReset(c: *const Ctx) void {
     const m = @constCast(c);
+    if (scratch_counting) |sc| sc.used = 0;
+    budget_exceeded = false;
     if (dbgEnv("KERN_SCRATCH")) |v| {
         if (std.mem.eql(u8, v, "free")) {
             _ = m.scratch.reset(.free_all);
@@ -6255,12 +6261,17 @@ pub fn verifyProofKindSmt(
 /// в код чекера, а не внутрь ArenaAllocator. Включается `KERN_ALLOC_TRACE=1`.
 /// #P0: счётчик scratch-аллокаций (main уже чист -> растёт scratch).
 var scratch_counting: ?*CountingAlloc = null;
+/// #P0-ПАМЯТЬ: бюджет шага исчерпан -> текущий шаг прерывается и уходит в trusted,
+/// БЕЗ повторных попыток нормализации (иначе тесты замедляются в 4+ раза).
+var budget_exceeded: bool = false;
 
 const CountingAlloc = struct {
     const Entry = struct { addr: usize = 0, bytes: usize = 0, dumped: bool = false };
     const MAX_ENTRIES = 64;
 
     child: std.mem.Allocator,
+    limit: usize = 0,
+    used: usize = 0,
     total: usize = 0,
     next_mark: usize = 256 * 1024 * 1024,
     /// ТОП по адресу возврата. ФИКСИРОВАННЫЙ массив, а не HashMap: иначе
@@ -6320,6 +6331,11 @@ const CountingAlloc = struct {
 
     fn allocFn(ctx: *anyopaque, len: usize, alignment: std.mem.Alignment, ret_addr: usize) ?[*]u8 {
         const self: *CountingAlloc = @ptrCast(@alignCast(ctx));
+        if (self.limit != 0 and self.used + len > self.limit) {
+            budget_exceeded = true;   // шаг прерывается, повторов не будет
+            return null;
+        }
+        self.used += len;
         if (self.on()) self.record(len, ret_addr);
         return self.child.vtable.alloc(self.child.ptr, len, alignment, ret_addr);
     }
@@ -6416,7 +6432,7 @@ fn verifyProofKindInner(
     // настоящего аллокатора, и `free_all` освобождает её по назначению.
     c.scratch = std.heap.ArenaAllocator.init(allocator);
     // #P0: счётчик ПОВЕРХ scratch — чтобы атрибутировать его рост (main уже чист).
-    var scratch_count = CountingAlloc{ .child = c.scratch.allocator() };
+    var scratch_count = CountingAlloc{ .child = c.scratch.allocator(), .limit = 256 * 1024 * 1024 };
     scratch_counting = &scratch_count;
     defer scratch_counting = null;
     // ИНВЕРСИЯ (#P0-ПАМЯТЬ): ВСЕ пошаговые вычисления по умолчанию идут в
