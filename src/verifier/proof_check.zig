@@ -615,7 +615,7 @@ fn canonStr(c: *const Ctx, e: Sexp) ?[]const u8 {
     }
     const h = e.items[0].atom orelse "";
     if (std.mem.eql(u8, h, "or") or std.mem.eql(u8, h, "and")) {
-        var kids = std.array_list.Managed(Sexp).init(c.arena);
+        var kids = std.array_list.Managed(Sexp).init(scratchAlloc(c));
         flattenAc(e, h, &kids);
         var strs = std.array_list.Managed([]const u8).init(scratchAlloc(c));
         for (kids.items) |k| {
@@ -6308,10 +6308,13 @@ fn verifyProofKindInner(
     v.premises_required = (kind == .refutation);
     // #P0-ПАМЯТЬ: основная арена сидит на считающей обёртке (см. CountingAlloc),
     // чтобы крупные аллокации печатались ВМЕСТЕ с адресом возврата в код чекера.
-    var counting = CountingAlloc{ .child = allocator };
-    var ar = std.heap.ArenaAllocator.init(counting.allocator());
+    var ar = std.heap.ArenaAllocator.init(allocator);
+    // ВАЖНО: обёртка стоит ПОВЕРХ арены (`ar.allocator()`), а не под ней. Под
+    // ареной видно только её собственные удвоения (без атрибуции); поверх —
+    // видно КАЖДЫЙ `c.arena.alloc` с адресом возврата в наш код.
+    var counting = CountingAlloc{ .child = ar.allocator() };
     defer ar.deinit();
-    const arena = ar.allocator();
+    const arena = counting.allocator();   // #P0: считающая обёртка ПОВЕРХ арены
 
     // 1. Внешняя оболочка: найти блок (proof ...).
     const outer = parseSexp(arena, proof_text) catch |e| {
