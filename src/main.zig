@@ -1039,8 +1039,15 @@ pub fn main(init: std.process.Init) !void {
             std.debug.print("[!] check-proof: нужны <smt2> и <proof>\n", .{});
             std.process.exit(2);
         }
-        const smt = try compat.readFileAlloc(alloc, args[2], 1 << 20);
-        const proof = try compat.readFileAlloc(alloc, args[3], 1 << 20);
+        // ДЕФЕКТ #759 (ИЗМЕРЕНО): здесь стоял лимит 1 МБ на КАЖДЫЙ файл, а вывод
+        // Z3 для `QF_BV/add_three.8_bit` — 1 147 892 Б. То есть `check-proof`
+        // отказывался читать СОБСТВЕННЫЙ вывод ядра (`error.StreamTooLong`), хотя
+        // путь `prove` разбирает до 32 МБ (см. предел парсера выше). Разные
+        // пределы у одного и того же факта — тот же класс, что #370/#515.
+        // 32 МБ = тот же предел, что у `prove`; это НАЗВАННЫЙ предел, а не
+        // «сколько влезет»: больше — отказ с ошибкой чтения.
+        const smt = try compat.readFileAlloc(alloc, args[2], 1 << 25);
+        const proof = try compat.readFileAlloc(alloc, args[3], 1 << 25);
         var ar = std.heap.ArenaAllocator.init(alloc);
         defer ar.deinit();
         const ta = ar.allocator();
