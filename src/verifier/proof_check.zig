@@ -1012,8 +1012,10 @@ fn collect(c: *Ctx, body: Sexp) !void {
                     if (!b.isList() or b.items.len != 2) continue;
                     const nm = b.items[0].atom orelse continue;
                     const val = b.items[1];
+                    col_lets += 1;
                     if (isStepExpr(val)) {
                         try c.stepexpr.put(nm, val);
+                        col_stepexpr += 1;
                         // 🔴 ДЕФЕКТ (найден третьим прогоном): шаг, привязанный
                         // через `let`, добавлялся БЕЗ обхода его аргументов.
                         // В `@x52 = (mp (mp (asserted ...) ...) ...)` внутренние
@@ -1023,6 +1025,7 @@ fn collect(c: *Ctx, body: Sexp) !void {
                         try collectStepsRec(c, val);
                     } else {
                         try c.abbrev.put(nm, val);
+                        col_abbrev += 1;
                         // ДИАГНОСТИКА (Блок 2b): считаем связки по префиксам.
                         // `$x…` — булевы формулы, `?x…` — термы не-булева сорта
                         // (массивы, целые, битовые векторы). Если `?x`-связок
@@ -5320,13 +5323,21 @@ pub var ur_collect: bool = false;
 pub var step_trace: bool = false;
 /// #P0: номер ОБРАБОТАННОГО шага (для точной локализации расхождения).
 pub var step_seq: usize = 0;
+/// #P0: счётчики наполнения (`collect`) и состояния таблиц СРАЗУ после него.
+pub var col_lets: usize = 0;
+pub var col_abbrev: usize = 0;
+pub var col_stepexpr: usize = 0;
+
 
 /// Режим освобождения scratch. По умолчанию `.free_all` (детектор UAF),
 /// `KERN_SCRATCH=retain` возвращает старое поведение БЕЗ пересборки — так
 /// два прогона на ОДНОМ бинарнике сравниваются напрямую.
 fn scratchReset(c: *const Ctx) void {
     const m = @constCast(c);
-    const keep = if (dbgEnv("KERN_SCRATCH")) |v| std.mem.eql(u8, v, "retain") else false;
+    // ДЕФОЛТ — `retain_capacity`: блоки берутся у НАСТОЯЩЕГО аллокатора (см.
+    // `verifyProofKindInner`) и переиспользуются — быстро, без syscall на шаг, и
+    // арена-родитель не затрагивается. `KERN_SCRATCH=free` оставлен диагностикой.
+    const keep = if (dbgEnv("KERN_SCRATCH")) |v| std.mem.eql(u8, v, "retain") else true;
     if (keep) _ = m.scratch.reset(.retain_capacity) else _ = m.scratch.reset(.free_all);
 }
 
@@ -6219,11 +6230,25 @@ fn verifyProofKindInner(
     v.proof_present = true;
 
     var c = newCtx(arena);
+    // ДЕФЕКТ P0 (ИЗМЕРЕНО): scratch питался от ОСНОВНОЙ АРЕНЫ
+    // (`ArenaAllocator.init(arena)`), а `reset(.free_all)` возвращает страницы
+    // РОДИТЕЛЮ. Арена освобождать не умеет, и её состояние портилось: таблица
+    // сокращений, наполненная ДО этого (`abbrev.count() == 2031` сразу после
+    // `collect`), на шагах оказывалась ПУСТОЙ (0) — отсюда разные вердикты при
+    // `free` и `retain` на одном выводе. Теперь scratch берёт память у
+    // настоящего аллокатора, и `free_all` освобождает её по назначению.
+    c.scratch = std.heap.ArenaAllocator.init(allocator);
     defer c.scratch.deinit();
     // ДЕФЕКТ #344: определения `define-fun` из шапки SMT — чтобы раскрывать
     // вызовы при сопоставлении с контрактом (Z3 в выводе подставляет тела).
     if (smt_text.len != 0) loadFunDefs(&c, smt_text);
     try collect(&c, body.?);
+    if (dbgEnv("KERN_COLLECT_STATS") != null) {
+        dbgPrint("[COLLECT] let-связок {d} | abbrev.put {d} | stepexpr.put {d} | " ++
+            "шагов {d} | abbrev.count() {d} | stepexpr.count() {d}\n",
+            .{ col_lets, col_abbrev, col_stepexpr, c.steps.items.len,
+               c.abbrev.count(), c.stepexpr.count() });
+    }
     v.proof_steps = c.steps.items.len;
     if (v.proof_steps == 0) {
         v.reject = "в выводе нет ни одного шага";
