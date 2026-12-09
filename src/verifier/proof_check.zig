@@ -5796,7 +5796,15 @@ fn checkUnitRes(c: *const Ctx, st: Sexp) CheckResult {
                         ur_stats.clause_cmp += 1;
                         step_cmp += 1;
                     }
-                    if (c2.items.len == cl.items.len and c2.items.ptr == cl.items.ptr) continue;
+                    // ДЕФЕКТ P0 (ИЗМЕРЕНО на замороженном выводе): здесь было
+                    // сравнение по АДРЕСУ (`items.ptr ==`). Арена-копии РАЗНЫХ
+                    // посылок могут лечь по одному адресу (память scratch
+                    // переиспользуется), и тогда ЧУЖАЯ клауза молча пропускалась:
+                    // вердикт зависел от раскладки аллокатора — 177 против 73
+                    // rewrite и 13 049 против 13 458 доверенных на ОДНОМ И ТОМ ЖЕ
+                    // выводе. Сравниваем СТРУКТУРНО, как и задумано («та же
+                    // клауза» = равный терм, а не тот же адрес).
+                    if (sexpEq(c2, cl)) continue;
                     if (isComplement(l, c2) or isComplementCmp(l, c2)) {
                         falsified = true;
                         break;
