@@ -6092,6 +6092,16 @@ fn markTrusted(v: *ProofVerdict, rule: []const u8, st: Sexp) void {
     // (`reset(.free_all)` против `reset(.retain_capacity)`) и есть тот шаг, где
     // решение зависит от содержимого памяти scratch.
     if (step_trace) dbgPrint("[MISS {d} @{d}] {s}\n", .{ v.trusted_steps, step_seq, rule });
+    // #P0: печать САМОГО шага для окна вокруг заданного номера провала
+    // (`KERN_STEP_DUMP=295`), чтобы увидеть его посылки прямо в выводе.
+    if (dbgEnv("KERN_STEP_DUMP")) |w| {
+        const n = std.fmt.parseInt(usize, w, 10) catch 0;
+        if (n != 0 and v.trusted_steps + 3 >= n and v.trusted_steps <= n + 3) {
+            dbgPrint("[STEP {d}] ", .{v.trusted_steps});
+            dumpSexp(st);
+            dbgPrint("\n", .{});
+        }
+    }
     if (dbgEnv("KERN_DEBUG_TRUSTED") != null) {
         dbgPrint("[dbg-trusted] #{d} {s} :: ", .{ v.trusted_steps, rule });
         dumpSexp(st);
