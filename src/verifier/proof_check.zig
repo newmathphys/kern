@@ -754,6 +754,9 @@ const DefIte = struct { cond: Sexp, a: Sexp, b: Sexp };
 const FunDef = struct { params: []const []const u8, body: Sexp };
 
 pub const Ctx = struct {
+    /// ДОЛГОЖИВУЩАЯ арена (парс вывода, таблицы, copyToMain).
+    main: std.mem.Allocator,
+    /// Пошаговая арена (по умолчанию = scratch, см. ИНВЕРСИЮ в `newCtx`).
     arena: std.mem.Allocator,
     /// #756: короткоживущая арена для раскрытых термов `expand`.
     /// Сбрасывается после каждого шага; в долгоживущие таблицы попадают
@@ -781,7 +784,13 @@ pub const Ctx = struct {
 };
 
 fn newCtx(arena: std.mem.Allocator) Ctx {
+    // ИНВЕРСИЯ АЛЛОКАТОРА (#P0-ПАМЯТЬ): параметр — это ДОЛГОЖИВУЩАЯ арена
+    // (`main`). Таблицы и шаги живут в ней, а пошаговые вычисления получают
+    // `c.arena = c.scratch.allocator()` (см. `verifyProofKindInner`). Так ЛЮБОЙ
+    // новый помощник с `c.arena` по умолчанию попадает в сбрасываемую арену, а
+    // не течёт в постоянную — класс дефекта закрыт, а не отдельные случаи.
     return .{
+        .main = arena,
         .arena = arena,
         .scratch = std.heap.ArenaAllocator.init(arena),
         .abbrev = std.StringHashMap(Sexp).init(arena),
@@ -1125,6 +1134,7 @@ fn expand(c: *const Ctx, e: Sexp, depth: u32) Sexp {
 /// Глубоко скопировать раскрытый терм из scratch-арены в основную.
 /// Нужно только для значений, которые переживают шаг (abbrev/defs).
 fn copyToMain(c: *Ctx, e: Sexp) ?Sexp {
+    // Копия ОБЯЗАНА пережить шаг -> всегда в `c.main`, а не в пошаговую арену.
     // ДЕФЕКТ P0 (третья точка того же класса): атомы возвращались КАК ЕСТЬ.
     // Дерево копировалось в основную арену, но СРЕЗ `atom` оставался в scratch.
     // Если байты атома синтезированы в scratch (`allocPrint` при упрощении или
@@ -1134,7 +1144,7 @@ fn copyToMain(c: *Ctx, e: Sexp) ?Sexp {
     if (e.atom) |a| {
         copy_calls += 1;
         copy_bytes += a.len + @sizeOf(Sexp);
-        return .{ .atom = c.arena.dupe(u8, a) catch return null };
+        return .{ .atom = c.main.dupe(u8, a) catch return null };
     }
     copy_calls += 1;
     copy_bytes += e.items.len * @sizeOf(Sexp);
@@ -1142,7 +1152,7 @@ fn copyToMain(c: *Ctx, e: Sexp) ?Sexp {
         copy_printed = copy_bytes;
         dbgPrint("  [BYTES] copyToMain: {d} МБ за {d} вызовов\n", .{ copy_bytes / (1024 * 1024), copy_calls });
     }
-    const out = c.arena.alloc(Sexp, e.items.len) catch return null;
+    const out = c.main.alloc(Sexp, e.items.len) catch return null;
     for (e.items, 0..) |it, i| out[i] = copyToMain(c, it) orelse return null;
     return .{ .items = out };
 }
@@ -6404,6 +6414,10 @@ fn verifyProofKindInner(
     var scratch_count = CountingAlloc{ .child = c.scratch.allocator() };
     scratch_counting = &scratch_count;
     defer scratch_counting = null;
+    // ИНВЕРСИЯ (#P0-ПАМЯТЬ): ВСЕ пошаговые вычисления по умолчанию идут в
+    // СБРАСЫВАЕМУЮ арену. Постоянная память доступна только как `c.main`
+    // (парс вывода, таблицы, `copyToMain`). Класс утечек закрыт архитектурно.
+    c.arena = c.scratch.allocator();
     defer c.scratch.deinit();
     // ДЕФЕКТ #344: определения `define-fun` из шапки SMT — чтобы раскрывать
     // вызовы при сопоставлении с контрактом (Z3 в выводе подставляет тела).
