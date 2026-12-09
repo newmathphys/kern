@@ -1382,14 +1382,14 @@ fn sexpKey(c: *const Ctx, e: Sexp) ?[]const u8 {
 }
 
 fn mkList1(c: *const Ctx, head: []const u8, x: Sexp) Sexp {
-    const it = c.arena.alloc(Sexp, 2) catch return x;
+    const it = scratchAlloc(c).alloc(Sexp, 2) catch return x;
     it[0] = .{ .atom = head };
     it[1] = x;
     return .{ .items = it };
 }
 
 fn mkList2(c: *const Ctx, head: []const u8, x: Sexp, y: Sexp) Sexp {
-    const it = c.arena.alloc(Sexp, 3) catch return x;
+    const it = scratchAlloc(c).alloc(Sexp, 3) catch return x;
     it[0] = .{ .atom = head };
     it[1] = x;
     it[2] = y;
@@ -1414,7 +1414,7 @@ fn normConn(c: *const Ctx, conn: []const u8, pair: [2]Sexp, neg: bool, depth: u3
 /// Соединить N выражений: flatten + сортировка операндов.
 fn normConnN(c: *const Ctx, conn: []const u8, items: []const Sexp, neg: bool, depth: u32) ?Sexp {
     const real: []const u8 = if (neg) (if (std.mem.eql(u8, conn, "and")) "or" else "and") else conn;
-    var parts = std.array_list.Managed(Keyed).init(c.arena);
+    var parts = std.array_list.Managed(Keyed).init(scratchAlloc(c));
     for (items) |it| {
         const n = boolNorm(c, it, neg, depth + 1) orelse return null;
         if (n.isList() and n.items.len >= 2) {
@@ -1438,7 +1438,7 @@ fn normConnN(c: *const Ctx, conn: []const u8, items: []const Sexp, neg: bool, de
             return std.mem.lessThan(u8, x.key, y.key);
         }
     }.lt);
-    const out = c.arena.alloc(Sexp, parts.items.len + 1) catch return null;
+    const out = scratchAlloc(c).alloc(Sexp, parts.items.len + 1) catch return null;
     out[0] = .{ .atom = real };
     for (parts.items, 0..) |p, i| out[i + 1] = p.e;
     return .{ .items = out };
@@ -1478,8 +1478,8 @@ fn boolNorm(c: *const Ctx, e0: Sexp, neg: bool, depth: u32) ?Sexp {
     if (std.mem.eql(u8, h, "=") and e.items.len == 3) {
         const a = e.items[1];
         const b = e.items[2];
-        var pa = Lin{ .terms = std.array_list.Managed(Term).init(c.arena) };
-        var pb = Lin{ .terms = std.array_list.Managed(Term).init(c.arena) };
+        var pa = Lin{ .terms = std.array_list.Managed(Term).init(scratchAlloc(c)) };
+        var pb = Lin{ .terms = std.array_list.Managed(Term).init(scratchAlloc(c)) };
         if (parseLin(c, a, 1, &pa) and parseLin(c, b, 1, &pb)) {
             return normConn(c, "and", .{ mkCmp(c, ">=", a, b), mkCmp(c, ">=", b, a) }, neg, depth);
         }
