@@ -1376,9 +1376,15 @@ fn writeSexp(w: anytype, e: Sexp) !void {
 }
 
 fn sexpKey(c: *const Ctx, e: Sexp) ?[]const u8 {
-    var b = BufWriter.init(c.arena);
+    // #P0-ПАМЯТЬ (НАЙДЕНО ТОП-5: 208 МБ из одной точки): здесь было `c.arena` —
+    // буфер ключа рос в основной арене и не освобождался. Ключ строится для
+    // СОРТИРОВКИ операндов и живёт один шаг -> scratch. Плюс тот же предел, что
+    // у `canonStr`: при превышении честный `null` (шаг останется доверенным).
+    var b = BufWriter.init(scratchAlloc(c));
     writeSexp(b.writer(), e) catch return null;
-    return b.items();
+    const out = b.items();
+    if (out.len > MAX_CANON_BYTES) return null;
+    return out;
 }
 
 fn mkList1(c: *const Ctx, head: []const u8, x: Sexp) Sexp {
