@@ -1102,7 +1102,17 @@ fn copyToMain(c: *Ctx, e: Sexp) ?Sexp {
     // бит-слайсинге) либо указывают внутрь scratch-буфера, то после
     // `scratchReset` копия читает освобождённую память — и вердикт зависит от
     // раскладки аллокатора. Теперь срез атома тоже дублируется.
-    if (e.atom) |a| return .{ .atom = c.arena.dupe(u8, a) catch return null };
+    if (e.atom) |a| {
+        copy_calls += 1;
+        copy_bytes += a.len + @sizeOf(Sexp);
+        return .{ .atom = c.arena.dupe(u8, a) catch return null };
+    }
+    copy_calls += 1;
+    copy_bytes += e.items.len * @sizeOf(Sexp);
+    if (dbgEnv("KERN_BYTE_STATS") != null and copy_bytes - copy_printed >= 100 * 1024 * 1024) {
+        copy_printed = copy_bytes;
+        dbgPrint("  [BYTES] copyToMain: {d} МБ за {d} вызовов\n", .{ copy_bytes / (1024 * 1024), copy_calls });
+    }
     const out = c.arena.alloc(Sexp, e.items.len) catch return null;
     for (e.items, 0..) |it, i| out[i] = copyToMain(c, it) orelse return null;
     return .{ .items = out };
@@ -5327,6 +5337,11 @@ pub var step_seq: usize = 0;
 pub var col_lets: usize = 0;
 pub var col_abbrev: usize = 0;
 pub var col_stepexpr: usize = 0;
+/// #P0: байты ОСНОВНОЙ арены, ушедшие через `copyToMain`, с периодической
+/// печатью (процесс могут убить по лимиту памяти — итоговая строка не успеет).
+pub var copy_bytes: usize = 0;
+pub var copy_calls: usize = 0;
+var copy_printed: usize = 0;
 
 
 /// Режим освобождения scratch.
@@ -6252,7 +6267,11 @@ fn verifyProofKindInner(
     // ДЕФЕКТ #344: определения `define-fun` из шапки SMT — чтобы раскрывать
     // вызовы при сопоставлении с контрактом (Z3 в выводе подставляет тела).
     if (smt_text.len != 0) loadFunDefs(&c, smt_text);
-    try collect(&c, body.?);
+        if (dbgEnv("KERN_BYTE_STATS") != null) {
+        dbgPrint("  [BYTES] основная арена после разбора: {d} МБ\n",
+            .{ar.queryCapacity() / (1024 * 1024)});
+    }
+try collect(&c, body.?);
     if (dbgEnv("KERN_COLLECT_STATS") != null) {
         dbgPrint("[COLLECT] let-связок {d} | abbrev.put {d} | stepexpr.put {d} | " ++
             "шагов {d} | abbrev.count() {d} | stepexpr.count() {d}\n",
