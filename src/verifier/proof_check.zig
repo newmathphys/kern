@@ -589,55 +589,79 @@ fn strLess(_: void, x: []const u8, y: []const u8) bool {
     return std.mem.lessThan(u8, x, y);
 }
 
+/// ПРЕДЕЛ размера канонической записи (#P0-ПАМЯТЬ, Вариант 3).
+///
+/// ИЗМЕРЕНО: на `QF_BV/add_three.8_bit` каноническая строка терма доходила до
+/// 390 МБ (стектрейс: `canonStr` -> `array_list.append`), и сумма таких строк
+/// давала 4,4 ГБ RSS и 157 с работы. Строка — это ВСПОМОГАТЕЛЬНЫЙ приём для
+/// сравнения AC-форм, поэтому при превышении предела честно отказываемся:
+/// шаг не проходит строковую нормализацию и остаётся ДОВЕРЕННЫМ (не «ок»).
+const MAX_CANON_BYTES: usize = 1024 * 1024;
+
 /// Каноническая (AC-нормальная) запись выражения.
-fn canonStr(c: *const Ctx, e: Sexp) []const u8 {
-    // #P0-ПАМЯТЬ (НАЙДЕНО стектрейсом alloc-обёртки): здесь было `c.arena` —
-    // ОСНОВНАЯ арена, которая не сбрасывается до конца прогона. При росте буфера
-    // (18 -> 27 -> 173 -> 260 -> 390 МБ) КАЖДАЯ реаллокация оставляла старый
-    // буфер в арене навсегда: сумма и давала 4,4 ГБ RSS на файле 1,15 МБ.
-    // Строка живёт ОДИН шаг (её сразу сравнивают), поэтому — scratch.
+/// `null` — запись превысила `MAX_CANON_BYTES` (отказ, а не «равно/не равно»).
+/// Проверка размера стоит ДО каждой вставки, иначе `ArrayList` успел бы
+/// удвоить буфер до сотен мегабайт ещё до срабатывания предела.
+fn canonStr(c: *const Ctx, e: Sexp) ?[]const u8 {
     var buf = std.array_list.Managed(u8).init(scratchAlloc(c));
     if (e.atom) |a| {
-        buf.appendSlice(a) catch {};
+        if (a.len > MAX_CANON_BYTES) return null;
+        buf.appendSlice(a) catch return null;
         return buf.items;
     }
     if (e.items.len == 0) {
-        buf.appendSlice("()") catch {};
+        buf.appendSlice("()") catch return null;
         return buf.items;
     }
     const h = e.items[0].atom orelse "";
     if (std.mem.eql(u8, h, "or") or std.mem.eql(u8, h, "and")) {
         var kids = std.array_list.Managed(Sexp).init(c.arena);
         flattenAc(e, h, &kids);
-        var strs = std.array_list.Managed([]const u8).init(c.arena);
-        for (kids.items) |k| strs.append(canonStr(c, k)) catch {};
-        std.mem.sort([]const u8, strs.items, {}, strLess);
-        buf.append('(') catch {};
-        buf.appendSlice(h) catch {};
-        for (strs.items) |s| {
-            buf.append(' ') catch {};
-            buf.appendSlice(s) catch {};
+        var strs = std.array_list.Managed([]const u8).init(scratchAlloc(c));
+        for (kids.items) |k| {
+            const ks = canonStr(c, k) orelse return null;
+            strs.append(ks) catch return null;
         }
-        buf.append(')') catch {};
+        std.mem.sort([]const u8, strs.items, {}, strLess);
+        buf.append('(') catch return null;
+        buf.appendSlice(h) catch return null;
+        for (strs.items) |s| {
+            if (buf.items.len + s.len + 2 > MAX_CANON_BYTES) return null;
+            buf.append(' ') catch return null;
+            buf.appendSlice(s) catch return null;
+        }
+        buf.append(')') catch return null;
         return buf.items;
     }
-    buf.append('(') catch {};
-    buf.appendSlice(h) catch {};
+    buf.append('(') catch return null;
+    buf.appendSlice(h) catch return null;
     for (e.items[1..]) |ch| {
-        buf.append(' ') catch {};
-        buf.appendSlice(canonStr(c, ch)) catch {};
+        const cs = canonStr(c, ch) orelse return null;
+        if (buf.items.len + cs.len + 2 > MAX_CANON_BYTES) return null;
+        buf.append(' ') catch return null;
+        buf.appendSlice(cs) catch return null;
     }
-    buf.append(')') catch {};
+    buf.append(')') catch return null;
     return buf.items;
 }
 
 /// Дополнение с точностью до AC: `a` и `(not b)` равны по модулю `or`/`and`.
 fn isComplementAc(c: *const Ctx, a: Sexp, b: Sexp) bool {
     if (asNot(a)) |inner| {
-        if (std.mem.eql(u8, canonStr(c, inner), canonStr(c, b))) return true;
+        // Отказ нормализации (`null` — слишком большой терм) = шаг НЕ «ок»:
+        // честно возвращаем false, и шаг остаётся доверенным.
+        if (canonStr(c, inner)) |ci| {
+            if (canonStr(c, b)) |cb| {
+                if (std.mem.eql(u8, ci, cb)) return true;
+            }
+        }
     }
     if (asNot(b)) |inner| {
-        if (std.mem.eql(u8, canonStr(c, inner), canonStr(c, a))) return true;
+        if (canonStr(c, inner)) |ci2| {
+            if (canonStr(c, a)) |ca| {
+                if (std.mem.eql(u8, ci2, ca)) return true;
+            }
+        }
     }
     return false;
 }
