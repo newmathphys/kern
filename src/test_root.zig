@@ -25,6 +25,7 @@ test {
     _ = @import("verifier/theory_cli.zig");
     _ = @import("verifier/proof_check.zig");
     _ = @import("verifier/dag_pool.zig"); // Hash-Consing: канонизация DAG (Шаг 1)
+    _ = @import("verifier/dag_lower.zig"); // Шаг 2: потоковый lowerSexpToDag
     _ = @import("verifier/model_extract.zig");
     _ = @import("verifier/array_theory.zig");
     _ = @import("verifier/chc.zig");

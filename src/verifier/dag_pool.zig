@@ -76,6 +76,8 @@ pub const DagPool = struct {
     /// Буфер подписи (переиспользуется, наружу не отдаётся).
     sig_buf: std.array_list.Managed(u8),
     atoms: std.StringHashMap(NodeId),
+    /// Суммарный объём канонических подписей (уникальных узлов).
+    key_bytes: usize = 0,
 
     pub fn init(alloc: std.mem.Allocator) DagPool {
         return .{
@@ -182,6 +184,7 @@ pub const DagPool = struct {
         try self.nodes.append(n);
 
         const key = try self.keys.allocator().dupe(u8, self.sig_buf.items);
+        self.key_bytes += key.len;
         try self.index.put(key, id);
         return id;
     }
