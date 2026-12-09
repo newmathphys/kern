@@ -1093,7 +1093,13 @@ fn expand(c: *const Ctx, e: Sexp, depth: u32) Sexp {
 /// Глубоко скопировать раскрытый терм из scratch-арены в основную.
 /// Нужно только для значений, которые переживают шаг (abbrev/defs).
 fn copyToMain(c: *Ctx, e: Sexp) ?Sexp {
-    if (e.atom != null) return e;
+    // ДЕФЕКТ P0 (третья точка того же класса): атомы возвращались КАК ЕСТЬ.
+    // Дерево копировалось в основную арену, но СРЕЗ `atom` оставался в scratch.
+    // Если байты атома синтезированы в scratch (`allocPrint` при упрощении или
+    // бит-слайсинге) либо указывают внутрь scratch-буфера, то после
+    // `scratchReset` копия читает освобождённую память — и вердикт зависит от
+    // раскладки аллокатора. Теперь срез атома тоже дублируется.
+    if (e.atom) |a| return .{ .atom = c.arena.dupe(u8, a) catch return null };
     const out = c.arena.alloc(Sexp, e.items.len) catch return null;
     for (e.items, 0..) |it, i| out[i] = copyToMain(c, it) orelse return null;
     return .{ .items = out };
@@ -5312,6 +5318,8 @@ pub var ur_collect: bool = false;
 
 /// #P0-ДИАГНОСТИКА: пошаговый след провалов (`KERN_STEP_TRACE=1`).
 pub var step_trace: bool = false;
+/// #P0: номер ОБРАБОТАННОГО шага (для точной локализации расхождения).
+pub var step_seq: usize = 0;
 
 /// Режим освобождения scratch. По умолчанию `.free_all` (детектор UAF),
 /// `KERN_SCRATCH=retain` возвращает старое поведение БЕЗ пересборки — так
@@ -6083,7 +6091,7 @@ fn markTrusted(v: *ProofVerdict, rule: []const u8, st: Sexp) void {
     // (13 458 против 12 579), поэтому первая разошедшаяся строка двух прогонов
     // (`reset(.free_all)` против `reset(.retain_capacity)`) и есть тот шаг, где
     // решение зависит от содержимого памяти scratch.
-    if (step_trace) dbgPrint("[MISS {d}] {s}\n", .{ v.trusted_steps, rule });
+    if (step_trace) dbgPrint("[MISS {d} @{d}] {s}\n", .{ v.trusted_steps, step_seq, rule });
     if (dbgEnv("KERN_DEBUG_TRUSTED") != null) {
         dbgPrint("[dbg-trusted] #{d} {s} :: ", .{ v.trusted_steps, rule });
         dumpSexp(st);
@@ -6228,7 +6236,9 @@ fn verifyProofKindInner(
     // `intro-def` (шаг #1), поэтому карту определений надо заполнить ДО обхода.
     // ЗВУЧНО: определение записывается только если сам структурный чек
     // `intro-def` прошёл (свежее имя + две клаузы определения `ite`).
+    step_seq = 0;
     for (c.steps.items) |st| {
+        step_seq += 1;
         if (st.headAtom()) |h| {
             if (std.mem.eql(u8, h, "intro-def")) {
                 _ = verifyIntroDef(&c, st);
