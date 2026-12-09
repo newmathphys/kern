@@ -2378,7 +2378,15 @@ fn registerLocalDef(c: *Ctx, st: Sexp) bool {
     if (occurs(nm, t.items[2])) return false; // (c) цикл
     if (nameInInputAsserts(c, nm)) return false; // (b) символ исходной формулы
     const rhs = copyToMain(c, t.items[2]) orelse return false;
-    c.abbrev.put(nm, rhs) catch return false;
+    // ДЕФЕКТ P0 (НАЙДЕН по расхождению free/retain на шаге №295): ключ `nm` —
+    // это СРЕЗ ВНУТРИ `t`, а `t` получен из `expand`, то есть лежит в SCRATCH.
+    // Значение (`rhs`) в основную арену копировалось, а КЛЮЧ — нет. После
+    // `scratchReset` таблица хранила срез в освобождённой памяти, и `abbrev.get`
+    // сравнивал имена с мусором: при `retain_capacity` байты были целы
+    // (определения находились), при `free_all` — затёрты, и те же шаги уходили
+    // в доверенные. Отсюда 13 458 против 12 579 на ОДНОМ замороженном выводе.
+    const nm_owned = c.arena.dupe(u8, nm) catch return false;
+    c.abbrev.put(nm_owned, rhs) catch return false;
     return true;
 }
 
@@ -2730,7 +2738,13 @@ fn verifyIntroDef(c: *Ctx, st: Sexp) bool {
     const cond = copyToMain(c, p.cond) orelse return false;
     const aa = copyToMain(c, p.a) orelse return false;
     const bb = copyToMain(c, p.b) orelse return false;
-    c.defs.put(p.z, .{ .cond = cond, .a = aa, .b = bb }) catch {};
+    // ДЕФЕКТ P0 (второй того же класса, найден после первого фикса): ключ `p.z`
+    // пришёл из `t` = `expand(...)`, то есть из SCRATCH, и уходил в `c.defs`
+    // КАК ЕСТЬ — тогда как значения копировались в основную арену. После
+    // `scratchReset` ключ указывал в освобождённую память, и поиск определения
+    // сравнивал имя с мусором.
+    const z_owned = c.arena.dupe(u8, p.z) catch return false;
+    c.defs.put(z_owned, .{ .cond = cond, .a = aa, .b = bb }) catch {};
     return true;
 }
 
