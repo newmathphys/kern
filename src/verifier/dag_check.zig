@@ -92,6 +92,8 @@ pub const DagCheck = struct {
     undo: std.array_list.Managed(Undo),
     steps: std.array_list.Managed(Step),
     prem: std.array_list.Managed(StepId),
+    mark: []i8 = &.{},
+    dirty: std.array_list.Managed(NodeId),
 
     // --- статистика разбора (для отчёта пункта 1) ---
     pub var unresolved_refs: usize = 0;
@@ -108,6 +110,7 @@ pub const DagCheck = struct {
             .undo = std.array_list.Managed(Undo).init(alloc),
             .steps = std.array_list.Managed(Step).init(alloc),
             .prem = std.array_list.Managed(StepId).init(alloc),
+            .dirty = std.array_list.Managed(NodeId).init(alloc),
         };
     }
 
@@ -119,6 +122,8 @@ pub const DagCheck = struct {
         self.undo.deinit();
         self.steps.deinit();
         self.prem.deinit();
+        self.dirty.deinit();
+        if (self.mark.len != 0) self.alloc.free(self.mark);
     }
 
     pub fn stepCount(self: *const DagCheck) usize {
@@ -332,11 +337,124 @@ pub const DagCheck = struct {
             },
         }
     }
+    /// Метки истинности по УЗЛАМ (только позитивные атомы): +1 истина, -1 ложь,
+    /// 0 — неизвестно. Размер = pool.len() (в этом выводе 5 720 байт -> L1).
+    /// Список ИЗМЕНЁННЫХ индексов: сброс без `memset` на весь массив.
+
+    pub const Verdict = enum { proven, unverified };
+
+    /// Выделить метки под текущий размер пула (вызывать ПОСЛЕ `build`).
+    pub fn initMarks(self: *DagCheck) !void {
+        self.mark = try self.alloc.alloc(i8, self.pool.len());
+        @memset(self.mark, 0);
+        self.dirty.clearRetainingCapacity();
+    }
+
+    fn resetMarks(self: *DagCheck) void {
+        for (self.dirty.items) |i| self.mark[i] = 0;
+        self.dirty.clearRetainingCapacity();
+    }
+
+    const NormLit = struct { atom: NodeId, pos: bool };
+
+    /// Литерал -> (атом, полярность). `not(not x)` уже схлопнут пулом,
+    /// поэтому глубже одного уровня `not` разбора не требуется.
+    fn normLit(self: *const DagCheck, lit: NodeId) NormLit {
+        if (self.pool.node(lit).tag == .not) {
+            return .{ .atom = self.pool.argSlice(lit)[0], .pos = false };
+        }
+        return .{ .atom = lit, .pos = true };
+    }
+
+    /// Присвоить литералу значение `truth`. Возвращает true при ПРОТИВОРЕЧИИ.
+    fn setLit(self: *DagCheck, lit: NodeId, truth: bool) bool {
+        const n = self.normLit(lit);
+        const v: i8 = if (n.pos == truth) 1 else -1;
+        const cur = self.mark[n.atom];
+        if (cur == -v) return true; // уже противоположное -> противоречие
+        if (cur == v) return false;
+        self.mark[n.atom] = v;
+        self.dirty.append(n.atom) catch {};
+        return false;
+    }
+
+    /// Раскрыть клаузу в литералы: `(or a b …)` -> args, иначе сам литерал.
+    /// Атом `false` — ПУСТАЯ клауза (литералов нет).
+    fn clauseLits(self: *const DagCheck, node: NodeId, out: *std.array_list.Managed(NodeId)) !void {
+        const nd = self.pool.node(node);
+        if (nd.tag == .or_) {
+            try out.appendSlice(self.pool.argSlice(node));
+            return;
+        }
+        if (nd.tag == .atom and std.mem.eql(u8, self.pool.nameOf(node), "false")) return;
+        try out.append(node);
+    }
+
+    /// RUP: доказать, что заключение шага следует из его посылок.
+    /// ЗВУЧНОСТЬ: если единичное распространение даёт противоречие, клауза
+    /// выводима; порядок посылок не важен (в отличие от «юнит-резолюции по позициям»).
+    pub fn rupStep(self: *DagCheck, sid: StepId) !Verdict {
+        const st = self.steps.items[sid];
+        self.resetMarks();
+
+        var lits = std.array_list.Managed(NodeId).init(self.alloc);
+        defer lits.deinit();
+
+        // Отрицаем заключение: каждый его литерал становится ложным.
+        try self.clauseLits(st.concl, &lits);
+        for (lits.items) |l| {
+            if (self.setLit(l, false)) return .proven; // заключение само себе противоречит
+        }
+        lits.clearRetainingCapacity();
+
+        // Посылки: пустая клауза среди них -> противоречие сразу.
+        const prem = self.prem.items[st.prem_start .. st.prem_start + st.prem_len];
+        for (prem) |p| {
+            const pc = self.steps.items[p].concl;
+            const nd = self.pool.node(pc);
+            if (nd.tag == .atom and std.mem.eql(u8, self.pool.nameOf(pc), "false")) return .proven;
+        }
+
+        // Единичное распространение до неподвижной точки.
+        var changed = true;
+        while (changed) {
+            changed = false;
+            for (prem) |p| {
+                const pc = self.steps.items[p].concl;
+                lits.clearRetainingCapacity();
+                try self.clauseLits(pc, &lits);
+                if (lits.items.len == 0) continue;
+                var unknown: ?NodeId = null;
+                var unknown_n: usize = 0;
+                var all_false = true;
+                for (lits.items) |l| {
+                    const n = self.normLit(l);
+                    const m = self.mark[n.atom];
+                    const val: i8 = if (m == 0) 0 else if (n.pos) m else -m;
+                    if (val == 0) {
+                        unknown_n += 1;
+                        unknown = l;
+                        all_false = false;
+                    } else if (val > 0) {
+                        all_false = false;
+                    }
+                }
+                if (all_false) return .proven; // все литералы ложны -> противоречие
+                if (unknown_n == 1) {
+                    const u = unknown.?;
+                    if (self.setLit(u, true)) return .proven;
+                    changed = true;
+                }
+            }
+        }
+        return .unverified;
+    }
 };
 
 // ===========================================================================
-//  ТЕСТЫ ПУНКТА 1 (входят в `zig build test`)
+//  ТЕСТЫ (пункты 1-2): входят в `zig build test`
 // ===========================================================================
+
 
 const testing = std.testing;
 
@@ -422,6 +540,61 @@ test "STEP: census считает шаги по правилам" {
     try testing.expectEqual(@as(?usize, 1), m.get("trans"));
 }
 
+// ===== RUP: двусторонний контроль (положительный + ДВА саботажа) =====
+
+test "RUP: unit-resolution доказывается (or p1 q2), (not p1) |= q2" {
+    const text = "(lemma (hypothesis (or p1 q2)) (hypothesis (not p1)) q2)";
+    var pool = DagPool.init(testing.allocator);
+    pool.text = text;
+    defer pool.deinit();
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(text);
+    try chk.initMarks();
+
+    // шаг 2 — lemma с посылками 0,1 и заключением q2
+    try testing.expectEqual(DagCheck.Verdict.proven, try chk.rupStep(2));
+}
+
+test "RUP-САБОТАЖ 1: выкинута нужная посылка -> НЕ доказано" {
+    const text = "(lemma (hypothesis (or p1 q2)) q2)";
+    var pool = DagPool.init(testing.allocator);
+    pool.text = text;
+    defer pool.deinit();
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(text);
+    try chk.initMarks();
+
+    try testing.expectEqual(DagCheck.Verdict.unverified, try chk.rupStep(1));
+}
+
+test "RUP-САБОТАЖ 2: подменён литерал заключения -> НЕ доказано" {
+    const text = "(lemma (hypothesis (or p1 q2)) (hypothesis (not p1)) r3)";
+    var pool = DagPool.init(testing.allocator);
+    pool.text = text;
+    defer pool.deinit();
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(text);
+    try chk.initMarks();
+
+    try testing.expectEqual(DagCheck.Verdict.unverified, try chk.rupStep(2));
+}
+
+test "RUP: пустая клауза (false) среди посылок доказывает что угодно" {
+    const text = "(lemma (hypothesis false) r3)";
+    var pool = DagPool.init(testing.allocator);
+    pool.text = text;
+    defer pool.deinit();
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(text);
+    try chk.initMarks();
+
+    try testing.expectEqual(DagCheck.Verdict.proven, try chk.rupStep(1));
+}
+
 // ЗАМЕР ПУНКТА 1: сумма шагов обязана сойтись к переписи (18 676).
 // Пропускается без `KERN_DAG_CHECK=<путь>`.
 test "STEP: замер разбора на файле доказательства (KERN_DAG_CHECK)" {
@@ -455,6 +628,39 @@ test "STEP: замер разбора на файле доказательств
     while (it2.next()) |e| {
         std.debug.print("[DAG-CHECK]   {s:<18} {d}\n", .{ e.key_ptr.*, e.value_ptr.* });
     }
+    // ----- ПУНКТ 2: RUP по ВСЕМ шагам -----
+    try chk.initMarks();
+    const proven = try testing.allocator.alloc(bool, chk.stepCount());
+    defer testing.allocator.free(proven);
+    var rup_timer = @import("compat").Timer.start();
+    for (0..chk.stepCount()) |i| {
+        proven[i] = (try chk.rupStep(@intCast(i))) == .proven;
+    }
+    const rup_ms = rup_timer.read() / 1_000_000;
+
+    // сводка по правилам: доказано / не проверено
+    var per = std.StringHashMap([2]usize).init(testing.allocator);
+    defer per.deinit();
+    for (0..chk.stepCount()) |i| {
+        const rule = chk.step(@intCast(i)).rule;
+        const gop = try per.getOrPut(rule);
+        if (!gop.found_existing) gop.value_ptr.* = .{ 0, 0 };
+        if (proven[i]) gop.value_ptr.*[0] += 1 else gop.value_ptr.*[1] += 1;
+    }
+    var tot_p: usize = 0;
+    var tot_u: usize = 0;
+    var pit = per.iterator();
+    while (pit.next()) |e| {
+        tot_p += e.value_ptr.*[0];
+        tot_u += e.value_ptr.*[1];
+    }
+    std.debug.print("[RUP] время {d} мс | ДОКАЗАНО {d} | не проверено {d} | пик RSS {d} МБ | mark {d} байт\n",
+        .{ rup_ms, tot_p, tot_u, lower.vmHwmKb() / 1024, chk.mark.len });
+    var pit2 = per.iterator();
+    while (pit2.next()) |e| {
+        std.debug.print("[RUP]   {s:<18} доказано {d:>6} / не проверено {d:>6}\n", .{ e.key_ptr.*, e.value_ptr.*[0], e.value_ptr.*[1] });
+    }
+
     // Перепись: 18 671 форм правил + 5 mp = 18 676.
     try testing.expectEqual(@as(usize, 18_676), total);
     try testing.expectEqual(@as(usize, 0), DagCheck.unresolved_refs);

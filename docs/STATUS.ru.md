@@ -26,7 +26,7 @@ Can-fail кейсов: **<!-- fact:canfail_cases -->274**, из них у
 | --- | --- |
 | Тесты ядра (Zig) | <!-- fact:core_tests -->471 (463 прошло + 8 пропущено, провалов 0) |
 | Тесты KERN-Next | <!-- fact:next_tests -->53 |
-| Каталог тестов | <!-- fact:catalog -->520 |
+| Каталог тестов | <!-- fact:catalog -->524 |
 | Lean 4 | <!-- fact:lean_theorems -->147 теорем в 8 файлах, 0 sorry |
 | Убито мутаций | <!-- fact:mutation_sites -->1860 / 1860 в 21 файлах |
 | Кросс-архитектура | <!-- fact:cross_arch_passed -->443 прошло / <!-- fact:cross_arch_skipped -->8 пропущено / 0 провалов |

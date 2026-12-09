@@ -385,7 +385,7 @@ test "LOWER: замер на файле доказательства (KERN_DAG_M
 
 /// Пик RSS процесса (`VmHWM`) в КБ; 0, если /proc недоступен.
 /// `readFileAlloc` здесь НЕ годится: у файлов в /proc размер 0.
-fn vmHwmKb() usize {
+pub fn vmHwmKb() usize {
     var buf: [8192]u8 = undefined;
     const io = @import("compat").io();
     const f = std.Io.Dir.openFileAbsolute(io, "/proc/self/status", .{}) catch return 0;
