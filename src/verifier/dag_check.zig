@@ -1555,7 +1555,7 @@ pub fn runProof(
         for (0..chk.stepCount()) |i| {
             if (proven[i]) continue;
             const st = chk.step(@intCast(i));
-            if (!std.mem.eql(u8, st.rule, "rewrite") and !std.mem.eql(u8, st.rule, "not-or-elim")) continue;
+            if (!std.mem.eql(u8, st.rule, "rewrite") and !std.mem.eql(u8, st.rule, "not-or-elim") and !std.mem.eql(u8, st.rule, "intro-def")) continue;
             std.debug.print("  [DUMP] шаг {d} {s}: ", .{ i, st.rule });
             if (std.mem.eql(u8, st.rule, "rewrite")) {
                 if (chk.asEqPublic(st.concl)) |pr| {
@@ -1577,7 +1577,7 @@ pub fn runProof(
                 }
             } else {
                 std.debug.print("concl=", .{});
-                chk.dumpNode(st.concl, 2);
+                chk.dumpNode(st.concl, 3);
                 const pr = chk.premOf(@intCast(i));
                 if (pr.len > 0) {
                     std.debug.print("  prem=", .{});
