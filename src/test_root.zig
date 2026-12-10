@@ -26,7 +26,8 @@ test {
     _ = @import("verifier/proof_check.zig");
     _ = @import("verifier/dag_pool.zig"); // Hash-Consing: канонизация DAG (Шаг 1)
     _ = @import("verifier/dag_lower.zig"); // Шаг 2: потоковый lowerSexpToDag
-    _ = @import("verifier/dag_check.zig"); // Шаг 3, п.1: @x-резолвинг в записи шагов
+    _ = @import("verifier/dag_check.zig");
+    _ = @import("verifier/fm_solver.zig"); // Фурье—Моцкин: изолированный солвер (4 саботаж-теста) // Шаг 3, п.1: @x-резолвинг в записи шагов
     _ = @import("verifier/model_extract.zig");
     _ = @import("verifier/array_theory.zig");
     _ = @import("verifier/chc.zig");
