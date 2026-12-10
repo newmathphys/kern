@@ -1773,6 +1773,48 @@ pub const DagCheck = struct {
         return .proven;
     }
 
+    /// Противоречивы ли ПОСЫЛКИ шага (юнит-пропагация до пустой клаузы).
+    /// Нужно стенду: если посылки несовместны, то `false` и `not(X)` следуют
+    /// ЗАКОННО, и мутации «заключение -> false / not X» вакуумны (не дыра).
+    fn premisesUnsat(self: *DagCheck, sid: StepId) anyerror!bool {
+        const st = self.steps.items[sid];
+        const prem = self.prem.items[st.prem_start .. st.prem_start + st.prem_len];
+        self.resetMarks();
+        var lits = std.array_list.Managed(NodeId).init(self.alloc);
+        defer lits.deinit();
+        for (prem) |p| {
+            if (self.isAtomName(self.conclOf(p), "false")) return true;
+        }
+        var changed = true;
+        while (changed) {
+            changed = false;
+            for (prem) |p| {
+                lits.clearRetainingCapacity();
+                try self.clauseLits(self.conclOf(p), &lits);
+                if (lits.items.len == 0) continue;
+                var unknown: ?NodeId = null;
+                var cnt: usize = 0;
+                var all_false = true;
+                for (lits.items) |L| {
+                    const n = self.normLit(L);
+                    const m = self.mark[n.atom];
+                    const val: i8 = if (m == 0) 0 else if (n.pos) m else -m;
+                    if (val == 0) {
+                        cnt += 1;
+                        unknown = L;
+                        all_false = false;
+                    } else if (val > 0) all_false = false;
+                }
+                if (all_false) return true;
+                if (cnt == 1) {
+                    if (self.setLit(unknown.?, true)) return true;
+                    changed = true;
+                }
+            }
+        }
+        return false;
+    }
+
     /// Диспетчер: структурные правила — микросекунды, остальное — RUP.
     /// `hypothesis`/`asserted` НЕ проверяются: нужен набор ассерций.
     pub fn verifyStep(self: *DagCheck, sid: StepId) anyerror!Verdict {
@@ -2742,6 +2784,7 @@ test "MUT: стенд a8 (KERN_MUT_A8)" {
     var tried: usize = 0;
     var accepted: usize = 0;
     var skipped: usize = 0;
+    var vac_cnt: usize = 0;
     var accept_kind = std.array_list.Managed(usize).init(a);
     defer accept_kind.deinit();
     var accept_log = std.array_list.Managed(StepId).init(a);
@@ -2749,8 +2792,12 @@ test "MUT: стенд a8 (KERN_MUT_A8)" {
 
     for ([2]*std.array_list.Managed(StepId){ &exact, &sub }) |lst| {
         for (lst.items) |sid| {
+            // Посылки противоречивы => `false`/`not X` следуют ЗАКОННО:
+            // мутации 1-2 на таком шаге вакуумны (не дыра).
+            const vacuous = try chk.premisesUnsat(sid);
+            if (vacuous) vac_cnt += 1;
             // --- мутация 1: выкинуть литерал (одиночный -> false) ---
-            {
+            if (!vacuous) {
                 const orig = chk.steps.items[sid];
                 defer chk.steps.items[sid] = orig;
                 const c = chk.step(sid).concl;
@@ -2763,6 +2810,8 @@ test "MUT: стенд a8 (KERN_MUT_A8)" {
                     chk.steps.items[sid].concl = f;
                     mutated = true;
                 }
+                // NO-OP мутация (заключение уже `false` или тот же узел) — не проверка.
+                if (mutated and chk.steps.items[sid].concl == orig.concl) mutated = false;
                 if (!mutated) {
                     skipped += 1;
                 } else {
@@ -2775,7 +2824,7 @@ test "MUT: стенд a8 (KERN_MUT_A8)" {
                 }
             }
             // --- мутация 2: заменить литерал его дополнением ---
-            {
+            if (!vacuous) {
                 const orig = chk.steps.items[sid];
                 defer chk.steps.items[sid] = orig;
                 chk.steps.items[sid].concl = try chk.pool.neg(orig.concl);
@@ -2827,8 +2876,8 @@ test "MUT: стенд a8 (KERN_MUT_A8)" {
     }
 
     std.debug.print(
-        "[MUT] контроль прошёл: {d} (из {d} доказанных UR) | выборка: точное {d} + подклауза {d} | мутаций: {d} | ПРИНЯТО: {d} | пропущено: {d}\n",
-        .{ control_ok, n, exact.items.len, sub.items.len, tried, accepted, skipped },
+        "[MUT] контроль прошёл: {d} (из {d} доказанных UR) | выборка: точное {d} + подклауза {d} | мутаций: {d} | ПРИНЯТО: {d} | пропущено: {d} | вакуумных(противореч. посылки): {d}\n",
+        .{ control_ok, n, exact.items.len, sub.items.len, tried, accepted, skipped, vac_cnt },
     );
     if (false) std.debug.print(
     );
