@@ -155,6 +155,34 @@ pub const DagCheck = struct {
         return best orelse @intCast(n - 1);
     }
 
+    /// Дамп узла: тег, имя (для атома/other) и первые дети (до `depth` уровней).
+    /// Нужен, потому что в ТЕКСТЕ видны `$x53`/`$x159`, а в пуле под ними лежат
+    /// уже развёрнутые формулы — без дампа причину расхождения не увидеть.
+    pub fn dumpNode(self: *const DagCheck, id: NodeId, depth: u8) void {
+        const nd = self.pool.node(id);
+        const nm = switch (nd.tag) {
+            .atom => self.pool.nameOf(id),
+            .other => if (nd.arg_len > 0) self.pool.nameOf(self.pool.argSlice(id)[0]) else "?",
+            else => "",
+        };
+        std.debug.print("#{d}:{s}{s}{s}", .{
+            id, @tagName(nd.tag), if (nm.len > 0) ":" else "", nm,
+        });
+        if (depth == 0) return;
+        const ar = self.pool.argSlice(id);
+        if (ar.len == 0) return;
+        std.debug.print("(", .{});
+        for (ar, 0..) |a, i| {
+            if (i > 0) std.debug.print(" ", .{});
+            if (i >= 3) {
+                std.debug.print("…+{d}", .{ar.len - 3});
+                break;
+            }
+            self.dumpNode(a, depth - 1);
+        }
+        std.debug.print(")", .{});
+    }
+
     /// Эффективное заключение: вычисленное (если есть), иначе разобранное.
     pub fn conclOf(self: *const DagCheck, id: StepId) NodeId {
         const st = self.steps.items[id];
@@ -380,9 +408,11 @@ pub const DagCheck = struct {
         return nd.tag == .atom and std.mem.eql(u8, self.pool.nameOf(id), name);
     }
 
-    const Pair = struct { l: NodeId, r: NodeId };
+    pub const Pair = struct { l: NodeId, r: NodeId };
 
     /// `(= l r)` -> пара; иначе null. Аргументы уже отсортированы пулом.
+    pub fn asEqPublic(self: *const DagCheck, id: NodeId) ?Pair { return self.asEq(id); }
+
     fn asEq(self: *const DagCheck, id: NodeId) ?Pair {
         const nd = self.pool.node(id);
         if (nd.tag != .eq) return null;
@@ -930,6 +960,33 @@ pub fn runProof(
         .step => |sid| sum.concludes_false = chk.isAtomName(chk.step(sid).concl, "false"),
         .term => |tid| sum.concludes_false = chk.isAtomName(tid, "false"),
     };
+    // ДАМП структуры пула для непроверенных шагов (KERN_DAG_DUMP=1).
+    if (@import("compat").envVar("KERN_DAG_DUMP") != null) {
+        for (0..chk.stepCount()) |i| {
+            if (proven[i]) continue;
+            const st = chk.step(@intCast(i));
+            if (!std.mem.eql(u8, st.rule, "rewrite") and !std.mem.eql(u8, st.rule, "not-or-elim")) continue;
+            std.debug.print("  [DUMP] шаг {d} {s}: ", .{ i, st.rule });
+            if (std.mem.eql(u8, st.rule, "rewrite")) {
+                if (chk.asEqPublic(st.concl)) |pr| {
+                    std.debug.print("lhs=", .{});
+                    chk.dumpNode(pr.l, 2);
+                    std.debug.print("  rhs=", .{});
+                    chk.dumpNode(pr.r, 2);
+                } else std.debug.print("не (= …)", .{});
+            } else {
+                std.debug.print("concl=", .{});
+                chk.dumpNode(st.concl, 2);
+                const pr = chk.premOf(@intCast(i));
+                if (pr.len > 0) {
+                    std.debug.print("  prem=", .{});
+                    chk.dumpNode(chk.conclOf(pr[0]), 2);
+                }
+            }
+            std.debug.print("\n", .{});
+        }
+    }
+
     // Разбивка по правилам (нужна, чтобы видеть, ЧТО мешает `unverified == 0`).
     if (@import("compat").envVar("KERN_DAG_DETAIL") != null) {
         var per = std.StringHashMap([2]usize).init(alloc);
