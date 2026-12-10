@@ -105,13 +105,42 @@ pub const DagCheck = struct {
     /// Ассерции исходной формулы (для свежести имён intro-def).
     asserts: ?*const std.AutoHashMap(NodeId, void) = null,
     /// Имена, уже введённые intro-def (повторный ввод запрещён).
-    intro_names: std.AutoHashMap(NodeId, void),
+    defs: std.AutoHashMap(NodeId, NodeId),
     mark: []i8 = &.{},
     dirty: std.array_list.Managed(NodeId),
 
     // --- статистика разбора (для отчёта пункта 1) ---
     pub var unresolved_refs: usize = 0;
     pub var max_depth: usize = 0;
+
+    fn substDefs(self: *DagCheck, node: NodeId, memo: *std.AutoHashMap(NodeId, NodeId)) anyerror!NodeId {
+        if (self.defs.get(node)) |d| return d;
+        if (memo.get(node)) |m| return m;
+        const nd = self.pool.node(node);
+        if (nd.tag == .atom) return node;
+        const ar = self.pool.argSlice(node);
+        if (ar.len == 0) return node;
+        var na = std.array_list.Managed(NodeId).init(self.alloc);
+        defer na.deinit();
+        var changed = false;
+        for (ar) |a2| {
+            const r = try self.substDefs(a2, memo);
+            if (r != a2) changed = true;
+            try na.append(r);
+        }
+        var out = node;
+        if (changed) {
+            out = if (nd.tag == .not and na.items.len == 1) try self.pool.neg(na.items[0]) else try self.pool.intern(nd.tag, na.items);
+        }
+        try memo.put(node, out);
+        return out;
+    }
+
+    fn substAll(self: *DagCheck, node: NodeId) anyerror!NodeId {
+        var memo = std.AutoHashMap(NodeId, NodeId).init(self.alloc);
+        defer memo.deinit();
+        return self.substDefs(node, &memo);
+    }
 
     pub fn init(alloc: std.mem.Allocator, pool: *DagPool) DagCheck {
         return .{
@@ -125,7 +154,7 @@ pub const DagCheck = struct {
             .steps = std.array_list.Managed(Step).init(alloc),
             .prem = std.array_list.Managed(StepId).init(alloc),
             .dirty = std.array_list.Managed(NodeId).init(alloc),
-            .intro_names = std.AutoHashMap(NodeId, void).init(alloc),
+            .defs = std.AutoHashMap(NodeId, NodeId).init(alloc),
         };
     }
 
@@ -138,7 +167,7 @@ pub const DagCheck = struct {
         self.steps.deinit();
         self.prem.deinit();
         self.dirty.deinit();
-        self.intro_names.deinit();
+        self.defs.deinit();
         if (self.mark.len != 0) self.alloc.free(self.mark);
     }
 
@@ -856,6 +885,11 @@ pub const DagCheck = struct {
         const concl = self.steps.items[sid].concl;
         const p = self.asEq(concl) orelse return .unverified;
         if (p.l == p.r) return .proven;
+        {   // подстановка определений intro-def; сравнение через semEq
+            const sl = try self.substAll(p.l);
+            const sr = try self.substAll(p.r);
+            if (sl == sr or try self.semEq(sl, sr)) return .proven;
+        }
         if (try self.semEq(p.l, p.r)) return .proven;
         if (try self.foldBool(p.l) == try self.foldBool(p.r)) return .proven;
         // Булева эквивалентность по таблице истинности (de Morgan, дистрибутивность
@@ -1424,13 +1458,47 @@ pub const DagCheck = struct {
         const opp = (try self.oppositeCmp(conds[0], conds[1])) or
             self.isNotOf(conds[0], conds[1]) or self.isNotOf(conds[1], conds[0]);
         if (!opp) return .unverified;
+        // ПРИБОР intro-def (KERN_ID_DBG=1): условия, ветви и порядок — до любой правки.
+        if (@import("compat").envVar("KERN_ID_DBG") != null) {
+            const nm = self.pool.nameOf(n);
+            std.debug.print("  [ID-DBG] sid={d} n={d}({s}) cond0={d} cond1={d} x0={d} x1={d}\n", .{
+                sid, n, nm, conds[0], conds[1], x[0], x[1],
+            });
+            std.debug.print("  [ID-DBG]   cond0 dump: ", .{});
+            self.dumpNode(conds[0], 1);
+            std.debug.print("\n  [ID-DBG]   cond1 dump: ", .{});
+            self.dumpNode(conds[1], 1);
+            std.debug.print("\n  [ID-DBG]   x0=", .{});
+            self.dumpNode(x[0], 1);
+            std.debug.print("  x1=", .{});
+            self.dumpNode(x[1], 1);
+            std.debug.print("\n", .{});
+        }
         if (self.occurs(n, conds[0], 0) or self.occurs(n, conds[1], 0) or
             self.occurs(n, x[0], 0) or self.occurs(n, x[1], 0)) return .unverified;
         if (self.asserts) |as| {
             if (as.contains(n)) return .unverified;
         }
-        if (self.intro_names.contains(n)) return .unverified;
-        try self.intro_names.put(n, {});
+        if (self.defs.get(n) != null) return .unverified;
+        // ВАЖНО: сентинелом `0` пользоваться НЕЛЬЗЯ — NodeId 0 валиден (атом `a`),
+        // из-за этого извлечение ite ВСЕГДА падало (найдено прибором KERN_ID_DBG).
+        var c_pos: ?NodeId = null;
+        var t_val: ?NodeId = null;
+        var e_val: ?NodeId = null;
+        for (0..2) |k| {
+            const cond = conds[k];
+            if (self.pool.node(cond).tag == .not) {
+                c_pos = self.pool.argSlice(cond)[0];
+                e_val = x[k]; // при ИСТИННОМ c
+            } else {
+                c_pos = cond;
+                t_val = x[k]; // при ЛОЖНОМ c
+            }
+        }
+        if (c_pos != null and t_val != null and e_val != null) {
+            const ite_node = try self.pool.intern(.ite, &[_]NodeId{ c_pos.?, e_val.?, t_val.? });
+            try self.defs.put(n, ite_node);
+        }
         return .proven;
     }
 
@@ -1695,7 +1763,15 @@ pub fn runProof(
     const proven = try alloc.alloc(bool, chk.stepCount());
     defer alloc.free(proven);
     for (0..chk.stepCount()) |i| {
+        if (!std.mem.eql(u8, chk.step(@intCast(i)).rule, "intro-def")) continue;
+        proven[i] = (try chk.verifyStep(@intCast(i))) == .proven;
+    }
+    for (0..chk.stepCount()) |i| {
         const sid: StepId = @intCast(i);
+        if (std.mem.eql(u8, chk.step(sid).rule, "intro-def")) {
+            if (proven[i]) sum.proven += 1 else sum.unverified += 1;
+            continue;
+        }
         const has_asserts = asserted != null and std.mem.eql(u8, chk.step(sid).rule, "asserted");
         const v: DagCheck.Verdict = if (has_asserts and asserted.?.contains(chk.step(sid).concl))
             .proven
