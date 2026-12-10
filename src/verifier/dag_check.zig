@@ -1773,6 +1773,68 @@ pub const DagCheck = struct {
         return .proven;
     }
 
+    /// ОРАКУЛ (независимый от checkUnitRes): следует ли `concl` из посылок шага?
+    /// Проверяется через Фурье—Моцкина: посылки ∧ ¬concl невыполнимо.
+    /// true  -> заключение ДЕЙСТВИТЕЛЬНО следует (мутация была законной);
+    /// false -> не удалось подтвердить (возможна дыра ЛИБО вне линейного фрагмента).
+    fn entailsFM(self: *DagCheck, sid: StepId, concl: NodeId) anyerror!bool {
+        const st = self.steps.items[sid];
+        const prem = self.prem.items[st.prem_start .. st.prem_start + st.prem_len];
+        var arena = std.heap.ArenaAllocator.init(self.alloc);
+        defer arena.deinit();
+        const aa = arena.allocator();
+        var ineqs = std.array_list.Managed(fm.Ineq).init(self.alloc);
+        defer ineqs.deinit();
+        for (prem) |p| {
+            var lits = std.array_list.Managed(NodeId).init(self.alloc);
+            defer lits.deinit();
+            try self.clauseLits(self.conclOf(p), &lits);
+            if (lits.items.len != 1) return false; // дизъюнкция — вне фрагмента
+            if (!try self.litToIneqFM(aa, lits.items[0], false, &ineqs)) return false;
+        }
+        if (!try self.litToIneqFM(aa, concl, true, &ineqs)) return false; // ¬concl
+        if (ineqs.items.len == 0) return false;
+        return (try fm.unsat(self.alloc, ineqs.items)) == .contradiction;
+    }
+
+    /// Литерал -> Ineq в виде `Σk·x + c <= 0` (strict для `<`).
+    fn litToIneqFM(self: *DagCheck, arena: std.mem.Allocator, lit: NodeId, negated: bool, out: *std.array_list.Managed(fm.Ineq)) anyerror!bool {
+        var node = lit;
+        var neg = negated;
+        if (self.pool.node(node).tag == .not) {
+            node = self.pool.argSlice(node)[0];
+            neg = !neg;
+        }
+        const c = self.cmpParts(node) orelse return false;
+        var lhs: NodeId = c.a;
+        var rhs: NodeId = c.b;
+        var strict = false;
+        if (std.mem.eql(u8, c.name, ">=")) {
+            lhs = c.b;
+            rhs = c.a;
+        } else if (std.mem.eql(u8, c.name, "<")) {
+            strict = true;
+        } else if (std.mem.eql(u8, c.name, ">")) {
+            lhs = c.b;
+            rhs = c.a;
+            strict = true;
+        } else if (!std.mem.eql(u8, c.name, "<=")) return false;
+        if (neg) {
+            const t = lhs;
+            lhs = rhs;
+            rhs = t;
+            strict = !strict;
+        }
+        var f = LinForm.init(self.alloc);
+        defer f.deinit();
+        if (!try self.linBuild(lhs, 1, &f)) return false;
+        if (!try self.linBuild(rhs, -1, &f)) return false;
+        const terms = try arena.alloc(fm.Term, f.terms.items.len);
+        for (f.terms.items, 0..) |t, i| terms[i] = .{ .v = @intCast(t.v), .k = t.k };
+        try out.append(.{ .terms = terms, .c = f.c, .strict = strict });
+        return true;
+    }
+
     /// Противоречивы ли ПОСЫЛКИ шага (юнит-пропагация до пустой клаузы).
     /// Нужно стенду: если посылки несовместны, то `false` и `not(X)` следуют
     /// ЗАКОННО, и мутации «заключение -> false / not X» вакуумны (не дыра).
@@ -2785,6 +2847,7 @@ test "MUT: стенд a8 (KERN_MUT_A8)" {
     var accepted: usize = 0;
     var skipped: usize = 0;
     var vac_cnt: usize = 0;
+    var legit: usize = 0;
     var accept_kind = std.array_list.Managed(usize).init(a);
     defer accept_kind.deinit();
     var accept_log = std.array_list.Managed(StepId).init(a);
@@ -2817,9 +2880,15 @@ test "MUT: стенд a8 (KERN_MUT_A8)" {
                 } else {
                     tried += 1;
                     if ((try chk.verifyStep(sid)) == .proven) {
-                        accepted += 1;
-                        try accept_log.append(sid);
-                        try accept_kind.append(1);
+                        // ОРАКУЛ: если мутированное заключение ДЕЙСТВИТЕЛЬНО следует
+                        // из посылок (ФМ), это законный вывод, а не дыра.
+                        if (try chk.entailsFM(sid, chk.steps.items[sid].concl)) {
+                            legit += 1;
+                        } else {
+                            accepted += 1;
+                            try accept_log.append(sid);
+                            try accept_kind.append(1);
+                        }
                     }
                 }
             }
