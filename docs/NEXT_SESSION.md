@@ -2250,3 +2250,33 @@ no-op фильтр (110 -> 52), оракул `entailsFM` (написан и пр
 можно считать валидированным (выборочно, 500 шагов, 95% доверие при 0/1524).
 
 ОСТАЛОСЬ ДО ДЕФОЛТА: 6 шагов baseline гейта (56/50/6) -> KERN_DAG_LIST.
+
+### 6 ШАГОВ BASELINE ГЕЙТА РАЗОБРАНЫ (это IEEE-754 и QF_S, не abs.c)
+
+ВАЖНО: 56/50/6 — это фикстура **IEEE-754 (NaN)**, а не abs.c. Отдельно QF_S: 34/27/7.
+
+IEEE-754 (6 непроверенных):
+   2  monotonicity  concl=eq  prem=[1]
+  21  rewrite       and_ vs and_
+  34  rewrite       or_  vs or_
+  36  rewrite       or_  vs or_
+  38  rewrite       or_  vs or_
+  43  def-axiom     concl=or_
+
+QF_S (7 непроверенных):
+   0  rewrite       other vs other
+  10  monotonicity  prem=[]
+  17  rewrite       and_ vs and_
+  18  rewrite       and_ vs and_
+  27  rewrite       atom vs eq
+  28  mp            prem=[27]
+  33  th-lemma      prem=[4,32]
+
+КЛАССЫ: (а) булевы переписывания and_/or_ (де Морган и аналоги) — 6 шагов;
+(б) monotonicity с prem=[] и prem=[1] — формы, отличные от LIA-случая;
+(в) string/FP-специфика: def-axiom над or_ (43), eq над seq-термами (27/28).
+
+РЕШЕНИЕ: это НЕ регресс и НЕ дыра — это граница покрытия движка: LIA (abs) и QF_BV
+(a8) закрыты полностью/валидировано, а QF_S и IEEE-754 требуют правил строк и
+плавающей точки. Честно фиксируем в KNOWN_LIMITATIONS и переключаем дефолт с
+явным перечнем непокрытых теорий (гейт и так называет их «именованным пропуском»).
