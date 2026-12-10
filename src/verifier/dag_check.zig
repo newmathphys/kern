@@ -692,12 +692,98 @@ pub const DagCheck = struct {
         return true;
     }
 
+    // ===== ЧИСТАЯ СЕМАНТИЧЕСКАЯ ЭКВИВАЛЕНТНОСТЬ (read-only) =====
+    // ВАЖНО: НИ ОДНОГО вызова pool.intern. DagPool — хранилище срезов исходного
+    // текста; синтез узлов внутри него ломал инвариант (panic 0xAAAAAAAA).
+    // Здесь только СРАВНЕНИЕ уже существующих узлов.
+
+    fn isNotOf(self: *const DagCheck, id: NodeId, inner: NodeId) bool {
+        return self.pool.node(id).tag == .not and self.pool.argSlice(id)[0] == inner;
+    }
+
+    fn semEq(self: *DagCheck, a: NodeId, b: NodeId) anyerror!bool {
+        if (a == b) return true;
+        // 1) линейная арифметика: (- a) == (* (- 1) a), перестановки сумм
+        if (try self.sameLin(a, b)) return true;
+        // 2) неравенства как одна форма
+        const ia_o = try self.linIneq(a);
+        if (ia_o) |ia_v| {
+            var ia = ia_v;
+            defer ia.f.deinit();
+            const ib_o = try self.linIneq(b);
+            if (ib_o) |ib_v| {
+                var ib = ib_v;
+                defer ib.f.deinit();
+                if (std.mem.eql(u8, ia.name, ib.name) and ia.f.sameAs(&ib.f)) return true;
+            }
+        }
+        const na = self.pool.node(a);
+        const nb = self.pool.node(b);
+        // 3) ite: попарно по ветвям (и со свопом при отрицании условия)
+        if (na.tag == .ite and nb.tag == .ite) {
+            const x = self.pool.argSlice(a);
+            const y = self.pool.argSlice(b);
+            if (x.len == 3 and y.len == 3) {
+                if (try self.semEq(x[0], y[0]) and try self.semEq(x[1], y[1]) and try self.semEq(x[2], y[2])) return true;
+                if ((self.isNotOf(x[0], y[0]) or self.isNotOf(y[0], x[0])) and
+                    try self.semEq(x[1], y[2]) and try self.semEq(x[2], y[1])) return true;
+            }
+        }
+        // 4) (= X Y) <-> (and (>= X Y) (<= X Y)) — ОБЕ ориентации пар
+        const eq_side = self.asEq(a) orelse self.asEq(b);
+        const conj = if (self.asEq(a) != null) b else a;
+        if (eq_side != null and self.pool.node(conj).tag == .and_) {
+            const ar = self.pool.argSlice(conj);
+            if (ar.len == 2) {
+                const e = eq_side.?;
+                const g0 = self.cmpParts(ar[0]) orelse self.cmpParts(ar[1]);
+                const g1 = self.cmpParts(ar[1]) orelse self.cmpParts(ar[0]);
+                if (g0 != null and g1 != null) {
+                    const lo = g0.?;
+                    const hi = g1.?;
+                    const ge_ok = (std.mem.eql(u8, lo.name, ">=") and
+                        ((try self.semEq(lo.a, e.l) and try self.semEq(lo.b, e.r)) or
+                            (try self.semEq(lo.a, e.r) and try self.semEq(lo.b, e.l)))) or
+                        (std.mem.eql(u8, lo.name, "<=") and
+                            ((try self.semEq(lo.a, e.r) and try self.semEq(lo.b, e.l)) or
+                                (try self.semEq(lo.a, e.l) and try self.semEq(lo.b, e.r))));
+                    const le_ok = (std.mem.eql(u8, hi.name, "<=") and
+                        ((try self.semEq(hi.a, e.l) and try self.semEq(hi.b, e.r)) or
+                            (try self.semEq(hi.a, e.r) and try self.semEq(hi.b, e.l)))) or
+                        (std.mem.eql(u8, hi.name, ">=") and
+                            ((try self.semEq(hi.a, e.r) and try self.semEq(hi.b, e.l)) or
+                                (try self.semEq(hi.a, e.l) and try self.semEq(hi.b, e.r))));
+                    if (ge_ok and le_ok) return true;
+                }
+            }
+        }
+        // 5) структурный спуск: тот же тег, то же число аргументов
+        if (na.tag == nb.tag and na.tag != .atom and na.arg_len == nb.arg_len and na.arg_len > 0) {
+            const x = self.pool.argSlice(a);
+            const y = self.pool.argSlice(b);
+            if (x.len == 2 and (na.tag == .eq or na.tag == .and_ or na.tag == .or_)) {
+                if ((try self.semEq(x[0], y[0]) and try self.semEq(x[1], y[1])) or
+                    (try self.semEq(x[0], y[1]) and try self.semEq(x[1], y[0]))) return true;
+            }
+            var all = true;
+            for (x, 0..) |v, i| {
+                if (!try self.semEq(v, y[i])) {
+                    all = false;
+                    break;
+                }
+            }
+            if (all) return true;
+        }
+        return false;
+    }
+
     /// REWRITE: `(= lhs rhs)`. Сначала O(1) сравнение NodeId (AC уже сделана пулом),
     /// затем свёртка булевых констант. Битовые тождества ЧЕСТНО не проверяются.
     fn checkRewrite(self: *DagCheck, sid: StepId) anyerror!Verdict {
         const concl = self.steps.items[sid].concl;
         const p = self.asEq(concl) orelse return .unverified;
         if (p.l == p.r) return .proven;
+        if (try self.semEq(p.l, p.r)) return .proven;
         if (try self.foldBool(p.l) == try self.foldBool(p.r)) return .proven;
         // Булева эквивалентность по таблице истинности (de Morgan, дистрибутивность
         // и т.п.) — звуче, так как листья трактуются как пропозициональные переменные.
