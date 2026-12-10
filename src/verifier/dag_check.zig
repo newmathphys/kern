@@ -528,7 +528,114 @@ pub const DagCheck = struct {
             else
                 try self.pool.intern(nd.tag, na.items);
         }
+        // ite(not c, t, e) == ite(c, e, t) — тождество ветвления.
+        if (self.pool.node(node).tag == .ite) {
+            const a = self.pool.argSlice(node);
+            if (a.len == 3 and self.pool.node(a[0]).tag == .not) {
+                const inner = self.pool.argSlice(a[0])[0];
+                const tmp = [_]NodeId{ inner, a[2], a[1] };
+                return try self.pool.intern(.ite, &tmp);
+            }
+        }
         return try self.normCmp(node);
+    }
+
+    // ===== ЛИНЕЙНАЯ ФОРМА: Σ k_i·x_i + c (k_i, c : i128) =====
+    // Единый вид для неравенств и, в перспективе, для Фаркаса.
+    // i128 выбран сознательно: коэффициенты на адверсариальных подделках могут
+    // быть огромными, и i32/u64 дали бы ТИХОЕ переполнение.
+    const LinTerm = struct { v: NodeId, k: i128 };
+
+    const LinForm = struct {
+        terms: std.array_list.Managed(LinTerm),
+        c: i128 = 0,
+
+        fn init(alloc: std.mem.Allocator) LinForm {
+            return .{ .terms = std.array_list.Managed(LinTerm).init(alloc) };
+        }
+        fn deinit(self: *LinForm) void {
+            self.terms.deinit();
+        }
+        fn add(self: *LinForm, v: NodeId, k: i128) !void {
+            for (self.terms.items) |*t| {
+                if (t.v == v) {
+                    t.k += k;
+                    return;
+                }
+            }
+            try self.terms.append(.{ .v = v, .k = k });
+        }
+        fn coeffOf(self: *const LinForm, v: NodeId) i128 {
+            for (self.terms.items) |t| if (t.v == v) return t.k;
+            return 0;
+        }
+        fn sameAs(self: *const LinForm, o: *const LinForm) bool {
+            if (self.c != o.c) return false;
+            for (self.terms.items) |t| if (t.k != o.coeffOf(t.v)) return false;
+            for (o.terms.items) |t| if (t.k != self.coeffOf(t.v)) return false;
+            return true;
+        }
+    };
+
+    /// Построить линейную форму с множителем `mul`. false — терм НЕ линейный
+    /// (ite, умножение на не-константу и т.п.), и тогда правило не применяется.
+    fn linBuild(self: *DagCheck, node: NodeId, mul: i128, out: *LinForm) anyerror!bool {
+        const nd = self.pool.node(node);
+        switch (nd.tag) {
+            .atom => {
+                const nm = self.pool.nameOf(node);
+                if (std.fmt.parseInt(i128, nm, 10)) |v| {
+                    out.c += mul * v;
+                    return true;
+                } else |_| {}
+                try out.add(node, mul);
+                return true;
+            },
+            .other => {
+                const ar = self.pool.argSlice(node);
+                if (ar.len == 0) return false;
+                const h = self.pool.nameOf(ar[0]);
+                if (std.mem.eql(u8, h, "+")) {
+                    for (ar[1..]) |a| if (!try self.linBuild(a, mul, out)) return false;
+                    return true;
+                }
+                if (std.mem.eql(u8, h, "-")) {
+                    if (ar.len == 2) return self.linBuild(ar[1], -mul, out);
+                    if (ar.len == 3) {
+                        if (!try self.linBuild(ar[1], mul, out)) return false;
+                        return self.linBuild(ar[2], -mul, out);
+                    }
+                    return false;
+                }
+                if (std.mem.eql(u8, h, "*")) {
+                    if (ar.len == 2) return self.linBuild(ar[1], mul, out); // (* X) = X
+                    if (ar.len != 3) return false;
+                    const a0 = self.pool.node(ar[1]);
+                    const a1 = self.pool.node(ar[2]);
+                    const c0 = if (a0.tag == .atom) std.fmt.parseInt(i128, self.pool.nameOf(ar[1]), 10) catch null else null;
+                    const c1 = if (a1.tag == .atom) std.fmt.parseInt(i128, self.pool.nameOf(ar[2]), 10) catch null else null;
+                    if (c0) |k| return self.linBuild(ar[2], mul * k, out);
+                    if (c1) |k| return self.linBuild(ar[1], mul * k, out);
+                    return false;
+                }
+                return false;
+            },
+            else => return false,
+        }
+    }
+
+    /// Одинаковы ли два терма как ЛИНЕЙНЫЕ ФУНКЦИИ (a - b == 0 тождественно).
+    fn sameLin(self: *DagCheck, a: NodeId, b: NodeId) anyerror!bool {
+        var fa = LinForm.init(self.alloc);
+        defer fa.deinit();
+        var fb = LinForm.init(self.alloc);
+        defer fb.deinit();
+        if (!try self.linBuild(a, 1, &fa)) return false;
+        if (!try self.linBuild(b, -1, &fb)) return false;
+        if (fa.c + fb.c != 0) return false;
+        for (fa.terms.items) |t| if (t.k != fb.coeffOf(t.v)) return false;
+        for (fb.terms.items) |t| if (t.k != fa.coeffOf(t.v)) return false;
+        return true;
     }
 
     /// REWRITE: `(= lhs rhs)`. Сначала O(1) сравнение NodeId (AC уже сделана пулом),
@@ -541,8 +648,38 @@ pub const DagCheck = struct {
         // Булева эквивалентность по таблице истинности (de Morgan, дистрибутивность
         // и т.п.) — звуче, так как листья трактуются как пропозициональные переменные.
         if (try self.tautology(p.l, p.r)) return .proven;
-        // Линейные тождества сравнений (близко к тому, что видно в abs_proof).
-        if (try self.deepNormCmp(p.l) == try self.deepNormCmp(p.r)) return .proven;
+        // Линейные тождества сравнений (нормализация по всему терму).
+        const nl = try self.deepNormCmp(p.l);
+        const nr = try self.deepNormCmp(p.r);
+        if (nl == nr) return .proven;
+        // Та же линейная функция по обе стороны.
+        if (try self.sameLin(p.l, p.r)) return .proven;
+        // (= X Y) <-> (and (>= X Y) (<= X Y)) — тождество ПОЛНОГО ПОРЯДКА.
+        if (self.asEq(p.l)) |in| {
+            if (self.pool.node(nr).tag == .and_) {
+                const ar = self.pool.argSlice(nr);
+                if (ar.len == 2) {
+                    const g = self.cmpParts(ar[0]) orelse self.cmpParts(ar[1]);
+                    const l2 = self.cmpParts(ar[1]) orelse self.cmpParts(ar[0]);
+                    if (g != null and l2 != null) {
+                        const gg = g.?;
+                        const ll = l2.?;
+                        const ge_ok = (std.mem.eql(u8, gg.name, ">=") and try self.sameLin(gg.a, in.l) and try self.sameLin(gg.b, in.r)) or
+                            (std.mem.eql(u8, gg.name, "<=") and try self.sameLin(gg.a, in.r) and try self.sameLin(gg.b, in.l));
+                        const le_ok = (std.mem.eql(u8, ll.name, "<=") and try self.sameLin(ll.a, in.l) and try self.sameLin(ll.b, in.r)) or
+                            (std.mem.eql(u8, ll.name, ">=") and try self.sameLin(ll.a, in.r) and try self.sameLin(ll.b, in.l));
+                        if (ge_ok and le_ok) return .proven;
+                    }
+                }
+            }
+        }
+        // Одинаковые сравнения с линейно равными сторонами.
+        if (self.cmpParts(nl)) |cl| {
+            if (self.cmpParts(nr)) |cr| {
+                if (std.mem.eql(u8, cl.name, cr.name) and
+                    try self.sameLin(cl.a, cr.a) and try self.sameLin(cl.b, cr.b)) return .proven;
+            }
+        }
         return .unverified;
     }
 
