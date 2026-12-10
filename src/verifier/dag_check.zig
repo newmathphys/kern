@@ -2742,6 +2742,8 @@ test "MUT: стенд a8 (KERN_MUT_A8)" {
     var tried: usize = 0;
     var accepted: usize = 0;
     var skipped: usize = 0;
+    var accept_kind = std.array_list.Managed(usize).init(a);
+    defer accept_kind.deinit();
     var accept_log = std.array_list.Managed(StepId).init(a);
     defer accept_log.deinit();
 
@@ -2768,6 +2770,7 @@ test "MUT: стенд a8 (KERN_MUT_A8)" {
                     if ((try chk.verifyStep(sid)) == .proven) {
                         accepted += 1;
                         try accept_log.append(sid);
+                        try accept_kind.append(1);
                     }
                 }
             }
@@ -2780,6 +2783,7 @@ test "MUT: стенд a8 (KERN_MUT_A8)" {
                 if ((try chk.verifyStep(sid)) == .proven) {
                     accepted += 1;
                     try accept_log.append(sid);
+                        try accept_kind.append(2);
                 }
             }
             // --- мутация 3: подставить чужую единичную посылку ---
@@ -2793,6 +2797,7 @@ test "MUT: стенд a8 (KERN_MUT_A8)" {
                 if ((try chk.verifyStep(sid)) == .proven) {
                     accepted += 1;
                     try accept_log.append(sid);
+                        try accept_kind.append(3);
                 }
             }
             // --- мутация 4: not(or A B) -> not(and A B) в посылке ---
@@ -2812,6 +2817,7 @@ test "MUT: стенд a8 (KERN_MUT_A8)" {
                     if ((try chk.verifyStep(sid)) == .proven) {
                         accepted += 1;
                         try accept_log.append(sid);
+                        try accept_kind.append(4);
                     }
                     break;
                 }
@@ -2826,6 +2832,9 @@ test "MUT: стенд a8 (KERN_MUT_A8)" {
     );
     if (false) std.debug.print(
     );
+    var hist = [_]usize{ 0, 0, 0, 0, 0 };
+    for (accept_kind.items) |k| hist[k] += 1;
+    std.debug.print("[MUT] по типам: 1(литерал)={d} 2(дополнение)={d} 3(чужая посылка)={d} 4(not-or->not-and)={d}\n", .{ hist[1], hist[2], hist[3], hist[4] });
     for (accept_log.items) |sid| std.debug.print("[MUT] ПРИНЯТА мутация шага {d}\n", .{sid});
     try testing.expectEqual(@as(usize, 0), accepted);
 }
