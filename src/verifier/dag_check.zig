@@ -1417,6 +1417,92 @@ pub const DagCheck = struct {
         return .proven;
     }
 
+    fn isNotOfNode(self: *const DagCheck, a: NodeId, b: NodeId) bool {
+        return self.pool.node(a).tag == .not and self.pool.argSlice(a)[0] == b;
+    }
+
+    /// UNIT-RESOLUTION в смысле Z3 (резолюция на NodeId, без RUP).
+    /// Ключ: литералы берутся ПО РОЛИ в правиле, а не по форме узла:
+    ///   C = непосредственные дети prem[0] (БЕЗ рекурсии), иначе [prem[0]];
+    ///   каждая следующая посылка — ОДИН литерал (даже если это `or`!),
+    ///   он обязан быть дополнением ровно одного литерала C (дополнение — через ОДИН not);
+    ///   остаток R: 0 -> concl = false; 1 -> concl == R[0]; >=2 -> concl есть or с детьми R.
+    /// Ошибка прежнего RUP: `clauseLits` РАЗБИРАЛ `or (or A B) C` на три литерала,
+    /// и узел `or(A,B)` исчезал, поэтому он не сокращался с `not(or(A,B))`.
+    fn checkUnitRes(self: *DagCheck, sid: StepId) anyerror!Verdict {
+        const st = self.steps.items[sid];
+        const prem = self.prem.items[st.prem_start .. st.prem_start + st.prem_len];
+        if (prem.len == 0) return .unverified;
+        var c = std.array_list.Managed(NodeId).init(self.alloc);
+        defer c.deinit();
+        const first = self.conclOf(prem[0]);
+        if (self.pool.node(first).tag == .or_) {
+            try c.appendSlice(self.pool.argSlice(first));
+        } else try c.append(first);
+        for (prem[1..]) |p| {
+            const u = self.conclOf(p);
+            var found: ?usize = null;
+            for (c.items, 0..) |l, idx| {
+                if (self.isNotOfNode(u, l) or self.isNotOfNode(l, u)) {
+                    found = idx;
+                    break;
+                }
+            }
+            if (found) |idx| {
+                _ = c.orderedRemove(idx);
+                continue;
+            }
+            // ФОЛБЭК ПО ПОДКЛАУЗЕ (звучно): пул СПЛЮЩИВАЕТ вложенный `or`
+            // (isAc включает or_), поэтому `or(35, or(36,38))` лежит как три
+            // литерала, и `not(or(36,38))` не находит точного дополнения.
+            // Резолюция по подклаузе: из `a ∨ b ∨ rest` и `¬(a∨b)` следует `rest`.
+            if (self.pool.node(u).tag == .not) {
+                const inner = self.pool.argSlice(u)[0];
+                if (self.pool.node(inner).tag == .or_) {
+                    const need = self.pool.argSlice(inner);
+                    var all = need.len > 0;
+                    for (need) |n| {
+                        var hit = false;
+                        for (c.items) |l| if (l == n) {
+                            hit = true;
+                            break;
+                        };
+                        if (!hit) {
+                            all = false;
+                            break;
+                        }
+                    }
+                    if (all) {
+                        for (need) |n| {
+                            for (c.items, 0..) |l, idx2| if (l == n) {
+                                _ = c.orderedRemove(idx2);
+                                break;
+                            };
+                        }
+                        continue;
+                    }
+                }
+            }
+            return .unverified;
+        }
+        if (c.items.len == 0) return if (self.isAtomName(st.concl, "false")) .proven else .unverified;
+        if (c.items.len == 1) return if (st.concl == c.items[0]) .proven else .unverified;
+        if (self.pool.node(st.concl).tag != .or_) return .unverified;
+        const cl = self.pool.argSlice(st.concl);
+        if (cl.len != c.items.len) return .unverified;
+        for (cl) |x| {
+            var hit = false;
+            for (c.items) |y| {
+                if (x == y) {
+                    hit = true;
+                    break;
+                }
+            }
+            if (!hit) return .unverified;
+        }
+        return .proven;
+    }
+
     /// Диспетчер: структурные правила — микросекунды, остальное — RUP.
     /// `hypothesis`/`asserted` НЕ проверяются: нужен набор ассерций.
     pub fn verifyStep(self: *DagCheck, sid: StepId) anyerror!Verdict {
@@ -1432,7 +1518,11 @@ pub const DagCheck = struct {
         if (std.mem.eql(u8, rule, "intro-def")) return self.checkIntroDef(sid);
         if (std.mem.eql(u8, rule, "not-or-elim")) return self.checkNotOrElim(sid);
         if (std.mem.eql(u8, rule, "def-axiom")) return self.checkDefAxiom(sid);
-        return self.rupStep(sid); // lemma, unit-resolution, def-axiom
+        if (std.mem.eql(u8, rule, "unit-resolution")) {
+            const v = try self.checkUnitRes(sid);
+            if (v == .proven) return v;
+        }
+        return self.rupStep(sid); // lemma, unit-resolution (fallback), def-axiom
     }
 
 
@@ -2097,4 +2187,54 @@ test "INTRO-DEF-САБОТАЖ: три дизъюнкта вместо двух 
 test "INTRO-DEF-САБОТАЖ: n внутри t -> отказ" {
     const t = "(intro-def (and (or (>= a 0) (= z3name!1 (f z3name!1))) (or (not (>= a 0)) (= z3name!1 e1))))";
     try testing.expectEqual(DagCheck.Verdict.unverified, try introCase(testing.allocator, t, 0));
+}
+
+// ===== UNIT-RESOLUTION: двусторонний контроль =====
+
+test "UR: резолюция (or A B), not A |- B доказывается" {
+    const t = "(unit-resolution (hypothesis (or p1 q2)) (hypothesis (not p1)) q2)";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    try testing.expectEqual(DagCheck.Verdict.proven, try chk.verifyStep(2));
+}
+
+test "UR-САБОТАЖ 1: (or (or A B) C) и not C |- A НЕ доказывается" {
+    const t = "(unit-resolution (hypothesis (or (or p1 q2) r3)) (hypothesis (not r3)) p1)";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    try testing.expectEqual(DagCheck.Verdict.unverified, try chk.verifyStep(2));
+}
+
+test "UR-САБОТАЖ 2: единичная посылка не дополняет ни один литерал -> отказ" {
+    const t = "(unit-resolution (hypothesis (or p1 q2)) (hypothesis (not s4)) q2)";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    try testing.expectEqual(DagCheck.Verdict.unverified, try chk.verifyStep(2));
+}
+
+test "UR-САБОТАЖ 3: в заключении литерал, не бывший в клаузе -> отказ" {
+    const t = "(unit-resolution (hypothesis (or p1 q2)) (hypothesis (not p1)) s4)";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    try testing.expectEqual(DagCheck.Verdict.unverified, try chk.verifyStep(2));
 }
