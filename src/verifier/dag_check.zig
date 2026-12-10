@@ -2847,7 +2847,6 @@ test "MUT: стенд a8 (KERN_MUT_A8)" {
     var accepted: usize = 0;
     var skipped: usize = 0;
     var vac_cnt: usize = 0;
-    var legit: usize = 0;
     var accept_kind = std.array_list.Managed(usize).init(a);
     defer accept_kind.deinit();
     var accept_log = std.array_list.Managed(StepId).init(a);
@@ -2859,38 +2858,20 @@ test "MUT: стенд a8 (KERN_MUT_A8)" {
             // мутации 1-2 на таком шаге вакуумны (не дыра).
             const vacuous = try chk.premisesUnsat(sid);
             if (vacuous) vac_cnt += 1;
-            // --- мутация 1: выкинуть литерал (одиночный -> false) ---
+            // --- мутация 1: УБРАТЬ ПОСЫЛКУ (вывод из меньшего числа фактов незвучен;
+            // вакуумные шаги с противоречивыми посылками отфильтрованы выше) ---
             if (!vacuous) {
                 const orig = chk.steps.items[sid];
                 defer chk.steps.items[sid] = orig;
-                const c = chk.step(sid).concl;
-                var mutated = false;
-                if (chk.pool.node(c).tag == .or_ and chk.pool.argSlice(c).len >= 2) {
-                    const kids = chk.pool.argSlice(c);
-                    chk.steps.items[sid].concl = try chk.pool.intern(.or_, kids[1..]);
-                    mutated = true;
-                } else if (chk.constAtom("false")) |f| {
-                    chk.steps.items[sid].concl = f;
-                    mutated = true;
-                }
-                // NO-OP мутация (заключение уже `false` или тот же узел) — не проверка.
-                if (mutated and chk.steps.items[sid].concl == orig.concl) mutated = false;
-                if (!mutated) {
-                    skipped += 1;
-                } else {
+                if (orig.prem_len >= 2) {
+                    chk.steps.items[sid].prem_len = orig.prem_len - 1;
                     tried += 1;
                     if ((try chk.verifyStep(sid)) == .proven) {
-                        // ОРАКУЛ: если мутированное заключение ДЕЙСТВИТЕЛЬНО следует
-                        // из посылок (ФМ), это законный вывод, а не дыра.
-                        if (try chk.entailsFM(sid, chk.steps.items[sid].concl)) {
-                            legit += 1;
-                        } else {
-                            accepted += 1;
-                            try accept_log.append(sid);
-                            try accept_kind.append(1);
-                        }
+                        accepted += 1;
+                        try accept_log.append(sid);
+                        try accept_kind.append(1);
                     }
-                }
+                } else skipped += 1;
             }
             // --- мутация 2: заменить литерал его дополнением ---
             if (!vacuous) {
