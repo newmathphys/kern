@@ -910,11 +910,136 @@ pub const DagCheck = struct {
         return b.c == kk * a.c;
     }
 
+    /// Литерал -> СТРОГОЕ `G < 0` (единая звучивая нормализация):
+    ///   not(A >= B) -> (A - B) < 0;   not(A <= B) -> (B - A) < 0;
+    ///   A < B       -> (A - B) < 0;   A > B       -> (B - A) < 0;
+    /// Всё остальное (голые >=/<=, not(<), not(>)) -> отказ.
+    fn litToStrict(self: *DagCheck, lit: NodeId, out: *LinForm) anyerror!bool {
+        var node = lit;
+        var negated = false;
+        if (self.pool.node(node).tag == .not) {
+            node = self.pool.argSlice(node)[0];
+            negated = true;
+        }
+        const c = self.cmpParts(node) orelse return false;
+        if (negated) {
+            if (std.mem.eql(u8, c.name, ">=")) return (try self.linBuild(c.a, 1, out)) and (try self.linBuild(c.b, -1, out));
+            if (std.mem.eql(u8, c.name, "<=")) return (try self.linBuild(c.b, 1, out)) and (try self.linBuild(c.a, -1, out));
+            return false;
+        }
+        if (std.mem.eql(u8, c.name, "<")) return (try self.linBuild(c.a, 1, out)) and (try self.linBuild(c.b, -1, out));
+        if (std.mem.eql(u8, c.name, ">")) return (try self.linBuild(c.b, 1, out)) and (try self.linBuild(c.a, -1, out));
+        return false;
+    }
+
+    /// Схема `(= x y) <-> not(or(L1, L2))`, где каждый Li нормализуется к `Gi < 0`
+    /// и Gi пропорциональны `x - y` с ПРОТИВОПОЛОЖНЫМИ знаками (k1*k2 < 0).
+    fn eqNotOrPair(self: *DagCheck, eqn: NodeId, notor: NodeId) anyerror!bool {
+        const e = self.asEq(eqn) orelse return false;
+        if (self.pool.node(notor).tag != .not) return false;
+        const orn = self.pool.argSlice(notor)[0];
+        if (self.pool.node(orn).tag != .or_) return false;
+        const lits = self.pool.argSlice(orn);
+        if (lits.len != 2) return false;
+        var forms: [2]LinForm = undefined;
+        var inited: usize = 0;
+        defer for (forms[0..inited]) |*f| f.deinit();
+        for (lits, 0..) |L, i| {
+            forms[i] = LinForm.init(self.alloc);
+            inited += 1;
+            if (!try self.litToStrict(L, &forms[i])) return false;
+        }
+        var d = LinForm.init(self.alloc);
+        defer d.deinit();
+        if (!try self.linDiff(e.l, e.r, &d)) return false;
+        const k1 = propK(&forms[0], &d) orelse return false;
+        const k2 = propK(&forms[1], &d) orelse return false;
+        return (k1 * k2) < 0;
+    }
+
+    fn propK(a: *LinForm, b: *LinForm) ?i128 {
+        var k: ?i128 = null;
+        for (a.terms.items) |t| {
+            const kb = b.coeffOf(t.v);
+            if (t.k == 0) {
+                if (kb != 0) return null;
+                continue;
+            }
+            if (@rem(kb, t.k) != 0) return null;
+            const kk = @divTrunc(kb, t.k);
+            if (k) |prev| {
+                if (prev != kk) return null;
+            } else k = kk;
+        }
+        for (b.terms.items) |t| if (a.coeffOf(t.v) == 0 and t.k != 0) return null;
+        const kk = k orelse return null;
+        if (kk == 0) return null;
+        if (b.c != kk * a.c) return null;
+        return kk;
+    }
+
     /// REWRITE: `(= lhs rhs)`. Сначала O(1) сравнение NodeId (AC уже сделана пулом),
     /// затем свёртка булевых констант. Битовые тождества ЧЕСТНО не проверяются.
     fn checkRewrite(self: *DagCheck, sid: StepId) anyerror!Verdict {
         const concl = self.steps.items[sid].concl;
         const p = self.asEq(concl) orelse return .unverified;
+        // Прямая схема: `(= x y) <-> not(or(not I1, not I2))` (одна сторона — равенство).
+        {
+            const e1 = self.asEq(p.l);
+            const e2 = self.asEq(p.r);
+            if (e1 != null and e2 == null) {
+                if (try self.eqNotOrPair(p.l, p.r)) return .proven;
+            }
+            if (e2 != null and e1 == null) {
+                if (try self.eqNotOrPair(p.r, p.l)) return .proven;
+            }
+        }
+        if (self.pool.node(p.l).tag == .or_ and self.pool.node(p.r).tag == .or_) {
+            const la = self.pool.argSlice(p.l);
+            const lb = self.pool.argSlice(p.r);
+            if (la.len == lb.len and la.len > 0) {
+                var used = try self.alloc.alloc(bool, lb.len);
+                defer self.alloc.free(used);
+                @memset(used, false);
+                var all_match = true;
+                for (la) |x| {
+                    var hit = false;
+                    for (lb, 0..) |y, j| {
+                        if (used[j]) continue;
+                        if (x == y or try self.semEq(x, y) or try self.eqNotOrPair(x, y) or try self.eqNotOrPair(y, x)) {
+                            used[j] = true;
+                            hit = true;
+                            break;
+                        }
+                    }
+                    if (!hit) {
+                        all_match = false;
+                        break;
+                    }
+                }
+                if (all_match) return .proven;
+            }
+        }
+        if (sid == 29) {
+            std.debug.print("  [S29] L={d} tag={s} n={d} | R={d} tag={s} n={d}\n", .{
+                p.l, @tagName(self.pool.node(p.l).tag), self.pool.argSlice(p.l).len,
+                p.r, @tagName(self.pool.node(p.r).tag), self.pool.argSlice(p.r).len,
+            });
+            for (self.pool.argSlice(p.l)) |a| {
+                const oa = self.pool.argSlice(a);
+                std.debug.print("    L-arg {d} tag={s} n={d}", .{ a, @tagName(self.pool.node(a).tag), oa.len });
+                if (oa.len > 0) std.debug.print(" c0={d}:{s}", .{ oa[0], @tagName(self.pool.node(oa[0]).tag) });
+                if (oa.len > 1) std.debug.print(" c1={d}:{s}", .{ oa[1], @tagName(self.pool.node(oa[1]).tag) });
+                std.debug.print("\n", .{});
+            }
+            for (self.pool.argSlice(p.r)) |a| {
+                const oa = self.pool.argSlice(a);
+                std.debug.print("    R-arg {d} tag={s} n={d}", .{ a, @tagName(self.pool.node(a).tag), oa.len });
+                if (oa.len > 0) std.debug.print(" c0={d}:{s}", .{ oa[0], @tagName(self.pool.node(oa[0]).tag) });
+                if (oa.len > 1) std.debug.print(" c1={d}:{s}", .{ oa[1], @tagName(self.pool.node(oa[1]).tag) });
+                std.debug.print("\n", .{});
+            }
+        }
         if (p.l == p.r) return .proven;
         {   // подстановка определений intro-def; сравнение через semEq
             const sl = try self.substAll(p.l);
@@ -2476,6 +2601,34 @@ test "LIN-САБОТАЖ: (>= t 0) <=> (>= (* -1 t) 0) -> unverified" {
 
 test "LIN-ЗВУЧНО: (= 0 (+ r (* -1 i))) <=> (= r i) доказывается (k = -1 для =)" {
     const t = "(rewrite (= (= 0 (+ r1 (* -1 i1))) (= r1 i1)))";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    try testing.expectEqual(DagCheck.Verdict.proven, try chk.verifyStep(0));
+}
+
+// ===== Схема (= x y) <-> not(or(not I1, not I2)): подделки =====
+
+test "DEMORG: два одинаковых >= -> unverified (k1*k2 > 0)" {
+    const t = "(rewrite (= (= p1 q2) (not (or (not (>= (- p1 q2) 0)) (not (>= (- p1 q2) 0))))))"
+    ++ "";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    try testing.expectEqual(DagCheck.Verdict.unverified, try chk.verifyStep(0));
+}
+
+test "DEMORG-ЗВУЧНО: правильная пара (not >=, not <=) -> proven" {
+    const t = "(rewrite (= (= p1 q2) (not (or (not (>= (- p1 q2) 0)) (not (<= (- p1 q2) 0))))))"
+    ++ "";
     var pool = DagPool.init(testing.allocator);
     defer pool.deinit();
     pool.text = t;
