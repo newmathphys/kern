@@ -1168,9 +1168,18 @@ pub const DagCheck = struct {
                     bits &= bits - 1;
                     const h = hyp_steps[b];
                     var discharged = false;
+                    const hn = self.pool.node(h);
                     for (lits.items) |L| {
                         const nd = self.pool.node(L);
+                        // (1) в заключении есть `not(H)`
                         if (nd.tag == .not and self.pool.argSlice(L)[0] == h) {
+                            discharged = true;
+                            break;
+                        }
+                        // (2) СИММЕТРИЯ: сама гипотеза — `not(X)`, значит её отрицание
+                        // это `X` (без внешнего not). Односторонняя проверка этого
+                        // не видела (измерено: протечка 0 -> 1 после th-lemma).
+                        if (hn.tag == .not and self.pool.argSlice(h)[0] == L) {
                             discharged = true;
                             break;
                         }
