@@ -1479,3 +1479,31 @@ rewrite (уже есть в дампе) + НЕ повторять гипотез
 сделано, добавлять правила бессмысленно.
 
 ТЕСТЫ: 496 passed; 8 skipped; 0 failed (RC=0).
+
+### ПОЛНЫЙ СПИСОК 15 НЕПРОВЕРЕННЫХ (20bf4c50) — и он сразу дал 34/13
+
+СПИСОК (StepId, правило, теги):
+   3 hypothesis  concl=other        18 not-or-elim concl=other
+   4 rewrite     lhs=eq rhs=and_    19 rewrite lhs=other rhs=other
+   9 rewrite     lhs=eq rhs=eq      22 rewrite lhs=other rhs=other
+  12 rewrite     lhs=eq rhs=eq      23 rewrite lhs=other rhs=other
+  25 rewrite     lhs=eq rhs=and_    29 rewrite lhs=or_  rhs=or_
+  36 mp concl=not                   38/39/44/46 unit-resolution (or_/atom/other/other)
+  ВСЕГО НЕПРОВЕРЕННЫХ: 15
+
+ДИАГНОЗ ПО СПИСКУ (а не по гипотезе):
+  * 19/22/23 (lhs=other, rhs=other) — это НЕРАВЕНСТВА. Я сравнивал СТОРОНЫ
+    по отдельности, а надо ОДНУ форму: `(<= L R)` -> `R-L<=0`. Введён `linIneq`.
+  * 9/12 (lhs=eq, rhs=eq) — это `(= (= a b) (= c d))`: нужно ПОКОМПОНЕНТНОЕ
+    сравнение. Добавлено.
+
+ИЗМЕРЕНО ПОСЛЕ ЭТОГО: rewrite **7 -> 9** (непроверено 8 -> 6), всего
+**32 -> 34 доказано**, непроверено **15 -> 13**.
+
+ОСТАЛОСЬ 13: rewrite 6 (4/25: =<->and(>=,<=) с нетривиальными сторонами;
+29: or_ vs or_), mp 1 (36, concl=not), unit-resolution 4 (38/39/44/46),
+not-or-elim 1 (18), hypothesis 1 (3, trusted).
+
+УРОК: список StepId + теги дал результат за ОДИН заход, тогда как три правки
+по гипотезе (симметрия, (- 1), ite) не дали НИЧЕГО. Правило «сначала дамп
+всех id, потом правка» подтверждено четвёртый раз.

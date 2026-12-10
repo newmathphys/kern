@@ -642,6 +642,27 @@ pub const DagCheck = struct {
         }
     }
 
+    const LinIneq = struct { name: []const u8, f: LinForm };
+
+    /// Неравенство как ОДНА линейная форма: `(<= L R)` -> `R - L <= 0`,
+    /// `(>= L R)` -> `L - R <= 0`. Сравнивать СТОРОНЫ по отдельности нельзя:
+    /// `a + z <= 0` и `z <= -a` — это ОДНО неравенство с разными сторонами
+    /// (именно поэтому шаги 19/22/23 не закрывались).
+    fn linIneq(self: *DagCheck, id: NodeId) anyerror!?LinIneq {
+        const c = self.cmpParts(id) orelse return null;
+        var f = LinForm.init(self.alloc);
+        const le = std.mem.eql(u8, c.name, "<=") or std.mem.eql(u8, c.name, "<");
+        const ok = if (le)
+            ((try self.linBuild(c.b, 1, &f)) and (try self.linBuild(c.a, -1, &f)))
+        else
+            ((try self.linBuild(c.a, 1, &f)) and (try self.linBuild(c.b, -1, &f)));
+        if (!ok) {
+            f.deinit();
+            return null;
+        }
+        return .{ .name = c.name, .f = f };
+    }
+
     /// Одинаковы ли два терма как ЛИНЕЙНЫЕ ФУНКЦИИ (a - b == 0 тождественно).
     fn sameLin(self: *DagCheck, a: NodeId, b: NodeId) anyerror!bool {
         var fa = LinForm.init(self.alloc);
@@ -701,6 +722,24 @@ pub const DagCheck = struct {
             const aw = self.pool.argSlice(nr);
             if (al.len == 3 and aw.len == 3 and al[0] == aw[0] and
                 try self.sameLin(al[1], aw[1]) and try self.sameLin(al[2], aw[2])) return .proven;
+        }
+        // Неравенства как ОДНА линейная форма (шаги 19/22/23).
+        if (try self.linIneq(nl)) |il_v| {
+            var il = il_v;
+            defer il.f.deinit();
+            if (try self.linIneq(nr)) |ir_v| {
+                var ir = ir_v;
+                defer ir.f.deinit();
+                if (std.mem.eql(u8, il.name, ir.name) and il.f.sameAs(&ir.f)) return .proven;
+            }
+        }
+        // (= (= a b) (= c d)) — покомпонентное сравнение (шаги 9/12).
+        if (self.asEq(nl)) |el| {
+            if (self.asEq(nr)) |er| {
+                const ok1 = try self.sameLin(el.l, er.l) and try self.sameLin(el.r, er.r);
+                const ok2 = try self.sameLin(el.l, er.r) and try self.sameLin(el.r, er.l);
+                if (ok1 or ok2) return .proven;
+            }
         }
         // Одинаковые сравнения с линейно равными сторонами.
         if (self.cmpParts(nl)) |cl| {
@@ -1154,6 +1193,30 @@ pub fn runProof(
         .step => |sid| sum.concludes_false = chk.isAtomName(chk.step(sid).concl, "false"),
         .term => |tid| sum.concludes_false = chk.isAtomName(tid, "false"),
     };
+    // ПОЛНЫЙ СПИСОК непроверенных (KERN_DAG_LIST=1): StepId, правило, теги.
+    // Это ДИАГНОСТИКА, а не правка: нужен факт, а не гипотеза.
+    if (@import("compat").envVar("KERN_DAG_LIST") != null) {
+        var cnt: usize = 0;
+        for (0..chk.stepCount()) |i| {
+            if (proven[i]) continue;
+            cnt += 1;
+            const st = chk.step(@intCast(i));
+            std.debug.print("  [LIST] {d:>3} {s:<16} concl={s}", .{
+                i, st.rule, @tagName(chk.pool.node(st.concl).tag),
+            });
+            if (std.mem.eql(u8, st.rule, "rewrite")) {
+                if (chk.asEqPublic(st.concl)) |pr| {
+                    std.debug.print(" lhs={s} rhs={s}", .{
+                        @tagName(chk.pool.node(pr.l).tag), @tagName(chk.pool.node(pr.r).tag),
+                    });
+                } else std.debug.print(" (НЕ eq)", .{});
+            }
+            if (st.derived != null) std.debug.print(" derived={d}", .{st.derived.?});
+            std.debug.print("\n", .{});
+        }
+        std.debug.print("  [LIST] ВСЕГО НЕПРОВЕРЕННЫХ: {d}\n", .{cnt});
+    }
+
     // ДАМП структуры пула для непроверенных шагов (KERN_DAG_DUMP=1).
     if (@import("compat").envVar("KERN_DAG_DUMP") != null) {
         for (0..chk.stepCount()) |i| {
