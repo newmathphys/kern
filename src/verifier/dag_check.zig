@@ -55,8 +55,12 @@ pub const Step = struct {
     /// Заключение-ссылка вида `false` и т.п. — просто терм, отдельного поля не нужно.
     /// Пока правило не проверено звуковым правилом — шаг считается доверенным.
     trusted: bool = true,
-    /// ВЫЧИСЛЕННОЕ заключение (mp: P[A:=B]). Отдельно от разобранного: перезапись
-    /// `concl` ломала потребителей (not-or-elim 3/3 -> 0/3 — измерено).
+    /// Заключение записано ЯВНО (третий и последующие аргументы формы правила).
+    /// Нужно для `mp`: `(mp P (= A B))` — 2 аргумента, заключение ВЫЧИСЛЯЕТСЯ;
+    /// `(mp P (= A B) C)` — 3 аргумента, заключение C записано и обязано быть доказано.
+    /// Эвристика «сравнить concl с посылкой-равенством» НЕ годится: на шаге 15 они
+    /// совпали по NodeId, и derived ошибочно подменил записанное заключение.
+    explicit_concl: bool = true,
     derived: ?NodeId = null,
 };
 
@@ -378,6 +382,8 @@ pub const DagCheck = struct {
                     .concl = concl,
                     .prem_start = @intCast(ps),
                     .prem_len = @intCast(self.prem.items.len - ps),
+                    // Для `mp`: 2 аргумента -> заключение вычисляется; 3 -> записано явно.
+                    .explicit_concl = if (std.mem.eql(u8, rule_name, "mp")) args.len >= 3 else true,
                 });
                 return .{ .step = id };
             },
@@ -1065,7 +1071,7 @@ pub const DagCheck = struct {
                 // Раньше здесь подставлялся derived и шаг подтверждался — ИЗМЕРЕНО:
                 // `(mp (hypothesis p1) (hypothesis (= p1 p1)) false)` давал proven,
                 // то есть через mp доказывалось `false`. ДЫРА ЗВУЧНОСТИ, закрыта.
-                if (st.concl != pc) {
+                if (st.explicit_concl) {
                     const fwd = (pp == e.l or try self.semEq(pp, e.l)) and
                         (st.concl == e.r or try self.semEq(st.concl, e.r));
                     const bwd = (pp == e.r or try self.semEq(pp, e.r)) and
