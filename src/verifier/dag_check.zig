@@ -634,11 +634,22 @@ pub const DagCheck = struct {
                     const c1 = self.constValue(ar[2]);
                     if (c0) |k| return self.linBuild(ar[2], mul * k, out);
                     if (c1) |k| return self.linBuild(ar[1], mul * k, out);
-                    return false;
+                    // `(* x y)` от не-констант — НЕПРОЗРАЧНАЯ переменная с коэф. mul.
+                    // ЗВУЧНО: NodeId каноничен, один и тот же подтерм слева и справа
+                    // получает тот же id, поэтому равенство проверяется при ЛЮБОЙ его
+                    // интерпретации. Прежний `return false` из-за ОДНОГО такого
+                    // множителя ронял всю линейную проверку (шаги 4 и 25).
+                    try out.add(node, mul);
+                    return true;
                 }
-                return false;
+                // прочие операции (ite, bv-операции и т.п.) — тоже непрозрачная переменная
+                try out.add(node, mul);
+                return true;
             },
-            else => return false,
+            else => {
+                try out.add(node, mul);
+                return true;
+            },
         }
     }
 
@@ -671,9 +682,13 @@ pub const DagCheck = struct {
         defer fb.deinit();
         if (!try self.linBuild(a, 1, &fa)) return false;
         if (!try self.linBuild(b, -1, &fb)) return false;
+        // ВАЖНО: `fb` собран с множителем -1 (b берётся как -b), поэтому условие
+        // «a - b == 0» это fa + fb == 0, а НЕ равенство коэффициентов напрямую.
+        // Прямое сравнение (+1 vs -1) давало false почти всегда — именно из-за
+        // этого линейные правила не срабатывали ни на одном шаге.
         if (fa.c + fb.c != 0) return false;
-        for (fa.terms.items) |t| if (t.k != fb.coeffOf(t.v)) return false;
-        for (fb.terms.items) |t| if (t.k != fa.coeffOf(t.v)) return false;
+        for (fa.terms.items) |t| if (t.k + fb.coeffOf(t.v) != 0) return false;
+        for (fb.terms.items) |t| if (t.k + fa.coeffOf(t.v) != 0) return false;
         return true;
     }
 
