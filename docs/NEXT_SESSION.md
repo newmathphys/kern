@@ -1653,3 +1653,32 @@ AND concludes_false`. Непогашенная гипотеза в корне = 
   9 rewrite (eq vs eq), 12 rewrite (eq vs eq), 18 not-or-elim, 19 rewrite
   (other vs other), 29 rewrite (or vs or), 36 mp (not), 41 unit-res (atom),
   46 unit-res (other), 48 unit-res (other).
+
+### ДАМП ЦЕПОЧКИ open_hyps -> НАЙДЕН БАГ: StepId сравнивался с NodeId
+
+ЦЕПОЧКА (KERN_HYPS=1), как и предполагалось, идёт через th-lemma:
+  3 hypothesis mask=0x1
+  38 th-lemma mask=0x1       prem=3,20,2
+  39 unit-resolution mask=0x1 prem=21,38
+  41 unit-resolution mask=0x1 prem=37,39,40
+  44 lemma mask=0x1 prem=41   concl_lits=44  H=3
+  45..49 -> корень
+
+ПРИЧИНА (ФАКТ): в разрядке сравнивался `StepId` гипотезы (3) с `NodeId`
+литерала заключения (44) — РАЗНЫЕ пространства. Разряжать надо УЗЕЛ заключения
+гипотезы `steps[H].concl`, а не номер шага.
+
+ФИКС: `h_node = steps[h].concl`, сравнение литералов с `h_node` (прямое и
+симметричное через `not`).
+
+ИЗМЕРЕНО: **непогашенных гипотез 1 -> 0**. Счёт шагов 41/9 без изменений
+(гипотеза не была «доказана» — она была разряжена, но проверка её не узнавала).
+
+ХВОСТ (KERN_DAG_LIST=1):
+  36 mp               concl=not   prem=[35]
+  41 unit-resolution  concl=atom  prem=[37,39,40]
+  46 unit-resolution  concl=other prem=[42,45]
+  48 unit-resolution  concl=other (в списке)
+
+ИТОГ: abs 50 шагов, 41 доказано, 9 не проверено, гипотез 0, вердикт отказной
+(корректно — 9 шагов действительно не проверены).

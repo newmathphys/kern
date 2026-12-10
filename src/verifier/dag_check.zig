@@ -1167,19 +1167,19 @@ pub const DagCheck = struct {
                     const b: u6 = @intCast(@ctz(bits));
                     bits &= bits - 1;
                     const h = hyp_steps[b];
+                    // БАГ (найден дампом): здесь сравнивался StepId `h` с NodeId литерала
+                    // заключения. Разрядка обязана сравнивать УЗЕЛ заключения гипотезы
+                    // `self.steps.items[h].concl` с литералами, а не номер шага.
+                    const h_node = self.steps.items[h].concl;
+                    const hn = self.pool.node(h_node);
                     var discharged = false;
-                    const hn = self.pool.node(h);
                     for (lits.items) |L| {
                         const nd = self.pool.node(L);
-                        // (1) в заключении есть `not(H)`
-                        if (nd.tag == .not and self.pool.argSlice(L)[0] == h) {
+                        if (nd.tag == .not and self.pool.argSlice(L)[0] == h_node) {
                             discharged = true;
                             break;
                         }
-                        // (2) СИММЕТРИЯ: сама гипотеза — `not(X)`, значит её отрицание
-                        // это `X` (без внешнего not). Односторонняя проверка этого
-                        // не видела (измерено: протечка 0 -> 1 после th-lemma).
-                        if (hn.tag == .not and self.pool.argSlice(h)[0] == L) {
+                        if (hn.tag == .not and self.pool.argSlice(h_node)[0] == L) {
                             discharged = true;
                             break;
                         }
@@ -1188,6 +1188,26 @@ pub const DagCheck = struct {
                 }
             }
             masks[i] = m;
+            if (@import("compat").envVar("KERN_HYPS") != null and m != 0) {
+                std.debug.print("  [HYPS] шаг {d} {s} mask=0x{x} premises=", .{
+                    i, self.steps.items[i].rule, m,
+                });
+                for (self.premOf(@intCast(i))) |pr| std.debug.print("{d},", .{pr});
+                if (std.mem.eql(u8, self.steps.items[i].rule, "lemma")) {
+                    var lits = std.array_list.Managed(NodeId).init(self.alloc);
+                    defer lits.deinit();
+                    try self.clauseLits(self.steps.items[i].concl, &lits);
+                    std.debug.print(" | concl_lits=", .{});
+                    for (lits.items) |L| std.debug.print("{d},", .{L});
+                    var bits = m;
+                    while (bits != 0) {
+                        const b: u6 = @intCast(@ctz(bits));
+                        bits &= bits - 1;
+                        std.debug.print(" | H={d}", .{hyp_steps[b]});
+                    }
+                }
+                std.debug.print("\n", .{});
+            }
         }
         const root = self.rootStep() orelse @as(StepId, @intCast(n - 1));
         return masks[root] == 0;
@@ -1475,6 +1495,9 @@ pub fn runProof(
                     });
                 } else std.debug.print(" (НЕ eq)", .{});
             }
+            std.debug.print(" prem=[", .{});
+            for (chk.premOf(@intCast(i))) |pr| std.debug.print("{d},", .{pr});
+            std.debug.print("]", .{});
             if (st.derived != null) std.debug.print(" derived={d}", .{st.derived.?});
             std.debug.print("\n", .{});
         }
