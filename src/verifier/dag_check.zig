@@ -1925,7 +1925,9 @@ pub fn runProof(
     chk.asserts = asserted;
     const root_val = try chk.build(proof_text);
     try chk.initMarks();
-    defer if (chk.mark.len != 0) alloc.free(chk.mark);
+    // ВНИМАНИЕ: `chk.deinit()` уже освобождает `mark` — отдельный free здесь давал
+    // ДВОЙНОЕ освобождение (найдено тестом INTRO-DEF-7 через GPA; в бинаре
+    // маскировалось ареной). Не возвращать.
 
     var sum = Summary{ .steps = chk.stepCount(), .terms = pool.len() };
     if (chk.stepCount() == 0) return sum;
@@ -2637,4 +2639,33 @@ test "DEMORG-ЗВУЧНО: правильная пара (not >=, not <=) -> pro
     _ = try chk.build(t);
     try chk.initMarks();
     try testing.expectEqual(DagCheck.Verdict.proven, try chk.verifyStep(0));
+}
+
+// ===== 7-й саботаж intro-def: свежесть относительно ASSERTS =====
+// Интеграционный уровень: множества asserts в юнит-тесте нет, поэтому идём
+// через runProof, передавая карту утверждений явно.
+
+test "INTRO-DEF-7: имя n встречается в asserts -> unverified" {
+    const proof = "(intro-def (and (or (>= a 0) (= z3name!1 t1)) (or (not (>= a 0)) (= z3name!1 e1))))";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = proof;
+    var asserted = std.AutoHashMap(NodeId, void).init(testing.allocator);
+    defer asserted.deinit();
+    const off = std.mem.indexOf(u8, proof, "z3name!1").?;
+    const n_id = try pool.atomByName(proof[off .. off + "z3name!1".len]);
+    try asserted.put(n_id, {});
+    const sum = try runProof(testing.allocator, &pool, proof, &asserted);
+    try testing.expectEqual(@as(usize, 0), sum.proven);
+    try testing.expectEqual(@as(usize, 1), sum.unverified);
+}
+
+test "INTRO-DEF-7-КОНТРОЛЬ: без имени в asserts тот же шаг доказан" {
+    const proof = "(intro-def (and (or (>= a 0) (= z3name!1 t1)) (or (not (>= a 0)) (= z3name!1 e1))))";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = proof;
+    const sum = try runProof(testing.allocator, &pool, proof, null);
+    try testing.expectEqual(@as(usize, 1), sum.proven);
+    try testing.expectEqual(@as(usize, 0), sum.unverified);
 }
