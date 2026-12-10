@@ -53,6 +53,9 @@ pub const Step = struct {
     /// Заключение-ссылка вида `false` и т.п. — просто терм, отдельного поля не нужно.
     /// Пока правило не проверено звуковым правилом — шаг считается доверенным.
     trusted: bool = true,
+    /// ВЫЧИСЛЕННОЕ заключение (mp: P[A:=B]). Отдельно от разобранного: перезапись
+    /// `concl` ломала потребителей (not-or-elim 3/3 -> 0/3 — измерено).
+    derived: ?NodeId = null,
 };
 
 pub const Val = union(enum) { term: NodeId, step: StepId };
@@ -150,6 +153,12 @@ pub const DagCheck = struct {
             if (!used[i]) best = @intCast(i);
         }
         return best orelse @intCast(n - 1);
+    }
+
+    /// Эффективное заключение: вычисленное (если есть), иначе разобранное.
+    pub fn conclOf(self: *const DagCheck, id: StepId) NodeId {
+        const st = self.steps.items[id];
+        return st.derived orelse st.concl;
     }
 
     pub fn step(self: *const DagCheck, id: StepId) Step {
@@ -517,7 +526,7 @@ pub const DagCheck = struct {
         defer comp.deinit();
         const prem = self.prem.items[st.prem_start .. st.prem_start + st.prem_len];
         for (prem) |p| {
-            const e = self.asEq(self.steps.items[p].concl) orelse continue;
+            const e = self.asEq(self.conclOf(p)) orelse continue;
             try unionRoots(&comp, e.l, e.r);
         }
         return if (findRoot(&comp, c.l) == findRoot(&comp, c.r)) .proven else .unverified;
@@ -542,7 +551,7 @@ pub const DagCheck = struct {
         defer subst.deinit();
         const prem = self.prem.items[st.prem_start .. st.prem_start + st.prem_len];
         for (prem) |p| {
-            const e = self.asEq(self.steps.items[p].concl) orelse continue;
+            const e = self.asEq(self.conclOf(p)) orelse continue;
             try subst.put(e.l, e.r);
             try subst.put(e.r, e.l);
         }
@@ -573,7 +582,7 @@ pub const DagCheck = struct {
         const neg = self.pool.argSlice(concl)[0];
         const prem = self.prem.items[st.prem_start .. st.prem_start + st.prem_len];
         for (prem) |p| {
-            const pc = self.steps.items[p].concl;
+            const pc = self.conclOf(p);
             if (self.pool.node(pc).tag != .not) continue;
             const inner = self.pool.argSlice(pc)[0];
             if (self.pool.node(inner).tag != .or_) continue;
@@ -614,17 +623,17 @@ pub const DagCheck = struct {
         const st = self.steps.items[sid];
         const prem = self.prem.items[st.prem_start .. st.prem_start + st.prem_len];
         for (prem) |pi| {
-            const pc = self.steps.items[pi].concl;
+            const pc = self.conclOf(pi);
             const e = self.asEq(pc) orelse self.asImpl(pc) orelse continue;
             for (prem) |pj| {
                 if (pi == pj) continue;
-                const pp = self.steps.items[pj].concl;
+                const pp = self.conclOf(pj);
                 if (try self.replaceOnce(pp, e.l, e.r)) |r| {
-                    self.steps.items[sid].concl = r;
+                    self.steps.items[sid].derived = r;
                     return .proven;
                 }
                 if (try self.replaceOnce(pp, e.r, e.l)) |r| {
-                    self.steps.items[sid].concl = r;
+                    self.steps.items[sid].derived = r;
                     return .proven;
                 }
             }
@@ -824,7 +833,7 @@ pub const DagCheck = struct {
         // Посылки: пустая клауза среди них -> противоречие сразу.
         const prem = self.prem.items[st.prem_start .. st.prem_start + st.prem_len];
         for (prem) |p| {
-            const pc = self.steps.items[p].concl;
+            const pc = self.conclOf(p);
             const nd = self.pool.node(pc);
             if (nd.tag == .atom and std.mem.eql(u8, self.pool.nameOf(pc), "false")) return .proven;
         }
@@ -834,7 +843,7 @@ pub const DagCheck = struct {
         while (changed) {
             changed = false;
             for (prem) |p| {
-                const pc = self.steps.items[p].concl;
+                const pc = self.conclOf(p);
                 lits.clearRetainingCapacity();
                 try self.clauseLits(pc, &lits);
                 if (lits.items.len == 0) continue;
