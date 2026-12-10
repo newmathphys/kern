@@ -2395,3 +2395,21 @@ test "mp-САБОТАЖ: явное заключение не равно пра�
     try chk.initMarks();
     try testing.expectEqual(DagCheck.Verdict.unverified, try chk.verifyStep(2));
 }
+
+// ===== ПОДСТАНОВКА ОПРЕДЕЛЕНИЙ: саботаж =====
+
+test "SUBST-САБОТАЖ: подстановка ОДНОЙ ВЕТКИ вместо ite -> отказ" {
+    // z1 = ite((>= a 0), e1, t1). Утверждение (z1 == e1) НЕВЕРНО (при a<0 z1=t1).
+    // Если бы чекер подставлял одну ветку, оно бы «доказалось». Обязан быть unverified.
+    const t = "(intro-def (and (or (>= a 0) (= z1 t1)) (or (not (>= a 0)) (= z1 e1)))) (rewrite (= z1 e1))";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    // сначала проверяем intro-def (как в предпроходе runProof)
+    _ = try chk.verifyStep(0);
+    try testing.expectEqual(DagCheck.Verdict.unverified, try chk.verifyStep(1));
+}
