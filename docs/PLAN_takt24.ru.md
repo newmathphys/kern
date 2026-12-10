@@ -77,7 +77,7 @@ QF_BV — `[PROOF PARTIAL]` с названным числом доверенн�
 
 ## 7. Факты такта (проверяются машинно)
 
-ядро <!-- fact:core_tests -->471 · next <!-- fact:next_tests -->53 · каталог <!-- fact:catalog -->559 ·
+ядро <!-- fact:core_tests -->471 · next <!-- fact:next_tests -->53 · каталог <!-- fact:catalog -->560 ·
 CHECK-цели <!-- fact:check_targets -->227 · can-fail кейсы <!-- fact:canfail_cases -->274 ·
 якоря <!-- fact:anchors -->227 · цели реестра <!-- fact:registry_targets -->318 ·
 META <!-- fact:meta_targets -->68 · теоремы Lean <!-- fact:lean_theorems -->147 ·

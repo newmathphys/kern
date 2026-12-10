@@ -2692,3 +2692,140 @@ test "INTRO-DEF-7-КОНТРОЛЬ: без имени в asserts тот же ш�
     try testing.expectEqual(@as(usize, 1), sum.proven);
     try testing.expectEqual(@as(usize, 0), sum.unverified);
 }
+
+// ===========================================================================
+//  МУТАЦИОННЫЙ СТЕНД a8 (KERN_MUT_A8=<путь к доказательству>)
+//  Валидирует checkUnitRes отдельно от гейта: 250 шагов «точное дополнение»
+//  + 250 «подклауза», по 4 мутации, каждая ОБЯЗАНА дать unverified.
+//  Положительный контроль: немутированный шаг проверяется тем же путём;
+//  если не проходит — шаг исключается и считается отдельно.
+// ===========================================================================
+
+test "MUT: стенд a8 (KERN_MUT_A8)" {
+    const path = @import("compat").envVar("KERN_MUT_A8") orelse return;
+    const a = testing.allocator;
+    const text = try @import("compat").readFileAlloc(a, path, 256 * 1024 * 1024);
+    defer a.free(text);
+    var pool = DagPool.init(a);
+    defer pool.deinit();
+    pool.text = text;
+    var chk = DagCheck.init(a, &pool);
+    defer chk.deinit();
+    _ = try chk.build(text);
+    // Мутации ИНТЕРНИРУЮТ новые узлы (`or` без литерала, `neg`, `and`), поэтому
+    // mark нужен с запасом: иначе setLit читает за границей (panic index oob).
+    chk.mark = try a.alloc(i8, pool.len() + 100_000);
+    @memset(chk.mark, 0);
+
+    const n = chk.stepCount();
+    var exact = std.array_list.Managed(StepId).init(a);
+    defer exact.deinit();
+    var sub = std.array_list.Managed(StepId).init(a);
+    defer sub.deinit();
+    // Контроль + стратификация по фактическому пути (счётчики вокруг вызова).
+    var control_ok: usize = 0;
+    for (0..n) |i| {
+        const sid: StepId = @intCast(i);
+        if (!std.mem.eql(u8, chk.step(sid).rule, "unit-resolution")) continue;
+        const e0 = DagCheck.ur_exact;
+        const s0 = DagCheck.ur_sub;
+        const v = try chk.verifyStep(sid);
+        if (v != .proven) continue;
+        control_ok += 1;
+        if (DagCheck.ur_sub > s0) {
+            if (sub.items.len < 250) try sub.append(sid);
+        } else if (DagCheck.ur_exact > e0) {
+            if (exact.items.len < 250) try exact.append(sid);
+        }
+    }
+
+    var tried: usize = 0;
+    var accepted: usize = 0;
+    var skipped: usize = 0;
+    var accept_log = std.array_list.Managed(StepId).init(a);
+    defer accept_log.deinit();
+
+    for ([2]*std.array_list.Managed(StepId){ &exact, &sub }) |lst| {
+        for (lst.items) |sid| {
+            // --- мутация 1: выкинуть литерал (одиночный -> false) ---
+            {
+                const orig = chk.steps.items[sid];
+                defer chk.steps.items[sid] = orig;
+                const c = chk.step(sid).concl;
+                var mutated = false;
+                if (chk.pool.node(c).tag == .or_ and chk.pool.argSlice(c).len >= 2) {
+                    const kids = chk.pool.argSlice(c);
+                    chk.steps.items[sid].concl = try chk.pool.intern(.or_, kids[1..]);
+                    mutated = true;
+                } else if (chk.constAtom("false")) |f| {
+                    chk.steps.items[sid].concl = f;
+                    mutated = true;
+                }
+                if (!mutated) {
+                    skipped += 1;
+                } else {
+                    tried += 1;
+                    if ((try chk.verifyStep(sid)) == .proven) {
+                        accepted += 1;
+                        try accept_log.append(sid);
+                    }
+                }
+            }
+            // --- мутация 2: заменить литерал его дополнением ---
+            {
+                const orig = chk.steps.items[sid];
+                defer chk.steps.items[sid] = orig;
+                chk.steps.items[sid].concl = try chk.pool.neg(orig.concl);
+                tried += 1;
+                if ((try chk.verifyStep(sid)) == .proven) {
+                    accepted += 1;
+                    try accept_log.append(sid);
+                }
+            }
+            // --- мутация 3: подставить чужую единичную посылку ---
+            if (chk.premOf(sid).len >= 2) {
+                const orig = chk.steps.items[sid];
+                defer chk.steps.items[sid] = orig;
+                const ps = orig.prem_start;
+                const foreign: StepId = if (ps + 2 < chk.prem.items.len) chk.prem.items[ps + 2] else 0;
+                chk.prem.items[ps + 1] = foreign;
+                tried += 1;
+                if ((try chk.verifyStep(sid)) == .proven) {
+                    accepted += 1;
+                    try accept_log.append(sid);
+                }
+            }
+            // --- мутация 4: not(or A B) -> not(and A B) в посылке ---
+            {
+                var done = false;
+                for (chk.premOf(sid)) |p| {
+                    const pc = chk.conclOf(p);
+                    if (chk.pool.node(pc).tag != .not) continue;
+                    const inner = chk.pool.argSlice(pc)[0];
+                    if (chk.pool.node(inner).tag != .or_) continue;
+                    const orig = chk.steps.items[p];
+                    defer chk.steps.items[p] = orig;
+                    const and_node = try chk.pool.intern(.and_, chk.pool.argSlice(inner));
+                    chk.steps.items[p].concl = try chk.pool.neg(and_node);
+                    tried += 1;
+                    done = true;
+                    if ((try chk.verifyStep(sid)) == .proven) {
+                        accepted += 1;
+                        try accept_log.append(sid);
+                    }
+                    break;
+                }
+                if (!done) skipped += 1;
+            }
+        }
+    }
+
+    std.debug.print(
+        "[MUT] контроль прошёл: {d} (из {d} доказанных UR) | выборка: точное {d} + подклауза {d} | мутаций: {d} | ПРИНЯТО: {d} | пропущено: {d}\n",
+        .{ control_ok, n, exact.items.len, sub.items.len, tried, accepted, skipped },
+    );
+    if (false) std.debug.print(
+    );
+    for (accept_log.items) |sid| std.debug.print("[MUT] ПРИНЯТА мутация шага {d}\n", .{sid});
+    try testing.expectEqual(@as(usize, 0), accepted);
+}
