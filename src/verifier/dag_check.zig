@@ -720,6 +720,44 @@ pub const DagCheck = struct {
         return self.pool.node(id).tag == .not and self.pool.argSlice(id)[0] == inner;
     }
 
+    /// Противоположны ли два условия: `a < b` против `b <= a` (то есть отрицание).
+    /// Без синтеза узлов: сравниваем нормализованные имена и линейные формы.
+    fn oppositeCmp(self: *DagCheck, c1: NodeId, c2: NodeId) anyerror!bool {
+        const oa = try self.linIneq(c1) orelse return false;
+        var ia = oa;
+        defer ia.f.deinit();
+        const ob = try self.linIneq(c2) orelse return false;
+        var ib = ob;
+        defer ib.f.deinit();
+        var n1: []const u8 = ia.name;
+        var n2: []const u8 = ib.name;
+        // ВАЖНО: `a <= b` это `b >= a`, поэтому при переименовании `<=` -> `>=`
+        // форма ОБЯЗАНА сменить знак (R-L -> L-R). Без этого условия не совпадали
+        // (найдено дампом шага 12).
+        var neg1 = false;
+        var neg2 = false;
+        if (std.mem.eql(u8, n1, "<=")) {
+            n1 = ">=";
+            neg1 = true;
+        }
+        if (std.mem.eql(u8, n2, "<=")) {
+            n2 = ">=";
+            neg2 = true;
+        }
+        if (neg1) {
+            for (ia.f.terms.items) |*t| t.k = -t.k;
+        }
+        if (neg2) {
+            for (ib.f.terms.items) |*t| t.k = -t.k;
+        }
+        if (std.mem.eql(u8, n1, ">")) n1 = "<";
+        if (std.mem.eql(u8, n2, ">")) n2 = "<";
+        const flip = (std.mem.eql(u8, n1, "<") and std.mem.eql(u8, n2, ">=")) or
+            (std.mem.eql(u8, n1, ">=") and std.mem.eql(u8, n2, "<"));
+        if (!flip) return false;
+        return ia.f.sameAs(&ib.f);
+    }
+
     fn semEq(self: *DagCheck, a: NodeId, b: NodeId) anyerror!bool {
         if (a == b) return true;
         // 1) линейная арифметика: (- a) == (* (- 1) a), перестановки сумм
@@ -745,6 +783,10 @@ pub const DagCheck = struct {
             if (x.len == 3 and y.len == 3) {
                 if (try self.semEq(x[0], y[0]) and try self.semEq(x[1], y[1]) and try self.semEq(x[2], y[2])) return true;
                 if ((self.isNotOf(x[0], y[0]) or self.isNotOf(y[0], x[0])) and
+                    try self.semEq(x[1], y[2]) and try self.semEq(x[2], y[1])) return true;
+                // `ite(< a 0, -a, a)` против `ite(0 <= a, a, -a)`: условия
+                // ПРОТИВОПОЛОЖНЫ семантически (не через `not`), ветви перекрёстно равны.
+                if (try self.oppositeCmp(x[0], y[0]) and
                     try self.semEq(x[1], y[2]) and try self.semEq(x[2], y[1])) return true;
             }
         }
