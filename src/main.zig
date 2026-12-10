@@ -1079,32 +1079,45 @@ pub fn main(init: std.process.Init) !void {
             // обязано быть срезом `pool.text`, иначе смещение считается от
             // чужого буфера (panic index out of bounds — поймано на abs-фикстуре).
             const smt_view = combined[0..smt.len];
+            // Сканер `(assert …)`: команда стоит на ВЕРХНЕМ уровне, поэтому тело —
+            // первый `(` после атома `assert` (прежняя версия ждала глубину 2 и
+            // находила 0 из 4 ассерций). Считаем найденные/неудачные явно.
             var scan: usize = 0;
+            var found: usize = 0;
+            var failed: usize = 0;
             while (std.mem.indexOfPos(u8, smt_view, scan, "(assert")) |at| {
-                scan = at + 7;
-                // найти сбалансированное тело утверждения
+                var i = at + "(assert".len;
+                while (i < smt_view.len and (smt_view[i] == ' ' or smt_view[i] == '\n' or smt_view[i] == '\t' or smt_view[i] == '\r')) i += 1;
+                if (i >= smt_view.len or smt_view[i] != '(') {
+                    failed += 1;
+                    scan = i + 1;
+                    continue;
+                }
+                const body_start = i;
                 var depth: i32 = 0;
-                var i = at;
-                var start_body: usize = 0;
-                var end_body: usize = 0;
+                var body_end: usize = 0;
                 while (i < smt_view.len) : (i += 1) {
-                    if (smt_view[i] == '(') {
-                        depth += 1;
-                        if (depth == 2) start_body = i;
-                    } else if (smt_view[i] == ')') {
+                    if (smt_view[i] == '(') depth += 1 else if (smt_view[i] == ')') {
                         depth -= 1;
-                        if (depth == 1 and start_body != 0) {
-                            end_body = i;
+                        if (depth == 0) {
+                            body_end = i;
                             break;
                         }
                     }
                 }
-                if (start_body == 0 or end_body <= start_body) break;
-                if (lw.lowerAll(smt_view[start_body..end_body])) |maybe| {
-                    if (maybe) |id| try asserted.put(id, {});
-                } else |_| {}
-                scan = end_body + 1;
+                if (body_end <= body_start) {
+                    failed += 1;
+                    break;
+                }
+                if (lw.lowerAll(smt_view[body_start .. body_end + 1])) |maybe| {
+                    if (maybe) |id| {
+                        try asserted.put(id, {});
+                        found += 1;
+                    }
+                } else |_| failed += 1;
+                scan = body_end + 1;
             }
+            if (failed != 0) std.debug.print("  [i] assert: найденных {d}, не разобрано {d}\n", .{ found, failed });
 
             const sum = try dag_check.runProof(alloc, &pool, proof_text, &asserted);
             std.debug.print(

@@ -32,6 +32,7 @@ pub const rules = [_][]const u8{
     "unit-resolution", "monotonicity", "def-axiom", "lemma",
     "rewrite",         "trans",        "hypothesis", "asserted",
     "mp",
+    "not-or-elim",
 };
 
 pub fn isRule(name: []const u8) bool {
@@ -304,9 +305,10 @@ pub const DagCheck = struct {
                         .term => {}, // терм-посылка: для RUP понадобится, отмечено в статистике
                     }
                 }
+                const rule_name: []const u8 = f.head_name orelse "?";
                 const id: StepId = @intCast(self.steps.items.len);
                 try self.steps.append(.{
-                    .rule = f.head_name orelse "?",
+                    .rule = rule_name,
                     .concl = concl,
                     .prem_start = @intCast(ps),
                     .prem_len = @intCast(self.prem.items.len - ps),
@@ -509,6 +511,23 @@ pub const DagCheck = struct {
         return .proven;
     }
 
+    /// NOT-OR-ELIM: из `(not (or a b …))` выводится `(not a)` (любой аргумент).
+    fn checkNotOrElim(self: *DagCheck, sid: StepId) anyerror!Verdict {
+        const st = self.steps.items[sid];
+        const concl = st.concl;
+        if (self.pool.node(concl).tag != .not) return .unverified;
+        const neg = self.pool.argSlice(concl)[0];
+        const prem = self.prem.items[st.prem_start .. st.prem_start + st.prem_len];
+        for (prem) |p| {
+            const pc = self.steps.items[p].concl;
+            if (self.pool.node(pc).tag != .not) continue;
+            const inner = self.pool.argSlice(pc)[0];
+            if (self.pool.node(inner).tag != .or_) continue;
+            for (self.pool.argSlice(inner)) |a| if (a == neg) return .proven;
+        }
+        return .unverified;
+    }
+
     /// MP: посылки P и `(= P Q)` / `(=> P Q)`, заключение Q.
     fn checkMp(self: *DagCheck, sid: StepId) anyerror!Verdict {
         const st = self.steps.items[sid];
@@ -637,6 +656,7 @@ pub const DagCheck = struct {
         if (std.mem.eql(u8, rule, "trans")) return self.checkTrans(sid);
         if (std.mem.eql(u8, rule, "monotonicity")) return self.checkMono(sid);
         if (std.mem.eql(u8, rule, "mp")) return self.checkMp(sid);
+        if (std.mem.eql(u8, rule, "not-or-elim")) return self.checkNotOrElim(sid);
         if (std.mem.eql(u8, rule, "def-axiom")) return self.checkDefAxiom(sid);
         return self.rupStep(sid); // lemma, unit-resolution, def-axiom
     }
