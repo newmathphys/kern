@@ -111,6 +111,10 @@ pub const DagCheck = struct {
 
     // --- статистика разбора (для отчёта пункта 1) ---
     pub var unresolved_refs: usize = 0;
+    /// Разбивка путей unit-resolution: точное дополнение / подклауза / RUP-фолбэк.
+    pub var ur_exact: usize = 0;
+    pub var ur_sub: usize = 0;
+    pub var ur_rup: usize = 0;
     pub var max_depth: usize = 0;
 
     fn substDefs(self: *DagCheck, node: NodeId, memo: *std.AutoHashMap(NodeId, NodeId)) anyerror!NodeId {
@@ -1690,6 +1694,7 @@ pub const DagCheck = struct {
         if (prem.len == 0) return .unverified;
         var c = std.array_list.Managed(NodeId).init(self.alloc);
         defer c.deinit();
+        var used_sub = false;
         const first = self.conclOf(prem[0]);
         if (self.pool.node(first).tag == .or_) {
             try c.appendSlice(self.pool.argSlice(first));
@@ -1728,6 +1733,7 @@ pub const DagCheck = struct {
                         }
                     }
                     if (all) {
+                        used_sub = true;
                         for (need) |n| {
                             for (c.items, 0..) |l, idx2| if (l == n) {
                                 _ = c.orderedRemove(idx2);
@@ -1740,8 +1746,16 @@ pub const DagCheck = struct {
             }
             return .unverified;
         }
-        if (c.items.len == 0) return if (self.isAtomName(st.concl, "false")) .proven else .unverified;
-        if (c.items.len == 1) return if (st.concl == c.items[0]) .proven else .unverified;
+        if (c.items.len == 0) {
+            if (!self.isAtomName(st.concl, "false")) return .unverified;
+            if (used_sub) ur_sub += 1 else ur_exact += 1;
+            return .proven;
+        }
+        if (c.items.len == 1) {
+            if (st.concl != c.items[0]) return .unverified;
+            if (used_sub) ur_sub += 1 else ur_exact += 1;
+            return .proven;
+        }
         if (self.pool.node(st.concl).tag != .or_) return .unverified;
         const cl = self.pool.argSlice(st.concl);
         if (cl.len != c.items.len) return .unverified;
@@ -1755,6 +1769,7 @@ pub const DagCheck = struct {
             }
             if (!hit) return .unverified;
         }
+        if (used_sub) ur_sub += 1 else ur_exact += 1;
         return .proven;
     }
 
@@ -1776,6 +1791,9 @@ pub const DagCheck = struct {
         if (std.mem.eql(u8, rule, "unit-resolution")) {
             const v = try self.checkUnitRes(sid);
             if (v == .proven) return v;
+            const v2 = try self.rupStep(sid);
+            if (v2 == .proven) ur_rup += 1;
+            return v2;
         }
         return self.rupStep(sid); // lemma, unit-resolution (fallback), def-axiom
     }
@@ -1954,6 +1972,11 @@ pub fn runProof(
         if (proven[i]) sum.proven += 1 else sum.unverified += 1;
     }
     sum.unresolved = DagCheck.unresolved_refs;
+    if (@import("compat").envVar("KERN_UR_STATS") != null) {
+        std.debug.print("  [UR-STATS] точное={d} подклауза={d} rup-фолбэк={d}\n", .{
+            DagCheck.ur_exact, DagCheck.ur_sub, DagCheck.ur_rup,
+        });
+    }
     // СТРОГО: непогашенные гипотезы в корне -> вывод НЕ подтверждён.
     sum.open_hyps = if (try chk.dischargedRoot()) @as(usize, 0) else @as(usize, 1);
     // ЗВУЧНЫЙ корень: значение САМОГО ВНЕШНЕГО фрейма `(proof …)`, а не «любой шаг
