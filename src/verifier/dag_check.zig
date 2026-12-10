@@ -507,6 +507,30 @@ pub const DagCheck = struct {
         return id;
     }
 
+    /// РЕКУРСИВНАЯ канонизация сравнений по ВСЕМУ терму (не только по корню):
+    /// иначе `ite(>= a 0, …)` и `ite(<= 0 a, …)` дают разные NodeId (дамп, шаг 7).
+    fn deepNormCmp(self: *DagCheck, id: NodeId) anyerror!NodeId {
+        const nd = self.pool.node(id);
+        const ar = self.pool.argSlice(id);
+        if (ar.len == 0) return id;
+        var na = std.array_list.Managed(NodeId).init(self.alloc);
+        defer na.deinit();
+        var changed = false;
+        for (ar) |a| {
+            const r = try self.deepNormCmp(a);
+            if (r != a) changed = true;
+            try na.append(r);
+        }
+        var node = id;
+        if (changed) {
+            node = if (nd.tag == .not and na.items.len == 1)
+                try self.pool.neg(na.items[0])
+            else
+                try self.pool.intern(nd.tag, na.items);
+        }
+        return try self.normCmp(node);
+    }
+
     /// REWRITE: `(= lhs rhs)`. Сначала O(1) сравнение NodeId (AC уже сделана пулом),
     /// затем свёртка булевых констант. Битовые тождества ЧЕСТНО не проверяются.
     fn checkRewrite(self: *DagCheck, sid: StepId) anyerror!Verdict {
@@ -518,7 +542,7 @@ pub const DagCheck = struct {
         // и т.п.) — звуче, так как листья трактуются как пропозициональные переменные.
         if (try self.tautology(p.l, p.r)) return .proven;
         // Линейные тождества сравнений (близко к тому, что видно в abs_proof).
-        if (try self.normCmp(p.l) == try self.normCmp(p.r)) return .proven;
+        if (try self.deepNormCmp(p.l) == try self.deepNormCmp(p.r)) return .proven;
         return .unverified;
     }
 
@@ -604,19 +628,23 @@ pub const DagCheck = struct {
         return .proven;
     }
 
-    /// NOT-OR-ELIM: из `(not (or a b …))` выводится `(not a)` (любой аргумент).
+    /// NOT-OR-ELIM. ЗВУЧНАЯ формулировка (уточнена по дампу): из `(not (or … ⁄arg⁄ …))`
+    /// выводится `not(arg)`; здесь `pool.neg` сам снимает `not(not(x)) -> x`,
+    /// поэтому одна проверка покрывает ОБА случая:
+    ///   not(or(A,B))      -> concl = not(A)   (neg(A) == concl)
+    ///   not(or(not(A),…)) -> concl = A        (neg(neg(A)) == concl)
+    /// Прежняя модель «заключение всегда (not a)» была бы НЕЗВУЧНА для второго.
     fn checkNotOrElim(self: *DagCheck, sid: StepId) anyerror!Verdict {
         const st = self.steps.items[sid];
-        const concl = st.concl;
-        if (self.pool.node(concl).tag != .not) return .unverified;
-        const neg = self.pool.argSlice(concl)[0];
         const prem = self.prem.items[st.prem_start .. st.prem_start + st.prem_len];
         for (prem) |p| {
             const pc = self.conclOf(p);
             if (self.pool.node(pc).tag != .not) continue;
             const inner = self.pool.argSlice(pc)[0];
             if (self.pool.node(inner).tag != .or_) continue;
-            for (self.pool.argSlice(inner)) |a| if (a == neg) return .proven;
+            for (self.pool.argSlice(inner)) |a| {
+                if (try self.pool.neg(a) == st.concl) return .proven;
+            }
         }
         return .unverified;
     }
@@ -973,7 +1001,10 @@ pub fn runProof(
                     chk.dumpNode(pr.l, 2);
                     std.debug.print("  rhs=", .{});
                     chk.dumpNode(pr.r, 2);
-                } else std.debug.print("не (= …)", .{});
+                } else {
+                    std.debug.print("НЕ(=): ", .{});
+                    chk.dumpNode(st.concl, 2);
+                }
             } else {
                 std.debug.print("concl=", .{});
                 chk.dumpNode(st.concl, 2);

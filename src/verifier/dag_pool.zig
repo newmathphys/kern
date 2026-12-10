@@ -36,11 +36,20 @@ pub const Tag = enum(u8) {
     bvxor, // AC
     other, // всё прочее: имя + аргументы
 
+    /// АССОЦИАТИВНО-коммутативные: раскрытие вложенных узлов ЗВУЧНО.
+    /// `.eq` СЮДА НЕ ВХОДИТ: равенство коммутативно, но НЕ ассоциативно —
+    /// `(= (= a b) c)` и `(= a b c)` это РАЗНЫЕ формулы. Раскрытие давало
+    /// `eq(0, +(...), and(...))` с тремя аргументами (найдено дампом abs).
     fn isAc(self: Tag) bool {
         return switch (self) {
-            .and_, .or_, .xor_, .eq, .bvand, .bvor, .bvxor => true,
+            .and_, .or_, .xor_, .bvand, .bvor, .bvxor => true,
             else => false,
         };
+    }
+
+    /// Коммутативные: сортируются, но НЕ раскрываются.
+    fn isComm(self: Tag) bool {
+        return self.isAc() or self == .eq;
     }
 
     /// Где дедуп аргументов ЗВУЧЕН: `and a a == a`, но `xor a a == false`,
@@ -142,10 +151,11 @@ pub const DagPool = struct {
 
         var tmp = std.array_list.Managed(NodeId).init(self.alloc);
         defer tmp.deinit();
-        if (tag.isAc()) {
+        if (tag.isComm()) {
+            const flatten = tag.isAc();
             // Плоскость AC: `or a (or b c)` -> `or a b c`.
             for (raw_args) |a| {
-                if (self.nodes.items[a].tag == tag) {
+                if (flatten and self.nodes.items[a].tag == tag) {
                     try tmp.appendSlice(self.argSlice(a));
                 } else {
                     try tmp.append(a);
