@@ -1024,26 +1024,6 @@ pub const DagCheck = struct {
                 if (all_match) return .proven;
             }
         }
-        if (sid == 29) {
-            std.debug.print("  [S29] L={d} tag={s} n={d} | R={d} tag={s} n={d}\n", .{
-                p.l, @tagName(self.pool.node(p.l).tag), self.pool.argSlice(p.l).len,
-                p.r, @tagName(self.pool.node(p.r).tag), self.pool.argSlice(p.r).len,
-            });
-            for (self.pool.argSlice(p.l)) |a| {
-                const oa = self.pool.argSlice(a);
-                std.debug.print("    L-arg {d} tag={s} n={d}", .{ a, @tagName(self.pool.node(a).tag), oa.len });
-                if (oa.len > 0) std.debug.print(" c0={d}:{s}", .{ oa[0], @tagName(self.pool.node(oa[0]).tag) });
-                if (oa.len > 1) std.debug.print(" c1={d}:{s}", .{ oa[1], @tagName(self.pool.node(oa[1]).tag) });
-                std.debug.print("\n", .{});
-            }
-            for (self.pool.argSlice(p.r)) |a| {
-                const oa = self.pool.argSlice(a);
-                std.debug.print("    R-arg {d} tag={s} n={d}", .{ a, @tagName(self.pool.node(a).tag), oa.len });
-                if (oa.len > 0) std.debug.print(" c0={d}:{s}", .{ oa[0], @tagName(self.pool.node(oa[0]).tag) });
-                if (oa.len > 1) std.debug.print(" c1={d}:{s}", .{ oa[1], @tagName(self.pool.node(oa[1]).tag) });
-                std.debug.print("\n", .{});
-            }
-        }
         if (p.l == p.r) return .proven;
         {   // подстановка определений intro-def; сравнение через semEq
             const sl = try self.substAll(p.l);
@@ -2928,8 +2908,6 @@ test "MUT: стенд a8 (KERN_MUT_A8)" {
     std.debug.print(
         "[MUT] контроль прошёл: {d} (из {d} доказанных UR) | выборка: точное {d} + подклауза {d} | мутаций: {d} | ПРИНЯТО: {d} | пропущено: {d} | вакуумных(противореч. посылки): {d}\n",
         .{ control_ok, n, exact.items.len, sub.items.len, tried, accepted, skipped, vac_cnt },
-    );
-    if (false) std.debug.print(
     );
     var hist = [_]usize{ 0, 0, 0, 0, 0 };
     for (accept_kind.items) |k| hist[k] += 1;
