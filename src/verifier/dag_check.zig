@@ -1059,6 +1059,22 @@ pub const DagCheck = struct {
             for (prem) |pj| {
                 if (pi == pj) continue;
                 const pp = self.conclOf(pj);
+                // ЯВНОЕ заключение: разобранное `concl` НЕ совпадает с посылкой-равенством.
+                // Тогда это ЕДИНСТВЕННОЕ заключение шага, и его надо ДОКАЗАТЬ:
+                //   pp == e.l и concl == e.r   (или симметрично).
+                // Раньше здесь подставлялся derived и шаг подтверждался — ИЗМЕРЕНО:
+                // `(mp (hypothesis p1) (hypothesis (= p1 p1)) false)` давал proven,
+                // то есть через mp доказывалось `false`. ДЫРА ЗВУЧНОСТИ, закрыта.
+                if (st.concl != pc) {
+                    const fwd = (pp == e.l or try self.semEq(pp, e.l)) and
+                        (st.concl == e.r or try self.semEq(st.concl, e.r));
+                    const bwd = (pp == e.r or try self.semEq(pp, e.r)) and
+                        (st.concl == e.l or try self.semEq(st.concl, e.l));
+                    if (fwd or bwd) return .proven;
+                    continue; // НЕ ставим derived и НЕ подтверждаем
+                }
+                // Явного заключения нет (форма `(mp P (= A B))`): выводим P[A:=B].
+                // Подтверждаем ТОЛЬКО если derived реально вычислен.
                 if (try self.replaceOnce(pp, e.l, e.r)) |r| {
                     self.steps.items[sid].derived = r;
                     return .proven;
@@ -1066,11 +1082,6 @@ pub const DagCheck = struct {
                 if (try self.replaceOnce(pp, e.r, e.l)) |r| {
                     self.steps.items[sid].derived = r;
                     return .proven;
-                }
-            }
-            if (e.r == st.concl) {
-                for (prem) |pj| {
-                    if (pj != pi and self.steps.items[pj].concl == e.l) return .proven;
                 }
             }
         }
@@ -2229,6 +2240,44 @@ test "UR-САБОТАЖ 2: единичная посылка не дополня
 
 test "UR-САБОТАЖ 3: в заключении литерал, не бывший в клаузе -> отказ" {
     const t = "(unit-resolution (hypothesis (or p1 q2)) (hypothesis (not p1)) s4)";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    try testing.expectEqual(DagCheck.Verdict.unverified, try chk.verifyStep(2));
+}
+
+// ===== ПОДДЕЛКА-ДЕТЕКТОР: mp с явным заключением false =====
+
+test "mp-ДЫРА: (mp P (= P P) false) обязан быть unverified" {
+    const t = "(mp (hypothesis p1) (hypothesis (= p1 p1)) false)";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    try testing.expectEqual(DagCheck.Verdict.unverified, try chk.verifyStep(2));
+}
+
+test "mp-ЗВУЧНО: (mp P (= P Q) Q) доказывается" {
+    const t = "(mp (hypothesis p1) (hypothesis (= p1 q2)) q2)";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    try testing.expectEqual(DagCheck.Verdict.proven, try chk.verifyStep(2));
+}
+
+test "mp-САБОТАЖ: явное заключение не равно правой части -> отказ" {
+    const t = "(mp (hypothesis p1) (hypothesis (= p1 q2)) r3)";
     var pool = DagPool.init(testing.allocator);
     defer pool.deinit();
     pool.text = t;
