@@ -34,6 +34,7 @@ pub const rules = [_][]const u8{
     "rewrite",         "trans",        "hypothesis", "asserted",
     "mp",
     "not-or-elim",
+    "intro-def", // (intro-def $x): после подстановки $x обе стороны = один узел
 };
 
 pub fn isRule(name: []const u8) bool {
@@ -1300,6 +1301,9 @@ pub const DagCheck = struct {
         if (std.mem.eql(u8, rule, "monotonicity")) return self.checkMono(sid);
         if (std.mem.eql(u8, rule, "mp")) return self.checkMp(sid);
         if (std.mem.eql(u8, rule, "th-lemma")) return self.checkThLemma(sid);
+        // intro-def: после подстановки `$x` в определение равенство становится
+        // рефлексивным (lhs == rhs) — это звуче и НЕ требует доверия.
+        if (std.mem.eql(u8, rule, "intro-def")) return self.checkRewrite(sid);
         if (std.mem.eql(u8, rule, "not-or-elim")) return self.checkNotOrElim(sid);
         if (std.mem.eql(u8, rule, "def-axiom")) return self.checkDefAxiom(sid);
         return self.rupStep(sid); // lemma, unit-resolution, def-axiom
