@@ -131,6 +131,27 @@ pub const DagCheck = struct {
         return self.steps.items.len;
     }
 
+    /// КОРНЕВОЙ шаг: на него не ссылается ни одна посылка (или максимум по id,
+    /// если корней несколько). Нужен для `concludes_false`: заключение вывода —
+    /// это заключение КОРНЯ, а не последнего записанного шага.
+    pub fn rootStep(self: *const DagCheck) ?StepId {
+        const n = self.steps.items.len;
+        if (n == 0) return null;
+        const used = self.alloc.alloc(bool, n) catch return @intCast(n - 1);
+        defer self.alloc.free(used);
+        @memset(used, false);
+        for (self.steps.items) |st| {
+            for (self.prem.items[st.prem_start .. st.prem_start + st.prem_len]) |p| {
+                used[p] = true;
+            }
+        }
+        var best: ?StepId = null;
+        for (0..n) |i| {
+            if (!used[i]) best = @intCast(i);
+        }
+        return best orelse @intCast(n - 1);
+    }
+
     pub fn step(self: *const DagCheck, id: StepId) Step {
         return self.steps.items[id];
     }
@@ -821,8 +842,24 @@ pub fn runProof(
         if (proven[i]) sum.proven += 1 else sum.unverified += 1;
     }
     sum.unresolved = DagCheck.unresolved_refs;
-    const last = chk.step(@intCast(chk.stepCount() - 1)).concl;
-    sum.concludes_false = chk.isAtomName(last, "false");
+    if (chk.rootStep()) |root| {
+        sum.concludes_false = chk.isAtomName(chk.step(root).concl, "false");
+    }
+    // Разбивка по правилам (нужна, чтобы видеть, ЧТО мешает `unverified == 0`).
+    if (@import("compat").envVar("KERN_DAG_DETAIL") != null) {
+        var per = std.StringHashMap([2]usize).init(alloc);
+        defer per.deinit();
+        for (0..chk.stepCount()) |i| {
+            const gop = try per.getOrPut(chk.step(@intCast(i)).rule);
+            if (!gop.found_existing) gop.value_ptr.* = .{ 0, 0 };
+            if (proven[i]) gop.value_ptr.*[0] += 1 else gop.value_ptr.*[1] += 1;
+        }
+        var it = per.iterator();
+        while (it.next()) |e| {
+            if (e.value_ptr.*[1] == 0) continue;
+            std.debug.print("  [DAG-DETAIL] {s:<16} {d:>4} / neprovereno {d:>4}\n", .{ e.key_ptr.*, e.value_ptr.*[0], e.value_ptr.*[1] });
+        }
+    }
     return sum;
 }
 
