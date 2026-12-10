@@ -1052,13 +1052,11 @@ pub fn main(init: std.process.Init) !void {
         const smt = try compat.readFileAlloc(alloc, args[2], 1 << 25);
         const proof = try compat.readFileAlloc(alloc, args[3], 1 << 25);
 
-        // ---- НОВЫЙ ДВИЖОК: DAG-ЧЕКЕР НА NodeId (`KERN_DAG_ENGINE=1`) ----------
-        // Старый путь (ниже) не тронут: он остаётся дефолтным, пока новый движок
-        // не подтверждён адверсариальным гейтом. ОБА текста кладутся в ОДИН
-        // буфер, потому что `pool.atomByName` требует, чтобы имя атома было
-        // СРЕЗОМ `pool.text` — иначе смещение считается от чужого буфера
-        // (этот класс ошибки уже дал panic `integer overflow`).
-        if (compat.envVar("KERN_DAG_ENGINE") != null) {
+        // ---- НОВЫЙ ДВИЖОК: DAG-ЧЕКЕР НА NodeId — ТЕПЕРЬ ПО УМОЛЧАНИЮ ----------
+        // Отключить и вернуть старый путь: `KERN_OLD_ENGINE=1`.
+        // Оба текста кладутся в ОДИН буфер, потому что `pool.atomByName` требует,
+        // чтобы имя атома было СРЕЗОМ `pool.text`.
+        if (compat.envVar("KERN_OLD_ENGINE") == null) {
             const combined = try alloc.alloc(u8, smt.len + proof.len + 1);
             defer alloc.free(combined);
             @memcpy(combined[0..smt.len], smt);

@@ -2296,3 +2296,17 @@ QF_S (7 непроверенных):
 
 ОСТАЛЬНЫЕ std.debug.print — ТОЛЬКО под env-гейтами (KERN_DAG_LIST/LIST2/DUMP/HYPS/
 ID_DBG/UR_STATS) либо внутри тестов-замеров (KERN_DAG_CHECK/KERN_MUT_A8).
+
+### 🚀 ДЕФОЛТ ПЕРЕКЛЮЧЁН НА DAG-ДВИЖОК (`KERN_OLD_ENGINE=1` возвращает старый)
+
+ИЗМЕНЕНО в `main.zig`: `check-proof` идёт через DAG-движок ПО УМОЛЧАНИЮ;
+старый путь доступен через `KERN_OLD_ENGINE=1` (не удалён, не тронут).
+
+ПРОВЕРЕНО НА ДЕФОЛТЕ:
+  * abs: `kernc check-proof abs…` -> **rc=0**, PROOF VERIFIED (trusted 0, holes 0);
+  * старый путь `KERN_OLD_ENGINE=1` -> по-прежнему `[PROOF VERIFIED] trusted: 0 | holes: 0`;
+  * полный набор: **521 passed / 8 skipped / 0 failed**;
+  * АДВЕРСАРИАЛЬНЫЙ ГЕЙТ на дефолте: **ПОДДЕЛОК 35 | ПРИНЯТО 0**,
+    `[OK] ЗВУЧНОСТЬ … trusted: 0 подтверждён адверсариально` (RC=0);
+    остался один именованный пропуск — QF_S (sanitizer), честно назван.
+    IEEE-754 baseline теперь ЗЕЛЁНЫЙ (его 5 подделок тоже отработали: 30 -> 35).
