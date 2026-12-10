@@ -98,6 +98,10 @@ pub const DagCheck = struct {
     undo: std.array_list.Managed(Undo),
     steps: std.array_list.Managed(Step),
     prem: std.array_list.Managed(StepId),
+    /// Ассерции исходной формулы (для свежести имён intro-def).
+    asserts: ?*const std.AutoHashMap(NodeId, void) = null,
+    /// Имена, уже введённые intro-def (повторный ввод запрещён).
+    intro_names: std.AutoHashMap(NodeId, void),
     mark: []i8 = &.{},
     dirty: std.array_list.Managed(NodeId),
 
@@ -117,6 +121,7 @@ pub const DagCheck = struct {
             .steps = std.array_list.Managed(Step).init(alloc),
             .prem = std.array_list.Managed(StepId).init(alloc),
             .dirty = std.array_list.Managed(NodeId).init(alloc),
+            .intro_names = std.AutoHashMap(NodeId, void).init(alloc),
         };
     }
 
@@ -129,6 +134,7 @@ pub const DagCheck = struct {
         self.steps.deinit();
         self.prem.deinit();
         self.dirty.deinit();
+        self.intro_names.deinit();
         if (self.mark.len != 0) self.alloc.free(self.mark);
     }
 
@@ -1333,6 +1339,84 @@ pub const DagCheck = struct {
         return if ((try fm.unsat(self.alloc, ineqs.items)) == .contradiction) .proven else .unverified;
     }
 
+    fn isAtomSym(self: *const DagCheck, id: NodeId) bool {
+        if (self.pool.node(id).tag != .atom) return false;
+        const nm = self.pool.nameOf(id);
+        if (std.mem.eql(u8, nm, "true") or std.mem.eql(u8, nm, "false")) return false;
+        if (std.fmt.parseInt(i128, nm, 10)) |_| return false else |_| {}
+        return true;
+    }
+
+    /// Встречается ли узел `needle` внутри `node` (read-only).
+    /// При превышении глубины считаем «встречается» — это звучно (осторожный отказ).
+    fn occurs(self: *const DagCheck, needle: NodeId, node: NodeId, depth: u8) bool {
+        if (node == needle) return true;
+        if (depth > 48) return true;
+        if (self.pool.node(node).tag == .atom) return false;
+        for (self.pool.argSlice(node)) |a| {
+            if (self.occurs(needle, a, depth + 1)) return true;
+        }
+        return false;
+    }
+
+    /// INTRO-DEF: аксиома определения ite/Цейтина через СВЕЖЕЕ имя:
+    ///   (and (or c (= n t)) (or (not c) (= n e)))
+    /// ЗВУЧИВЫЕ условия (все обязательны):
+    ///   1) форма and из ДВУХ or, каждый or — из ДВУХ литералов;
+    ///   2) в каждом or есть равенство с ОДНИМ И ТЕМ ЖЕ атомом-символом n
+    ///      (n может стоять с любой стороны — `=` коммутативно);
+    ///   3) условия двух дизъюнктов ПРОТИВОПОЛОЖНЫ;
+    ///   4) n НЕ встречается НИ в c, НИ в t, НИ в e. Без этого подделка
+    ///      c=(= n 1), t=1, e=0 даёт n=1 и n=0 -> false (найдено разбором);
+    ///   5) свежесть: n нет в asserts и n не вводилось ранее.
+    fn checkIntroDef(self: *DagCheck, sid: StepId) anyerror!Verdict {
+        const st = self.steps.items[sid];
+        if (self.pool.node(st.concl).tag != .and_) return .unverified;
+        const dis = self.pool.argSlice(st.concl);
+        if (dis.len != 2) return .unverified;
+        var pairs: [2]Pair = undefined;
+        var conds: [2]NodeId = undefined;
+        for (dis, 0..) |d, i| {
+            if (self.pool.node(d).tag != .or_) return .unverified;
+            const lits = self.pool.argSlice(d);
+            if (lits.len != 2) return .unverified;
+            var eq_opt: ?Pair = null;
+            var cond: NodeId = 0;
+            for (lits) |L| {
+                if (self.asEq(L)) |pr| eq_opt = pr else cond = L;
+            }
+            pairs[i] = eq_opt orelse return .unverified;
+            conds[i] = cond;
+        }
+        var n: NodeId = 0;
+        var x: [2]NodeId = undefined;
+        const p0 = pairs[0];
+        if (self.isAtomSym(p0.l)) {
+            n = p0.l;
+            x[0] = p0.r;
+        } else if (self.isAtomSym(p0.r)) {
+            n = p0.r;
+            x[0] = p0.l;
+        } else return .unverified;
+        const p1 = pairs[1];
+        if (p1.l == n) {
+            x[1] = p1.r;
+        } else if (p1.r == n) {
+            x[1] = p1.l;
+        } else return .unverified;
+        const opp = (try self.oppositeCmp(conds[0], conds[1])) or
+            self.isNotOf(conds[0], conds[1]) or self.isNotOf(conds[1], conds[0]);
+        if (!opp) return .unverified;
+        if (self.occurs(n, conds[0], 0) or self.occurs(n, conds[1], 0) or
+            self.occurs(n, x[0], 0) or self.occurs(n, x[1], 0)) return .unverified;
+        if (self.asserts) |as| {
+            if (as.contains(n)) return .unverified;
+        }
+        if (self.intro_names.contains(n)) return .unverified;
+        try self.intro_names.put(n, {});
+        return .proven;
+    }
+
     /// Диспетчер: структурные правила — микросекунды, остальное — RUP.
     /// `hypothesis`/`asserted` НЕ проверяются: нужен набор ассерций.
     pub fn verifyStep(self: *DagCheck, sid: StepId) anyerror!Verdict {
@@ -1345,7 +1429,7 @@ pub const DagCheck = struct {
         if (std.mem.eql(u8, rule, "th-lemma")) return self.checkThLemma(sid);
         // intro-def: после подстановки `$x` в определение равенство становится
         // рефлексивным (lhs == rhs) — это звуче и НЕ требует доверия.
-        if (std.mem.eql(u8, rule, "intro-def")) return self.checkRewrite(sid);
+        if (std.mem.eql(u8, rule, "intro-def")) return self.checkIntroDef(sid);
         if (std.mem.eql(u8, rule, "not-or-elim")) return self.checkNotOrElim(sid);
         if (std.mem.eql(u8, rule, "def-axiom")) return self.checkDefAxiom(sid);
         return self.rupStep(sid); // lemma, unit-resolution, def-axiom
@@ -1493,6 +1577,7 @@ pub fn runProof(
     defer chk.deinit();
 
     DagCheck.unresolved_refs = 0;
+    chk.asserts = asserted;
     const root_val = try chk.build(proof_text);
     try chk.initMarks();
     defer if (chk.mark.len != 0) alloc.free(chk.mark);
@@ -1913,4 +1998,56 @@ test "STEP: замер разбора на файле доказательств
         try testing.expectEqual(want, total);
     } else try testing.expect(total > 1000);
     try testing.expectEqual(@as(usize, 0), DagCheck.unresolved_refs);
+}
+
+// ===== INTRO-DEF: двусторонний контроль (7 саботажей) =====
+
+fn introCase(alloc: std.mem.Allocator, text: []const u8, step: StepId) !DagCheck.Verdict {
+    var pool = DagPool.init(alloc);
+    defer pool.deinit();
+    pool.text = text;
+    var chk = DagCheck.init(alloc, &pool);
+    defer chk.deinit();
+    _ = try chk.build(text);
+    try chk.initMarks();
+    return chk.verifyStep(step);
+}
+
+test "INTRO-DEF: корректная аксиома ite доказывается" {
+    const t = "(intro-def (and (or (>= a 0) (= z3name!1 t1)) (or (not (>= a 0)) (= z3name!1 e1))))";
+    try testing.expectEqual(DagCheck.Verdict.proven, try introCase(testing.allocator, t, 0));
+}
+
+test "INTRO-DEF-САБОТАЖ: n внутри условия c (подделка n=1 и n=0) -> отказ" {
+    const t = "(intro-def (and (or (= n1 1) (= n1 1)) (or (not (= n1 1)) (= n1 0))))";
+    try testing.expectEqual(DagCheck.Verdict.unverified, try introCase(testing.allocator, t, 0));
+}
+
+test "INTRO-DEF-САБОТАЖ: повторный ввод того же имени -> отказ" {
+    const t = "(intro-def (and (or (>= a 0) (= z3name!1 t1)) (or (not (>= a 0)) (= z3name!1 e1)))) (intro-def (and (or (>= a 0) (= z3name!1 t1)) (or (not (>= a 0)) (= z3name!1 e1))))";
+    const alloc = testing.allocator;
+    var pool = DagPool.init(alloc);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(alloc, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    try testing.expectEqual(DagCheck.Verdict.proven, try chk.verifyStep(0));
+    try testing.expectEqual(DagCheck.Verdict.unverified, try chk.verifyStep(1));
+}
+
+test "INTRO-DEF-САБОТАЖ: условия не противоположны -> отказ" {
+    const t = "(intro-def (and (or (>= a 0) (= z3name!1 t1)) (or (>= a 0) (= z3name!1 e1))))";
+    try testing.expectEqual(DagCheck.Verdict.unverified, try introCase(testing.allocator, t, 0));
+}
+
+test "INTRO-DEF-САБОТАЖ: три дизъюнкта вместо двух -> отказ" {
+    const t = "(intro-def (and (or (>= a 0) (= z3name!1 t1)) (or (not (>= a 0)) (= z3name!1 e1)) (or p1 q2)))";
+    try testing.expectEqual(DagCheck.Verdict.unverified, try introCase(testing.allocator, t, 0));
+}
+
+test "INTRO-DEF-САБОТАЖ: n внутри t -> отказ" {
+    const t = "(intro-def (and (or (>= a 0) (= z3name!1 (f z3name!1))) (or (not (>= a 0)) (= z3name!1 e1))))";
+    try testing.expectEqual(DagCheck.Verdict.unverified, try introCase(testing.allocator, t, 0));
 }
