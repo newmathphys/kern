@@ -1735,7 +1735,7 @@ pub fn runProof(
             // ГЛУБОКИЙ ПРИБОР (KERN_DAG_LIST=2): посылки с правилом и заключением,
             // плюс множества ЛИТЕРАЛОВ (непосредственные дети верхнего or).
             if (@import("compat").envVar("KERN_DAG_LIST2") != null and
-                (std.mem.eql(u8, st.rule, "not-or-elim") or std.mem.eql(u8, st.rule, "unit-resolution")))
+                (std.mem.eql(u8, st.rule, "not-or-elim") or std.mem.eql(u8, st.rule, "unit-resolution") or std.mem.eql(u8, st.rule, "mp")))
             {
                 std.debug.print("     concl_lits:", .{});
                 var cl = std.array_list.Managed(NodeId).init(chk.alloc);
@@ -1750,12 +1750,38 @@ pub fn runProof(
                 }
                 for (chk.premOf(@intCast(i))) |pr| {
                     const pst = chk.step(pr);
-                    std.debug.print("     prem {d} rule={s} concl={d} lits:", .{ pr, pst.rule, pst.concl });
+                    std.debug.print("     prem {d} rule={s} concl={d} tag={s} lits:", .{ pr, pst.rule, pst.concl, @tagName(chk.pool.node(chk.conclOf(pr)).tag) });
                     var pl = std.array_list.Managed(NodeId).init(chk.alloc);
                     defer pl.deinit();
                     try chk.clauseLits(chk.conclOf(pr), &pl);
                     for (pl.items) |L| std.debug.print(" {d}", .{L});
                     std.debug.print("\n", .{});
+                }
+                // ПРИБОР mp: стороны равенства-посылки против второй посылки и заключения.
+                if (std.mem.eql(u8, st.rule, "mp")) {
+                    for (chk.premOf(@intCast(i))) |pi2| {
+                        const ec = chk.conclOf(pi2);
+                        const ee = chk.asEqPublic(ec) orelse continue;
+                        std.debug.print("       EQ prem {d}: l={d} r={d}\n", .{ pi2, ee.l, ee.r });
+                        for (chk.premOf(@intCast(i))) |pj2| {
+                            if (pj2 == pi2) continue;
+                            const pp2 = chk.conclOf(pj2);
+                            std.debug.print("         other prem {d} id={d} ==l:{s} ==r:{s} semL:{s} semR:{s}\n", .{
+                                pj2,              pp2,
+                                if (pp2 == ee.l) "Y" else "n",
+                                if (pp2 == ee.r) "Y" else "n",
+                                if (try chk.semEq(pp2, ee.l)) "Y" else "n",
+                                if (try chk.semEq(pp2, ee.r)) "Y" else "n",
+                            });
+                        }
+                        std.debug.print("         concl id={d} ==l:{s} ==r:{s} semL:{s} semR:{s}\n", .{
+                            st.concl,
+                            if (st.concl == ee.l) "Y" else "n",
+                            if (st.concl == ee.r) "Y" else "n",
+                            if (try chk.semEq(st.concl, ee.l)) "Y" else "n",
+                            if (try chk.semEq(st.concl, ee.r)) "Y" else "n",
+                        });
+                    }
                 }
             }
         }
