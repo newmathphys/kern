@@ -19,6 +19,7 @@
 const std = @import("std");
 const dag = @import("dag_pool.zig");
 const lower = @import("dag_lower.zig");
+const fm = @import("fm_solver.zig");
 
 pub const NodeId = dag.NodeId;
 pub const DagPool = dag.DagPool;
@@ -374,6 +375,23 @@ pub const DagCheck = struct {
                 return .{ .step = id };
             },
             .list => {
+                // ПРЕДОХРАНИТЕЛЬ: `(_ …)` бывает у битвекторных операторов
+                // (`(_ extract 3 0)`). Шагом считаем ТОЛЬКО `(_ th-lemma arith …)`.
+                if (f.head_name) |h| {
+                    if (std.mem.eql(u8, h, "_") and args.len >= 1 and self.stack.items.len != 0) {
+                        var is_th = false;
+                        switch (args[0]) {
+                            .term => |t| { if (self.isAtomName(t, "th-lemma")) is_th = true; },
+                            .step => {},
+                        }
+                        if (is_th) {
+                            const pi = self.stack.items.len - 1;
+                            self.stack.items[pi].kind = .rule;
+                            self.stack.items[pi].head_name = "th-lemma";
+                            return null;
+                        }
+                    }
+                }
                 const head = f.head_name orelse {
                     // безымянный контейнер: значение — последний элемент
                     if (args.len == 0) return null;
@@ -1166,6 +1184,83 @@ pub const DagCheck = struct {
         return masks[root] == 0;
     }
 
+    // ===== TH-LEMMA через Фурье—Моцкина =====
+    // Литерал -> неравенство по таблице знаков:
+    //   a <= b -> a-b <= 0;      a < b -> a-b < 0 (strict)
+    //   a >= b -> b-a <= 0;      a > b -> b-a < 0 (strict)
+    // отрицание меняет направление и строгость.
+    fn litConstraint(
+        self: *DagCheck,
+        arena: std.mem.Allocator,
+        lit: NodeId,
+        negated: bool,
+        out: *std.array_list.Managed(fm.Ineq),
+    ) !bool {
+        var node = lit;
+        var neg = negated;
+        if (self.pool.node(node).tag == .not) {
+            node = self.pool.argSlice(node)[0];
+            neg = !neg;
+        }
+        const c = self.cmpParts(node) orelse return false;
+        var lhs: NodeId = c.a;
+        var rhs: NodeId = c.b;
+        var strict = false;
+        if (std.mem.eql(u8, c.name, ">=")) {
+            lhs = c.b;
+            rhs = c.a;
+        } else if (std.mem.eql(u8, c.name, "<")) {
+            strict = true;
+        } else if (std.mem.eql(u8, c.name, ">")) {
+            lhs = c.b;
+            rhs = c.a;
+            strict = true;
+        }
+        if (neg) {
+            const t = lhs;
+            lhs = rhs;
+            rhs = t;
+            strict = !strict;
+        }
+        var f = LinForm.init(self.alloc);
+        defer f.deinit();
+        if (!try self.linBuild(lhs, 1, &f)) return false;
+        if (!try self.linBuild(rhs, -1, &f)) return false;
+        const terms = try arena.alloc(fm.Term, f.terms.items.len);
+        for (f.terms.items, 0..) |t, i| terms[i] = .{ .v = @intCast(t.v), .k = t.k };
+        try out.append(.{ .terms = terms, .c = f.c, .strict = strict });
+        return true;
+    }
+
+    fn checkThLemma(self: *DagCheck, sid: StepId) anyerror!Verdict {
+        const st = self.steps.items[sid];
+        var arena = std.heap.ArenaAllocator.init(self.alloc);
+        defer arena.deinit();
+        const aa = arena.allocator();
+        var ineqs = std.array_list.Managed(fm.Ineq).init(self.alloc);
+        defer ineqs.deinit();
+
+        // Посылки: одиночные литералы берём как есть; `false` -> сразу противоречие.
+        for (self.premOf(sid)) |p| {
+            const pc = self.conclOf(p);
+            if (self.isAtomName(pc, "false")) return .proven;
+            var lits = std.array_list.Managed(NodeId).init(self.alloc);
+            defer lits.deinit();
+            try self.clauseLits(pc, &lits);
+            if (lits.items.len != 1) continue; // дизъюнкция/пусто — пропускаем посылку
+            if (!try self.litConstraint(aa, lits.items[0], false, &ineqs)) continue;
+        }
+        // Заключение: доказываем от противного — отрицаем каждый литерал.
+        var concl_lits = std.array_list.Managed(NodeId).init(self.alloc);
+        defer concl_lits.deinit();
+        try self.clauseLits(st.concl, &concl_lits);
+        for (concl_lits.items) |L| {
+            if (!try self.litConstraint(aa, L, true, &ineqs)) return .unverified;
+        }
+        if (ineqs.items.len == 0) return .unverified;
+        return if ((try fm.unsat(self.alloc, ineqs.items)) == .contradiction) .proven else .unverified;
+    }
+
     /// Диспетчер: структурные правила — микросекунды, остальное — RUP.
     /// `hypothesis`/`asserted` НЕ проверяются: нужен набор ассерций.
     pub fn verifyStep(self: *DagCheck, sid: StepId) anyerror!Verdict {
@@ -1175,6 +1270,7 @@ pub const DagCheck = struct {
         if (std.mem.eql(u8, rule, "trans")) return self.checkTrans(sid);
         if (std.mem.eql(u8, rule, "monotonicity")) return self.checkMono(sid);
         if (std.mem.eql(u8, rule, "mp")) return self.checkMp(sid);
+        if (std.mem.eql(u8, rule, "th-lemma")) return self.checkThLemma(sid);
         if (std.mem.eql(u8, rule, "not-or-elim")) return self.checkNotOrElim(sid);
         if (std.mem.eql(u8, rule, "def-axiom")) return self.checkDefAxiom(sid);
         return self.rupStep(sid); // lemma, unit-resolution, def-axiom
