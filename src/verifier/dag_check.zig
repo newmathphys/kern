@@ -421,6 +421,9 @@ pub const DagCheck = struct {
         const p = self.asEq(concl) orelse return .unverified;
         if (p.l == p.r) return .proven;
         if (try self.foldBool(p.l) == try self.foldBool(p.r)) return .proven;
+        // Булева эквивалентность по таблице истинности (de Morgan, дистрибутивность
+        // и т.п.) — звуче, так как листья трактуются как пропозициональные переменные.
+        if (try self.tautology(p.l, p.r)) return .proven;
         return .unverified;
     }
 
@@ -522,6 +525,109 @@ pub const DagCheck = struct {
         return .unverified;
     }
 
+    // ===== ТАВТОЛОГИИ: def-axiom и булевы rewrite =====
+    // Лист = атом ИЛИ любой НЕ-булев узел (opaque). Это звуче: если клауза верна
+    // при ВСЕХ назначениях листьев, она тавтология при любой их интерпретации.
+
+    fn collectLeaves(self: *DagCheck, id: NodeId, out: *std.array_list.Managed(NodeId)) !void {
+        if (out.items.len > 64) return; // защита от разбухания
+        const nd = self.pool.node(id);
+        switch (nd.tag) {
+            .not => try self.collectLeaves(self.pool.argSlice(id)[0], out),
+            .and_, .or_ => for (self.pool.argSlice(id)) |a| try self.collectLeaves(a, out),
+            .ite => for (self.pool.argSlice(id)) |a| try self.collectLeaves(a, out),
+            else => {
+                for (out.items) |x| if (x == id) return;
+                try out.append(id);
+            },
+        }
+    }
+
+    /// Значение булевой структуры при назначении листьев; null — не булево.
+    fn evalBool(self: *DagCheck, id: NodeId, assign: []const i8, leaves: []const NodeId) ?bool {
+        const nd = self.pool.node(id);
+        switch (nd.tag) {
+            .atom => {
+                if (self.isAtomName(id, "true")) return true;
+                if (self.isAtomName(id, "false")) return false;
+                for (leaves, 0..) |l, i| if (l == id) return assign[i] > 0;
+                return null;
+            },
+            .not => {
+                const v = self.evalBool(self.pool.argSlice(id)[0], assign, leaves) orelse return null;
+                return !v;
+            },
+            .and_ => {
+                var all = true;
+                for (self.pool.argSlice(id)) |a| {
+                    const v = self.evalBool(a, assign, leaves) orelse return null;
+                    all = all and v;
+                }
+                return all;
+            },
+            .or_ => {
+                var any = false;
+                for (self.pool.argSlice(id)) |a| {
+                    const v = self.evalBool(a, assign, leaves) orelse return null;
+                    any = any or v;
+                }
+                return any;
+            },
+            .ite => {
+                const a = self.pool.argSlice(id);
+                const c = self.evalBool(a[0], assign, leaves) orelse return null;
+                return self.evalBool(if (c) a[1] else a[2], assign, leaves);
+            },
+            else => {
+                for (leaves, 0..) |l, i| if (l == id) return assign[i] > 0;
+                return null;
+            },
+        }
+    }
+
+    /// Перебор ≤2^12 назначений: `mode` = клауза должна быть ИСТИННА
+    /// либо две формулы должны быть РАВНЫ. Возвращает true только при полном успехе.
+    /// Потолок перебора: 2^cap назначений. 10 -> 1024 (компромисс «время/покрытие»);
+    /// задаётся `KERN_DAG_TAUT_CAP`, по умолчанию 10.
+    fn tautCap() usize {
+        if (@import("compat").envVar("KERN_DAG_TAUT_CAP")) |v| {
+            const n = std.fmt.parseInt(usize, v, 10) catch 10;
+            if (n >= 1 and n <= 16) return n;
+        }
+        return 10;
+    }
+
+    fn tautology(self: *DagCheck, a: NodeId, b: ?NodeId) !bool {
+        var leaves = std.array_list.Managed(NodeId).init(self.alloc);
+        defer leaves.deinit();
+        try self.collectLeaves(a, &leaves);
+        if (b) |bb| try self.collectLeaves(bb, &leaves);
+        if (leaves.items.len == 0) return false;
+        if (leaves.items.len > tautCap()) return false; // честно: не проверяем
+        const assign = try self.alloc.alloc(i8, leaves.items.len);
+        defer self.alloc.free(assign);
+        const total: usize = @as(usize, 1) << @intCast(leaves.items.len);
+        var mask: usize = 0;
+        while (mask < total) : (mask += 1) {
+            for (assign, 0..) |*v, i| v.* = if ((mask >> @intCast(i)) & 1 == 1) 1 else -1;
+            if (b) |bb| {
+                const va = self.evalBool(a, assign, leaves.items) orelse return false;
+                const vb = self.evalBool(bb, assign, leaves.items) orelse return false;
+                if (va != vb) return false;
+            } else {
+                const v = self.evalBool(a, assign, leaves.items) orelse return false;
+                if (!v) return false;
+            }
+        }
+        return true;
+    }
+
+    /// DEF-AXIOM: после подстановки `$x` в его тело клауза Цейтина — тавтология.
+    fn checkDefAxiom(self: *DagCheck, sid: StepId) anyerror!Verdict {
+        if (try self.tautology(self.steps.items[sid].concl, null)) return .proven;
+        return self.rupStep(sid);
+    }
+
     /// Диспетчер: структурные правила — микросекунды, остальное — RUP.
     /// `hypothesis`/`asserted` НЕ проверяются: нужен набор ассерций.
     pub fn verifyStep(self: *DagCheck, sid: StepId) anyerror!Verdict {
@@ -531,6 +637,7 @@ pub const DagCheck = struct {
         if (std.mem.eql(u8, rule, "trans")) return self.checkTrans(sid);
         if (std.mem.eql(u8, rule, "monotonicity")) return self.checkMono(sid);
         if (std.mem.eql(u8, rule, "mp")) return self.checkMp(sid);
+        if (std.mem.eql(u8, rule, "def-axiom")) return self.checkDefAxiom(sid);
         return self.rupStep(sid); // lemma, unit-resolution, def-axiom
     }
 
@@ -856,6 +963,27 @@ test "MP: P и (= P Q) |= Q доказано" {
     const h = try chkOn(testing.allocator, text);
     defer { h.chk.deinit(); testing.allocator.destroy(h.chk); h.pool.deinit(); testing.allocator.destroy(h.pool); }
     try testing.expectEqual(DagCheck.Verdict.proven, try h.chk.verifyStep(2));
+}
+
+test "DEF-AXIOM: клауза Цейтина (or (not (and a b)) a) — тавтология" {
+    const text = "(def-axiom (or (not (and p1 q2)) p1)) (asserted p1)";
+    const h = try chkOn(testing.allocator, text);
+    defer { h.chk.deinit(); testing.allocator.destroy(h.chk); h.pool.deinit(); testing.allocator.destroy(h.pool); }
+    try testing.expectEqual(DagCheck.Verdict.proven, try h.chk.verifyStep(0));
+}
+
+test "DEF-AXIOM-САБОТАЖ: не-тавтологичная клауза -> НЕ доказана" {
+    const text = "(def-axiom (or (not (and p1 q2)) r3)) (asserted p1)";
+    const h = try chkOn(testing.allocator, text);
+    defer { h.chk.deinit(); testing.allocator.destroy(h.chk); h.pool.deinit(); testing.allocator.destroy(h.pool); }
+    try testing.expectEqual(DagCheck.Verdict.unverified, try h.chk.verifyStep(0));
+}
+
+test "REWRITE: булева эквивалентность (de Morgan) доказывается таблицей истинности" {
+    const text = "(rewrite (= (not (or p1 q2)) (and (not p1) (not q2))))";
+    const h = try chkOn(testing.allocator, text);
+    defer { h.chk.deinit(); testing.allocator.destroy(h.chk); h.pool.deinit(); testing.allocator.destroy(h.pool); }
+    try testing.expectEqual(DagCheck.Verdict.proven, try h.chk.verifyStep(0));
 }
 
 // ЗАМЕР ПУНКТА 1: сумма шагов обязана сойтись к переписи (18 676).
