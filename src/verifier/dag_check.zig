@@ -1655,7 +1655,28 @@ pub fn runProof(
                     chk.dumpNode(nlv, 1);
                     std.debug.print(" ({d}) ::NR=", .{nlv});
                     chk.dumpNode(nrv, 1);
-                    std.debug.print(" ({d}) sameLin={s}\n", .{ nrv, if (try chk.sameLin(pr.l, pr.r)) "yes" else "no" });
+                    std.debug.print(" ({d}) sameLin={s}", .{ nrv, if (try chk.sameLin(pr.l, pr.r)) "yes" else "no" });
+                    const il = try chk.linIneq(nlv);
+                    if (il) |il_v| {
+                        var ia = il_v;
+                        defer ia.f.deinit();
+                        std.debug.print(" | LIN(L) name={s} terms={d} c={d}", .{
+                            ia.name, ia.f.terms.items.len, ia.f.c,
+                        });
+                    } else std.debug.print(" | LIN(L)=NULL", .{});
+                    const ir = try chk.linIneq(nrv);
+                    if (ir) |ir_v| {
+                        var ib = ir_v;
+                        defer ib.f.deinit();
+                        std.debug.print(" | LIN(R) name={s} terms={d} c={d} same={s}\n", .{
+                            ib.name, ib.f.terms.items.len, ib.f.c,
+                            if (il) |il_v2| blk: {
+                                var ia2 = il_v2;
+                                defer ia2.f.deinit();
+                                break :blk if (std.mem.eql(u8, ia2.name, ib.name) and ia2.f.sameAs(&ib.f)) "YES" else "no";
+                            } else "n/a",
+                        });
+                    } else std.debug.print(" | LIN(R)=NULL\n", .{});
                 } else {
                     std.debug.print("НЕ(=): ", .{});
                     chk.dumpNode(st.concl, 2);
