@@ -879,6 +879,37 @@ pub const DagCheck = struct {
         return false;
     }
 
+    /// Линейная разность `l - r` (ite и прочее — непрозрачные атомы).
+    fn linDiff(self: *DagCheck, l: NodeId, r: NodeId, out: *LinForm) anyerror!bool {
+        if (!try self.linBuild(l, 1, out)) return false;
+        if (!try self.linBuild(r, -1, out)) return false;
+        return true;
+    }
+
+    /// Пропорциональны ли формы с k != 0 (для `=` годится и k = -1).
+    fn propAny(a: *LinForm, b: *LinForm) bool {
+        var k: ?i128 = null;
+        for (a.terms.items) |t| {
+            const kb = b.coeffOf(t.v);
+            if (t.k == 0) {
+                if (kb != 0) return false;
+                continue;
+            }
+            // k = kb / t.k должен быть ЦЕЛЫМ и одинаковым для всех переменных
+            if (@rem(kb, t.k) != 0) return false;
+            const kk = @divTrunc(kb, t.k);
+            if (k) |prev| {
+                if (prev != kk) return false;
+            } else k = kk;
+        }
+        for (b.terms.items) |t| {
+            if (a.coeffOf(t.v) == 0 and t.k != 0) return false;
+        }
+        const kk = k orelse return false; // обе формы нулевые -> не считаем (k не определён)
+        if (kk == 0) return false;
+        return b.c == kk * a.c;
+    }
+
     /// REWRITE: `(= lhs rhs)`. Сначала O(1) сравнение NodeId (AC уже сделана пулом),
     /// затем свёртка булевых констант. Битовые тождества ЧЕСТНО не проверяются.
     fn checkRewrite(self: *DagCheck, sid: StepId) anyerror!Verdict {
@@ -939,6 +970,20 @@ pub const DagCheck = struct {
                 var ir = ir_v;
                 defer ir.f.deinit();
                 if (std.mem.eql(u8, il.name, ir.name) and il.f.sameAs(&ir.f)) return .proven;
+            }
+        }
+        // (= (= a b) (= c d)) с ЛИНЕЙНО ПРОПОРЦИОНАЛЬНЫМИ разностями (k != 0).
+        // Даёт шаг 9: `(= 0 (+ result (* -1 ite)))` против `(= result ite)` — это
+        // одна и та же разность с k = -1. Для `=` отрицательный k ДОПУСТИМ.
+        if (self.asEq(p.l)) |e1| {
+            if (self.asEq(p.r)) |e2| {
+                var f1 = LinForm.init(self.alloc);
+                defer f1.deinit();
+                var f2 = LinForm.init(self.alloc);
+                defer f2.deinit();
+                if (try self.linDiff(e1.l, e1.r, &f1) and try self.linDiff(e2.l, e2.r, &f2)) {
+                    if (propAny(&f1, &f2)) return .proven;
+                }
             }
         }
         // (= (= a b) (= c d)) — покомпонентное сравнение (шаги 9/12).
@@ -2412,4 +2457,31 @@ test "SUBST-САБОТАЖ: подстановка ОДНОЙ ВЕТКИ вме�
     // сначала проверяем intro-def (как в предпроходе runProof)
     _ = try chk.verifyStep(0);
     try testing.expectEqual(DagCheck.Verdict.unverified, try chk.verifyStep(1));
+}
+
+// ===== sameLin: отрицательный k для НЕРАВЕНСТВ запрещён =====
+
+test "LIN-САБОТАЖ: (>= t 0) <=> (>= (* -1 t) 0) -> unverified" {
+    // Для неравенств допустим только k > 0: умножение на -1 ПЕРЕВОРАЧИВАЕТ знак.
+    const t = "(rewrite (= (>= p1 0) (>= (* -1 p1) 0)))";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    try testing.expectEqual(DagCheck.Verdict.unverified, try chk.verifyStep(0));
+}
+
+test "LIN-ЗВУЧНО: (= 0 (+ r (* -1 i))) <=> (= r i) доказывается (k = -1 для =)" {
+    const t = "(rewrite (= (= 0 (+ r1 (* -1 i1))) (= r1 i1)))";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    try testing.expectEqual(DagCheck.Verdict.proven, try chk.verifyStep(0));
 }
