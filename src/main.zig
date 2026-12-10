@@ -1126,12 +1126,12 @@ pub fn main(init: std.process.Init) !void {
             );
             // СТРОГО: подтверждено только если НЕ ОСТАЛОСЬ непроверенных шагов,
             // все @-ссылки разрешены и вывод заканчивается `false`.
-            if (sum.unverified == 0 and sum.unresolved == 0 and sum.concludes_false) {
+            if (sum.unverified == 0 and sum.unresolved == 0 and sum.open_hyps == 0 and sum.concludes_false) {
                 std.debug.print("  [PROOF VERIFIED: dag] trusted 0 | holes 0\n", .{});
             } else {
                 std.debug.print(
-                    "  [!] НЕ ПОДТВЕРЖДЕНО (dag): непроверенных {d}, ссылок без цели {d}, вывод false: {s}\n",
-                    .{ sum.unverified, sum.unresolved, if (sum.concludes_false) "да" else "НЕТ" },
+                    "  [!] НЕ ПОДТВЕРЖДЕНО (dag): непроверенных {d}, ссылок без цели {d}, непогашенных гипотез {d}, вывод false: {s}\n",
+                    .{ sum.unverified, sum.unresolved, sum.open_hyps, if (sum.concludes_false) "да" else "НЕТ" },
                 );
                 std.process.exit(1);
             }

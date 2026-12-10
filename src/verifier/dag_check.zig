@@ -1113,6 +1113,59 @@ pub const DagCheck = struct {
         return self.rupStep(sid);
     }
 
+    // ===== РАЗРЯДКА ГИПОТЕЗ (open_hyps) =====
+    // hypothesis(H) внутри lemma — ЛОКАЛЬНАЯ гипотеза (доказательство от
+    // противного), она разряжается в самой lemma, а не висит недоказанной.
+    // Реализация ЧИСТАЯ: разряжение проверяется структурно (литерал `not(H)`
+    // среди литералов заключения), без pool.neg и без новых узлов.
+    // Маска u64: при более чем 64 гипотезах разрядка ОТКЛЮЧАЕТСЯ (честно).
+    pub fn dischargedRoot(self: *DagCheck) !bool {
+        const n = self.steps.items.len;
+        if (n == 0) return false;
+        const masks = try self.alloc.alloc(u64, n);
+        defer self.alloc.free(masks);
+        var hyp_steps = try self.alloc.alloc(StepId, 64);
+        defer self.alloc.free(hyp_steps);
+        var hyp_count: usize = 0;
+        for (0..n) |i| {
+            if (std.mem.eql(u8, self.steps.items[i].rule, "hypothesis")) {
+                if (hyp_count >= 64) return false; // слишком много — не разряжаем
+                hyp_steps[hyp_count] = @intCast(i);
+                hyp_count += 1;
+            }
+        }
+        for (0..n) |i| {
+            var m: u64 = 0;
+            for (self.premOf(@intCast(i))) |pr| m |= masks[pr];
+            for (hyp_steps[0..hyp_count], 0..) |hs, b| {
+                if (hs == @as(StepId, @intCast(i))) m |= (@as(u64, 1) << @intCast(b));
+            }
+            if (std.mem.eql(u8, self.steps.items[i].rule, "lemma") and m != 0) {
+                var lits = std.array_list.Managed(NodeId).init(self.alloc);
+                defer lits.deinit();
+                try self.clauseLits(self.steps.items[i].concl, &lits);
+                var bits = m;
+                while (bits != 0) {
+                    const b: u6 = @intCast(@ctz(bits));
+                    bits &= bits - 1;
+                    const h = hyp_steps[b];
+                    var discharged = false;
+                    for (lits.items) |L| {
+                        const nd = self.pool.node(L);
+                        if (nd.tag == .not and self.pool.argSlice(L)[0] == h) {
+                            discharged = true;
+                            break;
+                        }
+                    }
+                    if (discharged) m &= ~(@as(u64, 1) << b);
+                }
+            }
+            masks[i] = m;
+        }
+        const root = self.rootStep() orelse @as(StepId, @intCast(n - 1));
+        return masks[root] == 0;
+    }
+
     /// Диспетчер: структурные правила — микросекунды, остальное — RUP.
     /// `hypothesis`/`asserted` НЕ проверяются: нужен набор ассерций.
     pub fn verifyStep(self: *DagCheck, sid: StepId) anyerror!Verdict {
@@ -1250,6 +1303,8 @@ pub const Summary = struct {
     unresolved: usize = 0,
     /// Заключение последнего шага — `false` (пустая клауза)?
     concludes_false: bool = false,
+    /// Непогашенных гипотез в корне (должно быть 0).
+    open_hyps: usize = 0,
 };
 
 /// Прогнать вывод ЦЕЛИКОМ: разбор -> проверка -> сводка.
@@ -1283,10 +1338,13 @@ pub fn runProof(
             .proven
         else
             try chk.verifyStep(sid);
-        proven[i] = v == .proven;
+        const is_hyp = std.mem.eql(u8, chk.step(sid).rule, "hypothesis");
+        proven[i] = (v == .proven) or is_hyp; // гипотеза разряжается, а не доказывается
         if (proven[i]) sum.proven += 1 else sum.unverified += 1;
     }
     sum.unresolved = DagCheck.unresolved_refs;
+    // СТРОГО: непогашенные гипотезы в корне -> вывод НЕ подтверждён.
+    sum.open_hyps = if (try chk.dischargedRoot()) @as(usize, 0) else @as(usize, 1);
     // ЗВУЧНЫЙ корень: значение САМОГО ВНЕШНЕГО фрейма `(proof …)`, а не «любой шаг
     // с заключением false» — внутри lemma (доказательство от противного) такие
     // шаги есть, и принять их за финал значило бы пропустить брошенную гипотезу.
