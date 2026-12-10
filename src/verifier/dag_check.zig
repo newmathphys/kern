@@ -55,7 +55,7 @@ pub const Step = struct {
     trusted: bool = true,
 };
 
-const Val = union(enum) { term: NodeId, step: StepId };
+pub const Val = union(enum) { term: NodeId, step: StepId };
 
 const Kind = enum {
     list, // (op a b) -> терм (AC-канонизация в пуле)
@@ -437,6 +437,37 @@ pub const DagCheck = struct {
         }
     }
 
+    fn cmpParts(self: *DagCheck, id: NodeId) ?struct { name: []const u8, a: NodeId, b: NodeId } {
+        const nd = self.pool.node(id);
+        if (nd.tag != .other) return null;
+        const ar = self.pool.argSlice(id);
+        if (ar.len != 3) return null;
+        const nm = self.pool.nameOf(ar[0]);
+        for ([_][]const u8{ "<", "<=", ">", ">=" }) |c| {
+            if (std.mem.eql(u8, nm, c)) return .{ .name = nm, .a = ar[1], .b = ar[2] };
+        }
+        return null;
+    }
+
+    /// Канонизация сравнений (ТОЛЬКО тождества полного порядка, звуче для int/real):
+    ///   (< a b)  -> not (>= a b);  (> a b) -> not (<= a b);  (<= a b) -> (>= b a)
+    fn normCmp(self: *DagCheck, id: NodeId) anyerror!NodeId {
+        const c = self.cmpParts(id) orelse return id;
+        const ge = self.constAtom(">=") orelse return id;
+        const le = self.constAtom("<=") orelse return id;
+        const mk = struct {
+            fn f(self2: *DagCheck, head: NodeId, a: NodeId, b: NodeId) !NodeId {
+                const tmp = [_]NodeId{ head, a, b };
+                return self2.pool.intern(.other, &tmp);
+            }
+        }.f;
+        if (std.mem.eql(u8, c.name, ">=")) return id;
+        if (std.mem.eql(u8, c.name, "<")) return try self.pool.neg(try mk(self, ge, c.a, c.b));
+        if (std.mem.eql(u8, c.name, ">")) return try self.pool.neg(try mk(self, le, c.a, c.b));
+        if (std.mem.eql(u8, c.name, "<=")) return try mk(self, ge, c.b, c.a);
+        return id;
+    }
+
     /// REWRITE: `(= lhs rhs)`. Сначала O(1) сравнение NodeId (AC уже сделана пулом),
     /// затем свёртка булевых констант. Битовые тождества ЧЕСТНО не проверяются.
     fn checkRewrite(self: *DagCheck, sid: StepId) anyerror!Verdict {
@@ -447,6 +478,8 @@ pub const DagCheck = struct {
         // Булева эквивалентность по таблице истинности (de Morgan, дистрибутивность
         // и т.п.) — звуче, так как листья трактуются как пропозициональные переменные.
         if (try self.tautology(p.l, p.r)) return .proven;
+        // Линейные тождества сравнений (близко к тому, что видно в abs_proof).
+        if (try self.normCmp(p.l) == try self.normCmp(p.r)) return .proven;
         return .unverified;
     }
 
@@ -549,17 +582,56 @@ pub const DagCheck = struct {
         return .unverified;
     }
 
-    /// MP: посылки P и `(= P Q)` / `(=> P Q)`, заключение Q.
+    /// Замена ОДНОГО вхождения `from` на `to` с переинтернированием (звучно:
+    /// подстановка равного вместо равного). null — вхождений нет.
+    fn replaceOnce(self: *DagCheck, root: NodeId, from: NodeId, to: NodeId) anyerror!?NodeId {
+        if (root == from) return to;
+        const nd = self.pool.node(root);
+        if (nd.tag == .atom) return null;
+        const ar = self.pool.argSlice(root);
+        if (ar.len == 0) return null;
+        var na = std.array_list.Managed(NodeId).init(self.alloc);
+        defer na.deinit();
+        var changed = false;
+        for (ar) |a| {
+            if (!changed) {
+                if (try self.replaceOnce(a, from, to)) |r| {
+                    try na.append(r);
+                    changed = true;
+                    continue;
+                }
+            }
+            try na.append(a);
+        }
+        if (!changed) return null;
+        if (nd.tag == .not and na.items.len == 1) return try self.pool.neg(na.items[0]);
+        return try self.pool.intern(nd.tag, na.items);
+    }
+
+    /// MP. У `mp` в формате Z3 НЕТ записанного заключения: `(mp P (= A B))`
+    /// означает P[A := B]. Заключение ВЫЧИСЛЯЕТСЯ подстановкой и записывается в шаг.
     fn checkMp(self: *DagCheck, sid: StepId) anyerror!Verdict {
         const st = self.steps.items[sid];
         const prem = self.prem.items[st.prem_start .. st.prem_start + st.prem_len];
         for (prem) |pi| {
             const pc = self.steps.items[pi].concl;
-            const imp = self.asEq(pc) orelse self.asImpl(pc) orelse continue;
-            if (imp.r != st.concl) continue;
+            const e = self.asEq(pc) orelse self.asImpl(pc) orelse continue;
             for (prem) |pj| {
                 if (pi == pj) continue;
-                if (self.steps.items[pj].concl == imp.l) return .proven;
+                const pp = self.steps.items[pj].concl;
+                if (try self.replaceOnce(pp, e.l, e.r)) |r| {
+                    self.steps.items[sid].concl = r;
+                    return .proven;
+                }
+                if (try self.replaceOnce(pp, e.r, e.l)) |r| {
+                    self.steps.items[sid].concl = r;
+                    return .proven;
+                }
+            }
+            if (e.r == st.concl) {
+                for (prem) |pj| {
+                    if (pj != pi and self.steps.items[pj].concl == e.l) return .proven;
+                }
             }
         }
         return .unverified;
@@ -822,7 +894,7 @@ pub fn runProof(
     defer chk.deinit();
 
     DagCheck.unresolved_refs = 0;
-    _ = try chk.build(proof_text);
+    const root_val = try chk.build(proof_text);
     try chk.initMarks();
     defer if (chk.mark.len != 0) alloc.free(chk.mark);
 
@@ -842,9 +914,13 @@ pub fn runProof(
         if (proven[i]) sum.proven += 1 else sum.unverified += 1;
     }
     sum.unresolved = DagCheck.unresolved_refs;
-    if (chk.rootStep()) |root| {
-        sum.concludes_false = chk.isAtomName(chk.step(root).concl, "false");
-    }
+    // ЗВУЧНЫЙ корень: значение САМОГО ВНЕШНЕГО фрейма `(proof …)`, а не «любой шаг
+    // с заключением false» — внутри lemma (доказательство от противного) такие
+    // шаги есть, и принять их за финал значило бы пропустить брошенную гипотезу.
+    if (root_val) |rv| switch (rv) {
+        .step => |sid| sum.concludes_false = chk.isAtomName(chk.step(sid).concl, "false"),
+        .term => |tid| sum.concludes_false = chk.isAtomName(tid, "false"),
+    };
     // Разбивка по правилам (нужна, чтобы видеть, ЧТО мешает `unverified == 0`).
     if (@import("compat").envVar("KERN_DAG_DETAIL") != null) {
         var per = std.StringHashMap([2]usize).init(alloc);
