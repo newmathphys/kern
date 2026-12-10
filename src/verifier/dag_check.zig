@@ -220,6 +220,7 @@ pub const DagCheck = struct {
     fn resolveAtom(self: *DagCheck, name: []const u8) !Val {
         if (name.len > 1 and name[0] == '@') {
             if (self.step_env.get(name)) |id| return .{ .step = id };
+            if (self.term_env.get(name)) |id| return .{ .term = id };
             unresolved_refs += 1;
             return .{ .term = try self.pool.atomByName(name) };
         }
@@ -228,23 +229,22 @@ pub const DagCheck = struct {
     }
 
     /// Привязка имени в НУЖНОЕ пространство имён + undo-запись (затенение).
+    /// Привязка имени + undo-запись (затенение).
+    /// ПРОСТРАНСТВО ИМЁН ОПРЕДЕЛЯЕТ ЗНАЧЕНИЕ, а не префикс: в реальных выводах
+    /// Z3 встречается `(let ((@x1 <терм>)) …)` — префикс `@` там НЕ означает шаг
+    /// (на abs-фикстуре это дало `StepNameBoundToTerm`).
     fn bind(self: *DagCheck, name: []const u8, val: Val) !void {
-        if (name.len > 1 and name[0] == '@') {
-            const sid = switch (val) {
-                .step => |s| s,
-                .term => return error.StepNameBoundToTerm,
-            };
-            const prev = self.step_env.get(name) orelse no_step;
-            try self.undo.append(.{ .name = name, .is_step = true, .prev = prev });
-            try self.step_env.put(name, sid);
-        } else {
-            const tid = switch (val) {
-                .term => |t| t,
-                .step => return error.TermNameBoundToStep,
-            };
-            const prev = self.term_env.get(name) orelse std.math.maxInt(NodeId);
-            try self.undo.append(.{ .name = name, .is_step = false, .prev = prev });
-            try self.term_env.put(name, tid);
+        switch (val) {
+            .step => |sid| {
+                const prev = self.step_env.get(name) orelse no_step;
+                try self.undo.append(.{ .name = name, .is_step = true, .prev = prev });
+                try self.step_env.put(name, sid);
+            },
+            .term => |tid| {
+                const prev = self.term_env.get(name) orelse std.math.maxInt(NodeId);
+                try self.undo.append(.{ .name = name, .is_step = false, .prev = prev });
+                try self.term_env.put(name, tid);
+            },
         }
     }
 
@@ -343,7 +343,7 @@ pub const DagCheck = struct {
     }
     // ==================== ПУНКТ 3: СТРУКТУРНЫЕ ПРАВИЛА ====================
 
-    fn isAtomName(self: *const DagCheck, id: NodeId, name: []const u8) bool {
+    pub fn isAtomName(self: *const DagCheck, id: NodeId, name: []const u8) bool {
         const nd = self.pool.node(id);
         return nd.tag == .atom and std.mem.eql(u8, self.pool.nameOf(id), name);
     }
@@ -751,6 +751,60 @@ pub const DagCheck = struct {
         return .unverified;
     }
 };
+
+// ===========================================================================
+//  БОЕВАЯ ТОЧКА ВХОДА (для `kernc check-proof`)
+// ===========================================================================
+
+pub const Summary = struct {
+    steps: usize = 0,
+    terms: usize = 0,
+    proven: usize = 0,
+    unverified: usize = 0,
+    unresolved: usize = 0,
+    /// Заключение последнего шага — `false` (пустая клауза)?
+    concludes_false: bool = false,
+};
+
+/// Прогнать вывод ЦЕЛИКОМ: разбор -> проверка -> сводка.
+/// `pool.text` ДОЛЖЕН уже указывать на буфер, срезом которого является
+/// `proof_text` (иначе имена атомов не будут срезами текста).
+/// `asserted` — множество заключений `(assert …)` из исходной формулы,
+/// опущенных В ТОТ ЖЕ пул: `asserted`-шаг проверяется как `concl ∈ asserted` (O(1)).
+pub fn runProof(
+    alloc: std.mem.Allocator,
+    pool: *DagPool,
+    proof_text: []const u8,
+    asserted: ?*const std.AutoHashMap(NodeId, void),
+) !Summary {
+    var chk = DagCheck.init(alloc, pool);
+    defer chk.deinit();
+
+    DagCheck.unresolved_refs = 0;
+    _ = try chk.build(proof_text);
+    try chk.initMarks();
+    defer if (chk.mark.len != 0) alloc.free(chk.mark);
+
+    var sum = Summary{ .steps = chk.stepCount(), .terms = pool.len() };
+    if (chk.stepCount() == 0) return sum;
+
+    const proven = try alloc.alloc(bool, chk.stepCount());
+    defer alloc.free(proven);
+    for (0..chk.stepCount()) |i| {
+        const sid: StepId = @intCast(i);
+        const has_asserts = asserted != null and std.mem.eql(u8, chk.step(sid).rule, "asserted");
+        const v: DagCheck.Verdict = if (has_asserts and asserted.?.contains(chk.step(sid).concl))
+            .proven
+        else
+            try chk.verifyStep(sid);
+        proven[i] = v == .proven;
+        if (proven[i]) sum.proven += 1 else sum.unverified += 1;
+    }
+    sum.unresolved = DagCheck.unresolved_refs;
+    const last = chk.step(@intCast(chk.stepCount() - 1)).concl;
+    sum.concludes_false = chk.isAtomName(last, "false");
+    return sum;
+}
 
 // ===========================================================================
 //  ТЕСТЫ (пункты 1-2): входят в `zig build test`

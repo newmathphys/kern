@@ -20,6 +20,9 @@ const ProofCertificate = @import("verifier/admission_gate.zig").ProofCertificate
 const VerificationPolicy = @import("verifier/admission_gate.zig").VerificationPolicy;
 const TrustedChecker = @import("verifier/admission_gate.zig").TrustedChecker;
 const proof_check = @import("verifier/proof_check.zig");
+// v2.9: независимый движок на NodeId (Hash-Consing), `KERN_DAG_ENGINE=1`
+const dag_check = @import("verifier/dag_check.zig");
+const dag_lower = @import("verifier/dag_lower.zig");
 const zig_ast_verify = @import("verifier/zig_ast_verify.zig");
 const theory_cli = @import("verifier/theory_cli.zig");
 const model_extract = @import("verifier/model_extract.zig");
@@ -1048,6 +1051,79 @@ pub fn main(init: std.process.Init) !void {
         // «сколько влезет»: больше — отказ с ошибкой чтения.
         const smt = try compat.readFileAlloc(alloc, args[2], 1 << 25);
         const proof = try compat.readFileAlloc(alloc, args[3], 1 << 25);
+
+        // ---- НОВЫЙ ДВИЖОК: DAG-ЧЕКЕР НА NodeId (`KERN_DAG_ENGINE=1`) ----------
+        // Старый путь (ниже) не тронут: он остаётся дефолтным, пока новый движок
+        // не подтверждён адверсариальным гейтом. ОБА текста кладутся в ОДИН
+        // буфер, потому что `pool.atomByName` требует, чтобы имя атома было
+        // СРЕЗОМ `pool.text` — иначе смещение считается от чужого буфера
+        // (этот класс ошибки уже дал panic `integer overflow`).
+        if (compat.envVar("KERN_DAG_ENGINE") != null) {
+            const combined = try alloc.alloc(u8, smt.len + proof.len + 1);
+            defer alloc.free(combined);
+            @memcpy(combined[0..smt.len], smt);
+            combined[smt.len] = '\n';
+            @memcpy(combined[smt.len + 1 ..], proof);
+            const proof_text = combined[smt.len + 1 ..];
+
+            var pool = dag_check.DagPool.init(alloc);
+            defer pool.deinit();
+            pool.text = combined;
+
+            // (assert …) исходной формулы -> множество заключений в ТОМ ЖЕ пуле.
+            var asserted = std.AutoHashMap(dag_check.NodeId, void).init(alloc);
+            defer asserted.deinit();
+            var lw = dag_lower.Lowerer.init(alloc, &pool);
+            defer lw.deinit();
+            // ВАЖНО: работаем со срезом `combined`, а НЕ с `smt`: имя атома
+            // обязано быть срезом `pool.text`, иначе смещение считается от
+            // чужого буфера (panic index out of bounds — поймано на abs-фикстуре).
+            const smt_view = combined[0..smt.len];
+            var scan: usize = 0;
+            while (std.mem.indexOfPos(u8, smt_view, scan, "(assert")) |at| {
+                scan = at + 7;
+                // найти сбалансированное тело утверждения
+                var depth: i32 = 0;
+                var i = at;
+                var start_body: usize = 0;
+                var end_body: usize = 0;
+                while (i < smt_view.len) : (i += 1) {
+                    if (smt_view[i] == '(') {
+                        depth += 1;
+                        if (depth == 2) start_body = i;
+                    } else if (smt_view[i] == ')') {
+                        depth -= 1;
+                        if (depth == 1 and start_body != 0) {
+                            end_body = i;
+                            break;
+                        }
+                    }
+                }
+                if (start_body == 0 or end_body <= start_body) break;
+                if (lw.lowerAll(smt_view[start_body..end_body])) |maybe| {
+                    if (maybe) |id| try asserted.put(id, {});
+                } else |_| {}
+                scan = end_body + 1;
+            }
+
+            const sum = try dag_check.runProof(alloc, &pool, proof_text, &asserted);
+            std.debug.print(
+                "  [DAG-ЧЕКЕР] шагов {d} | термов {d} | ДОКАЗАНО {d} | не проверено {d} | ссылок без цели {d} | ассерций {d}\n",
+                .{ sum.steps, sum.terms, sum.proven, sum.unverified, sum.unresolved, asserted.count() },
+            );
+            // СТРОГО: подтверждено только если НЕ ОСТАЛОСЬ непроверенных шагов,
+            // все @-ссылки разрешены и вывод заканчивается `false`.
+            if (sum.unverified == 0 and sum.unresolved == 0 and sum.concludes_false) {
+                std.debug.print("  [PROOF VERIFIED: dag] trusted 0 | holes 0\n", .{});
+            } else {
+                std.debug.print(
+                    "  [!] НЕ ПОДТВЕРЖДЕНО (dag): непроверенных {d}, ссылок без цели {d}, вывод false: {s}\n",
+                    .{ sum.unverified, sum.unresolved, if (sum.concludes_false) "да" else "НЕТ" },
+                );
+                std.process.exit(1);
+            }
+            return;
+        }
         var ar = std.heap.ArenaAllocator.init(alloc);
         defer ar.deinit();
         const ta = ar.allocator();
