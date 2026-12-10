@@ -1245,6 +1245,14 @@ pub fn runProof(
                     chk.dumpNode(pr.l, 2);
                     std.debug.print("  rhs=", .{});
                     chk.dumpNode(pr.r, 2);
+                    // НОРМАЛИЗОВАННЫЕ стороны: именно их видит checkRewrite.
+                    const nlv = try chk.deepNormCmp(pr.l);
+                    const nrv = try chk.deepNormCmp(pr.r);
+                    std.debug.print(" ::NL=", .{});
+                    chk.dumpNode(nlv, 1);
+                    std.debug.print(" ({d}) ::NR=", .{nlv});
+                    chk.dumpNode(nrv, 1);
+                    std.debug.print(" ({d}) sameLin={s}\n", .{ nrv, if (try chk.sameLin(pr.l, pr.r)) "yes" else "no" });
                 } else {
                     std.debug.print("НЕ(=): ", .{});
                     chk.dumpNode(st.concl, 2);
