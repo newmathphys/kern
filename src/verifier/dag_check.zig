@@ -1631,6 +1631,32 @@ pub fn runProof(
             std.debug.print("]", .{});
             if (st.derived != null) std.debug.print(" derived={d}", .{st.derived.?});
             std.debug.print("\n", .{});
+            // ГЛУБОКИЙ ПРИБОР (KERN_DAG_LIST=2): посылки с правилом и заключением,
+            // плюс множества ЛИТЕРАЛОВ (непосредственные дети верхнего or).
+            if (@import("compat").envVar("KERN_DAG_LIST2") != null and
+                (std.mem.eql(u8, st.rule, "not-or-elim") or std.mem.eql(u8, st.rule, "unit-resolution")))
+            {
+                std.debug.print("     concl_lits:", .{});
+                var cl = std.array_list.Managed(NodeId).init(chk.alloc);
+                defer cl.deinit();
+                try chk.clauseLits(st.concl, &cl);
+                for (cl.items) |L| std.debug.print(" {d}", .{L});
+                std.debug.print("\n", .{});
+                for (cl.items) |L| {
+                    std.debug.print("       L={d} = ", .{L});
+                    chk.dumpNode(L, 1);
+                    std.debug.print("\n", .{});
+                }
+                for (chk.premOf(@intCast(i))) |pr| {
+                    const pst = chk.step(pr);
+                    std.debug.print("     prem {d} rule={s} concl={d} lits:", .{ pr, pst.rule, pst.concl });
+                    var pl = std.array_list.Managed(NodeId).init(chk.alloc);
+                    defer pl.deinit();
+                    try chk.clauseLits(chk.conclOf(pr), &pl);
+                    for (pl.items) |L| std.debug.print(" {d}", .{L});
+                    std.debug.print("\n", .{});
+                }
+            }
         }
         std.debug.print("  [LIST] ВСЕГО НЕПРОВЕРЕННЫХ: {d}\n", .{cnt});
     }
