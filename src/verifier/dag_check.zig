@@ -577,6 +577,26 @@ pub const DagCheck = struct {
         }
     };
 
+    /// Константа, записанная как атом ИЛИ как список `(- <число>)`.
+    /// ИЗМЕРЕНО (подсказка по Z3): отрицательные числа Z3 пишет списком,
+    /// поэтому `(* (- 1) a)` не распознавалось как умножение на константу,
+    /// и весь `linBuild` отказывал (шаги 19/22/23).
+    fn constValue(self: *DagCheck, node: NodeId) ?i128 {
+        const nd = self.pool.node(node);
+        if (nd.tag == .atom) return std.fmt.parseInt(i128, self.pool.nameOf(node), 10) catch null;
+        if (nd.tag == .other) {
+            const ar = self.pool.argSlice(node);
+            if (ar.len == 2) {
+                const h = self.pool.nameOf(ar[0]);
+                if (std.mem.eql(u8, h, "-")) {
+                    if (self.constValue(ar[1])) |v| return -v;
+                }
+                if (std.mem.eql(u8, h, "+")) return self.constValue(ar[1]);
+            }
+        }
+        return null;
+    }
+
     /// Построить линейную форму с множителем `mul`. false — терм НЕ линейный
     /// (ite, умножение на не-константу и т.п.), и тогда правило не применяется.
     fn linBuild(self: *DagCheck, node: NodeId, mul: i128, out: *LinForm) anyerror!bool {
@@ -610,10 +630,8 @@ pub const DagCheck = struct {
                 if (std.mem.eql(u8, h, "*")) {
                     if (ar.len == 2) return self.linBuild(ar[1], mul, out); // (* X) = X
                     if (ar.len != 3) return false;
-                    const a0 = self.pool.node(ar[1]);
-                    const a1 = self.pool.node(ar[2]);
-                    const c0 = if (a0.tag == .atom) std.fmt.parseInt(i128, self.pool.nameOf(ar[1]), 10) catch null else null;
-                    const c1 = if (a1.tag == .atom) std.fmt.parseInt(i128, self.pool.nameOf(ar[2]), 10) catch null else null;
+                    const c0 = self.constValue(ar[1]);
+                    const c1 = self.constValue(ar[2]);
                     if (c0) |k| return self.linBuild(ar[2], mul * k, out);
                     if (c1) |k| return self.linBuild(ar[1], mul * k, out);
                     return false;
@@ -655,23 +673,34 @@ pub const DagCheck = struct {
         // Та же линейная функция по обе стороны.
         if (try self.sameLin(p.l, p.r)) return .proven;
         // (= X Y) <-> (and (>= X Y) (<= X Y)) — тождество ПОЛНОГО ПОРЯДКА.
-        if (self.asEq(p.l)) |in| {
-            if (self.pool.node(nr).tag == .and_) {
-                const ar = self.pool.argSlice(nr);
+        // ОБЕ ориентации: пул сортирует аргументы `eq` (isComm), поэтому
+        // равенство может стоять и слева, и справа (шаги 4 и 25).
+        if (self.asEq(nl) != null or self.asEq(nr) != null) {
+            const eq_side = self.asEq(nl) orelse self.asEq(nr).?;
+            const conj_side = if (self.asEq(nl) != null) nr else nl;
+            if (self.pool.node(conj_side).tag == .and_) {
+                const ar = self.pool.argSlice(conj_side);
                 if (ar.len == 2) {
                     const g = self.cmpParts(ar[0]) orelse self.cmpParts(ar[1]);
                     const l2 = self.cmpParts(ar[1]) orelse self.cmpParts(ar[0]);
                     if (g != null and l2 != null) {
                         const gg = g.?;
                         const ll = l2.?;
-                        const ge_ok = (std.mem.eql(u8, gg.name, ">=") and try self.sameLin(gg.a, in.l) and try self.sameLin(gg.b, in.r)) or
-                            (std.mem.eql(u8, gg.name, "<=") and try self.sameLin(gg.a, in.r) and try self.sameLin(gg.b, in.l));
-                        const le_ok = (std.mem.eql(u8, ll.name, "<=") and try self.sameLin(ll.a, in.l) and try self.sameLin(ll.b, in.r)) or
-                            (std.mem.eql(u8, ll.name, ">=") and try self.sameLin(ll.a, in.r) and try self.sameLin(ll.b, in.l));
+                        const ge_ok = (std.mem.eql(u8, gg.name, ">=") and try self.sameLin(gg.a, eq_side.l) and try self.sameLin(gg.b, eq_side.r)) or
+                            (std.mem.eql(u8, gg.name, "<=") and try self.sameLin(gg.a, eq_side.r) and try self.sameLin(gg.b, eq_side.l));
+                        const le_ok = (std.mem.eql(u8, ll.name, "<=") and try self.sameLin(ll.a, eq_side.l) and try self.sameLin(ll.b, eq_side.r)) or
+                            (std.mem.eql(u8, ll.name, ">=") and try self.sameLin(ll.a, eq_side.r) and try self.sameLin(ll.b, eq_side.l));
                         if (ge_ok and le_ok) return .proven;
                     }
                 }
             }
+        }
+        // ite: одинаковое условие и линейно равные ветви (шаг 12: (- a) vs (* (- 1) a)).
+        if (self.pool.node(nl).tag == .ite and self.pool.node(nr).tag == .ite) {
+            const al = self.pool.argSlice(nl);
+            const aw = self.pool.argSlice(nr);
+            if (al.len == 3 and aw.len == 3 and al[0] == aw[0] and
+                try self.sameLin(al[1], aw[1]) and try self.sameLin(al[2], aw[2])) return .proven;
         }
         // Одинаковые сравнения с линейно равными сторонами.
         if (self.cmpParts(nl)) |cl| {
