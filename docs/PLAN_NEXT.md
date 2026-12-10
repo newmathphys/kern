@@ -171,7 +171,7 @@ Rule for tomorrow: no new languages/theories and no «improvements» before T1�
 
 - core tests <!-- fact:core_tests -->471
 - next tests <!-- fact:next_tests -->53
-- catalog <!-- fact:catalog -->524
+- catalog <!-- fact:catalog -->532
 - CHECK targets <!-- fact:check_targets -->227
 - can-fail cases <!-- fact:canfail_cases -->274
 - anchors <!-- fact:anchors -->227

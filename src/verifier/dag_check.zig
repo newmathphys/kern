@@ -195,6 +195,10 @@ pub const DagCheck = struct {
     }
 
     fn atomTok(self: *DagCheck, name: []const u8) !void {
+        // Верхний уровень вне списков (`unsat` перед proof-формой) — не шаг и не
+        // терм: игнорируется. Без этой защиты `len - 1` на пустом стеке давал
+        // panic `integer overflow` (найдено на реальном прогоне).
+        if (self.stack.items.len == 0) return;
         const ti = self.stack.items.len - 1;
         const top = &self.stack.items[ti];
         if (top.head_name == null and self.args.items.len == top.arg_start) {
@@ -337,9 +341,199 @@ pub const DagCheck = struct {
             },
         }
     }
-    /// Метки истинности по УЗЛАМ (только позитивные атомы): +1 истина, -1 ложь,
-    /// 0 — неизвестно. Размер = pool.len() (в этом выводе 5 720 байт -> L1).
-    /// Список ИЗМЕНЁННЫХ индексов: сброс без `memset` на весь массив.
+    // ==================== ПУНКТ 3: СТРУКТУРНЫЕ ПРАВИЛА ====================
+
+    fn isAtomName(self: *const DagCheck, id: NodeId, name: []const u8) bool {
+        const nd = self.pool.node(id);
+        return nd.tag == .atom and std.mem.eql(u8, self.pool.nameOf(id), name);
+    }
+
+    const Pair = struct { l: NodeId, r: NodeId };
+
+    /// `(= l r)` -> пара; иначе null. Аргументы уже отсортированы пулом.
+    fn asEq(self: *const DagCheck, id: NodeId) ?Pair {
+        const nd = self.pool.node(id);
+        if (nd.tag != .eq) return null;
+        const a = self.pool.argSlice(id);
+        if (a.len != 2) return null;
+        return .{ .l = a[0], .r = a[1] };
+    }
+
+    /// `(=> l r)` -> пара (в `.other` имя — первый аргумент-атом).
+    fn asImpl(self: *const DagCheck, id: NodeId) ?Pair {
+        const nd = self.pool.node(id);
+        if (nd.tag != .other) return null;
+        const a = self.pool.argSlice(id);
+        if (a.len != 3) return null;
+        if (!std.mem.eql(u8, self.pool.nameOf(a[0]), "=>")) return null;
+        return .{ .l = a[1], .r = a[2] };
+    }
+
+    /// Свёртка булевых констант: `or … true -> true`, `and … false -> false`,
+    /// выкидывание нейтральных, `not` от константы.
+    /// ЗВУЧНО: это тождества булевой алгебры, новых узлов не выдумывает.
+    /// Константа из ТЕКСТА доказательства. ВАЖНО: `pool.atomByName` требует срез
+    /// исходного текста; литерал "true" из кода даёт отрицательное смещение и
+    /// panic `integer overflow` (найдено на реальном прогоне). Поэтому берём
+    /// только уже интернированные атомы.
+    fn constAtom(self: *DagCheck, name: []const u8) ?NodeId {
+        return self.pool.atoms.get(name);
+    }
+
+    /// Свёртка булевых констант: `or … true -> true`, `and … false -> false`,
+    /// выкидывание нейтральных, `not` от константы.
+    /// ЗВУЧНО: тождества булевой алгебры; если констант нет в тексте — не сворачиваем.
+    fn foldBool(self: *DagCheck, id: NodeId) anyerror!NodeId {
+        const c_true = self.constAtom("true") orelse return id;
+        const c_false = self.constAtom("false") orelse return id;
+        const nd = self.pool.node(id);
+        switch (nd.tag) {
+            .not => {
+                const inner = try self.foldBool(self.pool.argSlice(id)[0]);
+                if (inner == c_true) return c_false;
+                if (inner == c_false) return c_true;
+                return self.pool.neg(inner);
+            },
+            .and_, .or_ => {
+                const is_and = nd.tag == .and_;
+                const absorbing = if (is_and) c_false else c_true;
+                const neutral = if (is_and) c_true else c_false;
+                var keep = std.array_list.Managed(NodeId).init(self.alloc);
+                defer keep.deinit();
+                for (self.pool.argSlice(id)) |a| {
+                    const f = try self.foldBool(a);
+                    if (f == absorbing) return absorbing;
+                    if (f == neutral) continue;
+                    try keep.append(f);
+                }
+                if (keep.items.len == 0) return neutral;
+                if (keep.items.len == 1) return keep.items[0];
+                return self.pool.intern(nd.tag, keep.items);
+            },
+            else => return id,
+        }
+    }
+
+    /// REWRITE: `(= lhs rhs)`. Сначала O(1) сравнение NodeId (AC уже сделана пулом),
+    /// затем свёртка булевых констант. Битовые тождества ЧЕСТНО не проверяются.
+    fn checkRewrite(self: *DagCheck, sid: StepId) anyerror!Verdict {
+        const concl = self.steps.items[sid].concl;
+        const p = self.asEq(concl) orelse return .unverified;
+        if (p.l == p.r) return .proven;
+        if (try self.foldBool(p.l) == try self.foldBool(p.r)) return .proven;
+        return .unverified;
+    }
+
+    /// Корень компоненты. ОГРАНИЧЕНИЕ ГЛУБИНЫ: без него испорченная таблица
+    /// (значение undefined) даёт вечный цикл — это был реальный баг.
+    fn findRoot(comp: *std.AutoHashMap(NodeId, NodeId), x: NodeId) NodeId {
+        var cur = x;
+        var guard: usize = 0;
+        while (guard < 65536) : (guard += 1) {
+            const nxt = comp.get(cur) orelse return cur;
+            if (nxt == cur) return cur;
+            cur = nxt;
+        }
+        return cur;
+    }
+
+    fn unionRoots(comp: *std.AutoHashMap(NodeId, NodeId), a: NodeId, b: NodeId) !void {
+        const ra = findRoot(comp, a);
+        const rb = findRoot(comp, b);
+        if (ra == rb) return;
+        // getOrPut создаёт запись с НЕОПРЕДЕЛЁННЫМ значением — её надо задать явно,
+        // иначе findRoot читает мусор (именно это вешало тест TRANS).
+        const gb = try comp.getOrPut(rb);
+        if (!gb.found_existing) gb.value_ptr.* = rb;
+        const ga = try comp.getOrPut(ra);
+        ga.value_ptr.* = rb;
+    }
+
+    /// TRANS: `(= a c)` из цепочки равенств-посылок (порядок не важен).
+    fn checkTrans(self: *DagCheck, sid: StepId) anyerror!Verdict {
+        const st = self.steps.items[sid];
+        const c = self.asEq(st.concl) orelse return .unverified;
+        if (c.l == c.r) return .proven;
+        var comp = std.AutoHashMap(NodeId, NodeId).init(self.alloc);
+        defer comp.deinit();
+        const prem = self.prem.items[st.prem_start .. st.prem_start + st.prem_len];
+        for (prem) |p| {
+            const e = self.asEq(self.steps.items[p].concl) orelse continue;
+            try unionRoots(&comp, e.l, e.r);
+        }
+        return if (findRoot(&comp, c.l) == findRoot(&comp, c.r)) .proven else .unverified;
+    }
+
+    /// MONOTONICITY: `(= L R)` при совпадении вида и аргументов (напрямую или
+    /// по равенству-посылке). Для AC-операторов — сопоставление МУЛЬТИМНОЖЕСТВ,
+    /// потому что пул отсортировал аргументы и позиции не совпадают.
+    fn checkMono(self: *DagCheck, sid: StepId) anyerror!Verdict {
+        const st = self.steps.items[sid];
+        const c = self.asEq(st.concl) orelse return .unverified;
+        if (c.l == c.r) return .proven;
+        const ln = self.pool.node(c.l);
+        const rn = self.pool.node(c.r);
+        if (ln.tag != rn.tag) return .unverified;
+        if (ln.tag == .other and !std.mem.eql(u8, self.pool.nameOf(c.l), self.pool.nameOf(c.r))) return .unverified;
+        const la = self.pool.argSlice(c.l);
+        const ra = self.pool.argSlice(c.r);
+        if (la.len != ra.len or la.len == 0) return .unverified;
+
+        var subst = std.AutoHashMap(NodeId, NodeId).init(self.alloc);
+        defer subst.deinit();
+        const prem = self.prem.items[st.prem_start .. st.prem_start + st.prem_len];
+        for (prem) |p| {
+            const e = self.asEq(self.steps.items[p].concl) orelse continue;
+            try subst.put(e.l, e.r);
+            try subst.put(e.r, e.l);
+        }
+
+        var used = try self.alloc.alloc(bool, ra.len);
+        defer self.alloc.free(used);
+        @memset(used, false);
+        for (la) |a| {
+            var found = false;
+            for (ra, 0..) |b, i| {
+                if (used[i]) continue;
+                if (a == b or (subst.get(a) orelse std.math.maxInt(NodeId)) == b) {
+                    used[i] = true;
+                    found = true;
+                    break;
+                }
+            }
+            if (!found) return .unverified;
+        }
+        return .proven;
+    }
+
+    /// MP: посылки P и `(= P Q)` / `(=> P Q)`, заключение Q.
+    fn checkMp(self: *DagCheck, sid: StepId) anyerror!Verdict {
+        const st = self.steps.items[sid];
+        const prem = self.prem.items[st.prem_start .. st.prem_start + st.prem_len];
+        for (prem) |pi| {
+            const pc = self.steps.items[pi].concl;
+            const imp = self.asEq(pc) orelse self.asImpl(pc) orelse continue;
+            if (imp.r != st.concl) continue;
+            for (prem) |pj| {
+                if (pi == pj) continue;
+                if (self.steps.items[pj].concl == imp.l) return .proven;
+            }
+        }
+        return .unverified;
+    }
+
+    /// Диспетчер: структурные правила — микросекунды, остальное — RUP.
+    /// `hypothesis`/`asserted` НЕ проверяются: нужен набор ассерций.
+    pub fn verifyStep(self: *DagCheck, sid: StepId) anyerror!Verdict {
+        const rule = self.steps.items[sid].rule;
+        if (std.mem.eql(u8, rule, "hypothesis") or std.mem.eql(u8, rule, "asserted")) return .unverified;
+        if (std.mem.eql(u8, rule, "rewrite")) return self.checkRewrite(sid);
+        if (std.mem.eql(u8, rule, "trans")) return self.checkTrans(sid);
+        if (std.mem.eql(u8, rule, "monotonicity")) return self.checkMono(sid);
+        if (std.mem.eql(u8, rule, "mp")) return self.checkMp(sid);
+        return self.rupStep(sid); // lemma, unit-resolution, def-axiom
+    }
+
 
     pub const Verdict = enum { proven, unverified };
 
@@ -595,6 +789,75 @@ test "RUP: пустая клауза (false) среди посылок дока�
     try testing.expectEqual(DagCheck.Verdict.proven, try chk.rupStep(1));
 }
 
+// ===== ПУНКТ 3: структурные правила + саботаж =====
+
+fn chkOn(alloc: std.mem.Allocator, text: []const u8) !struct { pool: *DagPool, chk: *DagCheck } {
+    const pool = try alloc.create(DagPool);
+    pool.* = DagPool.init(alloc);
+    pool.text = text;
+    const chk = try alloc.create(DagCheck);
+    chk.* = DagCheck.init(alloc, pool);
+    _ = try chk.build(text);
+    try chk.initMarks();
+    return .{ .pool = pool, .chk = chk };
+}
+
+test "REWRITE: AC-перестановка (= (or p q) (or q p)) доказана за O(1)" {
+    const text = "(rewrite (= (or p1 q2) (or q2 p1)))";
+    const h = try chkOn(testing.allocator, text);
+    defer { h.chk.deinit(); testing.allocator.destroy(h.chk); h.pool.deinit(); testing.allocator.destroy(h.pool); }
+    try testing.expectEqual(DagCheck.Verdict.proven, try h.chk.verifyStep(0));
+}
+
+test "REWRITE-САБОТАЖ: разные литералы -> НЕ доказано" {
+    const text = "(rewrite (= (or p1 q2) (or r3 q2)))";
+    const h = try chkOn(testing.allocator, text);
+    defer { h.chk.deinit(); testing.allocator.destroy(h.chk); h.pool.deinit(); testing.allocator.destroy(h.pool); }
+    try testing.expectEqual(DagCheck.Verdict.unverified, try h.chk.verifyStep(0));
+}
+
+test "TRANS: цепочка (= a b), (= b c) |= (= a c) доказана" {
+    const text = "(trans (hypothesis (= p1 q2)) (hypothesis (= q2 r3)) (= p1 r3))";
+    const h = try chkOn(testing.allocator, text);
+    defer { h.chk.deinit(); testing.allocator.destroy(h.chk); h.pool.deinit(); testing.allocator.destroy(h.pool); }
+    try testing.expectEqual(DagCheck.Verdict.proven, try h.chk.verifyStep(2));
+}
+
+test "TRANS-САБОТАЖ: разорванная цепочка -> НЕ доказано" {
+    const text = "(trans (hypothesis (= p1 q2)) (hypothesis (= s4 r3)) (= p1 r3))";
+    const h = try chkOn(testing.allocator, text);
+    defer { h.chk.deinit(); testing.allocator.destroy(h.chk); h.pool.deinit(); testing.allocator.destroy(h.pool); }
+    try testing.expectEqual(DagCheck.Verdict.unverified, try h.chk.verifyStep(2));
+}
+
+test "MONOTONICITY: (= p1 q2) |= (= (or p1 r3) (or q2 r3)) доказана (AC-порядок)" {
+    const text = "(monotonicity (hypothesis (= p1 q2)) (= (or p1 r3) (or q2 r3)))";
+    const h = try chkOn(testing.allocator, text);
+    defer { h.chk.deinit(); testing.allocator.destroy(h.chk); h.pool.deinit(); testing.allocator.destroy(h.pool); }
+    try testing.expectEqual(DagCheck.Verdict.proven, try h.chk.verifyStep(1));
+}
+
+test "MONOTONICITY-САБОТАЖ: равенство не про тот аргумент -> НЕ доказано" {
+    const text = "(monotonicity (hypothesis (= p1 s4)) (= (or p1 r3) (or q2 r3)))";
+    const h = try chkOn(testing.allocator, text);
+    defer { h.chk.deinit(); testing.allocator.destroy(h.chk); h.pool.deinit(); testing.allocator.destroy(h.pool); }
+    try testing.expectEqual(DagCheck.Verdict.unverified, try h.chk.verifyStep(1));
+}
+
+test "MONOTONICITY-САБОТАЖ: разные операторы -> НЕ доказано" {
+    const text = "(monotonicity (hypothesis (= p1 q2)) (= (or p1 r3) (and q2 r3)))";
+    const h = try chkOn(testing.allocator, text);
+    defer { h.chk.deinit(); testing.allocator.destroy(h.chk); h.pool.deinit(); testing.allocator.destroy(h.pool); }
+    try testing.expectEqual(DagCheck.Verdict.unverified, try h.chk.verifyStep(1));
+}
+
+test "MP: P и (= P Q) |= Q доказано" {
+    const text = "(mp (hypothesis p1) (hypothesis (= p1 q2)) q2)";
+    const h = try chkOn(testing.allocator, text);
+    defer { h.chk.deinit(); testing.allocator.destroy(h.chk); h.pool.deinit(); testing.allocator.destroy(h.pool); }
+    try testing.expectEqual(DagCheck.Verdict.proven, try h.chk.verifyStep(2));
+}
+
 // ЗАМЕР ПУНКТА 1: сумма шагов обязана сойтись к переписи (18 676).
 // Пропускается без `KERN_DAG_CHECK=<путь>`.
 test "STEP: замер разбора на файле доказательства (KERN_DAG_CHECK)" {
@@ -634,7 +897,7 @@ test "STEP: замер разбора на файле доказательств
     defer testing.allocator.free(proven);
     var rup_timer = @import("compat").Timer.start();
     for (0..chk.stepCount()) |i| {
-        proven[i] = (try chk.rupStep(@intCast(i))) == .proven;
+        proven[i] = (try chk.verifyStep(@intCast(i))) == .proven;
     }
     const rup_ms = rup_timer.read() / 1_000_000;
 
@@ -661,7 +924,11 @@ test "STEP: замер разбора на файле доказательств
         std.debug.print("[RUP]   {s:<18} доказано {d:>6} / не проверено {d:>6}\n", .{ e.key_ptr.*, e.value_ptr.*[0], e.value_ptr.*[1] });
     }
 
-    // Перепись: 18 671 форм правил + 5 mp = 18 676.
-    try testing.expectEqual(@as(usize, 18_676), total);
+    // Ожидаемое число шагов задаётся `KERN_DAG_EXPECT` (для замороженного файла
+    // было 18 676). Жёсткая константа тут НЕЛЬЗЯ: у другого билда Z3 вывод иной.
+    if (@import("compat").envVar("KERN_DAG_EXPECT")) |e| {
+        const want = try std.fmt.parseInt(usize, e, 10);
+        try testing.expectEqual(want, total);
+    } else try testing.expect(total > 1000);
     try testing.expectEqual(@as(usize, 0), DagCheck.unresolved_refs);
 }
