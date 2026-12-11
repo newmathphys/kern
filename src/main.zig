@@ -383,6 +383,31 @@ fn unsatCoreMain(alloc: std.mem.Allocator, args: []const [:0]const u8) void {
     std.process.exit(1);
 }
 
+/// Ширины из объявлений контракта: `(declare-const x (_ BitVec N))` и
+/// `(declare-fun f () (_ BitVec N))`. Возвращает число объявленных.
+fn declareWidths(sv: []const u8, pool: *dag_check.DagPool) !void {
+    for ([_]struct { pre: []const u8, mid: []const u8 }{
+        .{ .pre = "(declare-const ", .mid = " (_ BitVec " },
+        .{ .pre = "(declare-fun ", .mid = " () (_ BitVec " },
+    }) |pat| {
+        var i: usize = 0;
+        while (std.mem.indexOfPos(u8, sv, i, pat.pre)) |p0| {
+            var p = p0 + pat.pre.len;
+            const nstart = p;
+            while (p < sv.len and (std.ascii.isAlphanumeric(sv[p]) or sv[p] == '_' or sv[p] == '.' or sv[p] == '!' or sv[p] == '@' or sv[p] == '-' or sv[p] == '+')) p += 1;
+            const name = sv[nstart..p];
+            if (std.mem.startsWith(u8, sv[p..], pat.mid)) {
+                var q = p + pat.mid.len;
+                const wstart = q;
+                while (q < sv.len and std.ascii.isDigit(sv[q])) q += 1;
+                const n = std.fmt.parseInt(u16, sv[wstart..q], 10) catch 0;
+                if (n > 0 and name.len > 0) try pool.declareWidth(name, n);
+            }
+            i = p0 + 1;
+        }
+    }
+}
+
 pub fn main(init: std.process.Init) !void {
     // Zig 0.17: файловый I/O требует явный `io` — публикуем его в compat.
     compat.setIo(init.io);
@@ -1068,6 +1093,15 @@ pub fn main(init: std.process.Init) !void {
             defer pool.deinit();
             pool.text = combined;
 
+            // ШАГ 1 (сорта/разрядности): ширины BV-переменных из КОНТРАКТА.
+            // Формат измерен на a8: `(declare-const tmp (_ BitVec 8))` — 3 шт.,
+            // `declare-fun` не встречается, но поддержан. Имена — срезы `combined`.
+            // ЗВУЧНОСТЬ: не нашли ширину -> null; потребитель ОТКАЖЕТ, а не угадает.
+            {
+                const sv = combined[0..smt.len];
+                try declareWidths(sv, &pool);
+            }
+
             // (assert …) исходной формулы -> множество заключений в ТОМ ЖЕ пуле.
             var asserted = std.AutoHashMap(dag_check.NodeId, void).init(alloc);
             defer asserted.deinit();
@@ -1122,6 +1156,12 @@ pub fn main(init: std.process.Init) !void {
                 "  [DAG-ЧЕКЕР] шагов {d} | термов {d} | ДОКАЗАНО {d} | не проверено {d} | ссылок без цели {d} | ассерций {d}\n",
                 .{ sum.steps, sum.terms, sum.proven, sum.unverified, sum.unresolved, asserted.count() },
             );
+            if (compat.envVar("KERN_BV_WIDTHS") != null and pool.bv_nodes > 0) {
+                std.debug.print("  [WIDTHS] BV-узлов {d} | с шириной {d} | {d}%\n", .{
+                    pool.bv_nodes, pool.bv_with_width,
+                    pool.bv_with_width * 100 / pool.bv_nodes,
+                });
+            }
             // СТРОГО: подтверждено только если НЕ ОСТАЛОСЬ непроверенных шагов,
             // все @-ссылки разрешены и вывод заканчивается `false`.
             if (sum.unverified == 0 and sum.unresolved == 0 and sum.open_hyps == 0 and sum.concludes_false) {

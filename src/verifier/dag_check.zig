@@ -422,6 +422,34 @@ pub const DagCheck = struct {
             },
             .passthrough => {
                 if (args.len == 0) return null;
+                // ФЕЙЛ-КЛОУЗ (НАЙДЕНА НЕЗВУКОВОСТЬ): `((_ extract 0 0) x)` — это
+                // ПРИЛОЖЕНИЕ индексированного оператора, а `.passthrough` отдавал
+                // ПОСЛЕДНИЙ аргумент (`x`), поэтому подделка `(= ((_ extract 0 0) x) x)`
+                // проходила как `(= x x)`. Сохраняем СТРУКТУРУ: непрозрачный узел,
+                // который ни одно правило не сопоставит -> шаг честно unverified.
+                if (args.len >= 2) {
+                    const first_t: ?NodeId = switch (args[0]) {
+                        .term => |t| t,
+                        .step => null,
+                    };
+                    if (first_t) |ft| {
+                        if (self.pool.node(ft).tag == .other) {
+                            const oa = self.pool.argSlice(ft);
+                            const is_idx = oa.len >= 1 and self.pool.node(oa[0]).tag == .atom and
+                                std.mem.eql(u8, self.pool.nameOf(oa[0]), "_");
+                            if (is_idx) {
+                                var t2 = std.array_list.Managed(NodeId).init(self.alloc);
+                                defer t2.deinit();
+                                try t2.append(ft);
+                                for (args[1..]) |a| switch (a) {
+                                    .term => |t| try t2.append(t),
+                                    .step => |st| try t2.append(self.steps.items[st].concl),
+                                };
+                                return .{ .term = try self.pool.intern(.other, t2.items) };
+                            }
+                        }
+                    }
+                }
                 return args[args.len - 1];
             },
             .rule => {
@@ -469,7 +497,7 @@ pub const DagCheck = struct {
                     }
                 }
                 const head = f.head_name orelse {
-                    // безымянный контейнер: значение — последний элемент
+                    // чистая группировка `((x))` -> x
                     if (args.len == 0) return null;
                     return args[args.len - 1];
                 };
@@ -4229,4 +4257,17 @@ test "ДЕ МОРГАН n-арный: bvnot(bvor(~a, ~b, ~c)) = bvand(a,b,c)" {
 test "ДЕ МОРГАН-САБОТАЖ: bvnot(bvor(~a, ~b, ~c)) != bvand(a, b, d)" {
     try testing.expectEqual(DagCheck.Verdict.unverified, try rewriteVerdict(
         "(rewrite (= (bvnot (bvor (bvnot p1) (bvnot q2) (bvnot r3))) (bvand p1 q2 s4)))", testing.allocator));
+}
+
+test "НЕЗВУКОВОСТЬ ЗАКРЫТА: (= ((_ extract 0 0) x) x) НЕ доказуемо" {
+    // Найдено при работе над Шагом 1 (ширины): `.passthrough` отдавал ПОСЛЕДНИЙ
+    // аргумент, и `((_ extract 0 0) x)` молча становился `x`, поэтому подделка
+    // проходила как `(= x x)`.
+    try testing.expectEqual(DagCheck.Verdict.unverified, try rewriteVerdict(
+        "(rewrite (= ((_ extract 0 0) p1) p1))", testing.allocator));
+}
+
+test "НЕЗВУКОВОСТЬ ЗАКРЫТА-2: (= ((_ zero_extend 8) x) x) НЕ доказуемо" {
+    try testing.expectEqual(DagCheck.Verdict.unverified, try rewriteVerdict(
+        "(rewrite (= ((_ zero_extend 8) p1) p1))", testing.allocator));
 }
