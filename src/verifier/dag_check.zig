@@ -1054,6 +1054,12 @@ pub const DagCheck = struct {
         return false;
     }
 
+    /// Публичная обёртка: семантическая эквивалентность для внешних вызовов
+    /// (проверка `asserted` против ассерций контракта).
+    pub fn semEqPublic(self: *DagCheck, a: NodeId, b: NodeId) anyerror!bool {
+        return self.semEq(a, b);
+    }
+
     fn semEq(self: *DagCheck, a: NodeId, b: NodeId) anyerror!bool {
         if (a == b) return true;
         // Константные строки равны по БАЙТАМ (`"../"` == str.++ из seq.unit).
@@ -1640,15 +1646,23 @@ pub const DagCheck = struct {
     /// MONOTONICITY: `(= L R)` при совпадении вида и аргументов (напрямую или
     /// по равенству-посылке). Для AC-операторов — сопоставление МУЛЬТИМНОЖЕСТВ,
     /// потому что пул отсортировал аргументы и позиции не совпадают.
-    /// Посылка `p1 = ¬p2` → заключение `¬p1 = p2` (и наоборот).
+    /// Посылка `A = ¬B` → заключение `¬A = B`. ОРИЕНТАЦИЯ НЕ ВАЖНА: парсер
+    /// канонизирует равенство (`(= q2 (not p1))`), поэтому `.not` может стоять
+    /// С ЛЮБОЙ стороны — это и было причиной, что правило не срабатывало.
     /// ЗВУЧНО: из a = ¬b следует ¬a = ¬¬b = b.
-    fn monoNegPremise(self: *DagCheck, p1: NodeId, p2: NodeId, q1: NodeId, q2: NodeId) anyerror!bool {
-        const n2 = self.pool.node(p2);
-        const nq1 = self.pool.node(q1);
-        if (n2.tag != .not or nq1.tag != .not) return false;
-        if (!(try self.semEq(p1, self.pool.argSlice(q1)[0]))) return false;
-        if (!(try self.semEq(self.pool.argSlice(p2)[0], q2))) return false;
-        return true;
+    fn monoNegPremise(self: *DagCheck, p1: NodeId, p2: NodeId, c1: NodeId, c2: NodeId) anyerror!bool {
+        if (try self.monoNegSide(p1, p2, c1, c2)) return true;
+        return self.monoNegSide(p1, p2, c2, c1);
+    }
+
+    fn monoNegSide(self: *DagCheck, p1: NodeId, p2: NodeId, neg_side: NodeId, other: NodeId) anyerror!bool {
+        if (self.pool.node(neg_side).tag != .not) return false;
+        const a = self.pool.argSlice(neg_side)[0];
+        if (self.pool.node(p2).tag == .not and
+            (try self.semEq(p1, a)) and (try self.semEq(self.pool.argSlice(p2)[0], other))) return true;
+        if (self.pool.node(p1).tag == .not and
+            (try self.semEq(p2, a)) and (try self.semEq(self.pool.argSlice(p1)[0], other))) return true;
+        return false;
     }
 
     fn checkMono(self: *DagCheck, sid: StepId) anyerror!Verdict {
@@ -2776,6 +2790,10 @@ pub fn runProof(
             continue;
         }
         const has_asserts = asserted != null and std.mem.eql(u8, chk.step(sid).rule, "asserted");
+        // `asserted` принимается по ТОЧНОМУ NodeId. ИЗМЕРЕНО на a8: шаг 7121
+        // остаётся непроверенным ЗАКОННО — в контракте ассерция это ОДИН
+        // `distinct(...)`, а шаг выводит `and_(...)`; сверка по semEq тоже не
+        // срабатывает и НЕ должна (формулы не эквивалентны).
         const v: DagCheck.Verdict = if (has_asserts and asserted.?.contains(chk.step(sid).concl))
             .proven
         else
@@ -2807,6 +2825,17 @@ pub fn runProof(
             if (proven[i]) continue;
             cnt += 1;
             const st = chk.step(@intCast(i));
+            // АДРЕСНЫЙ ФИЛЬТР (KERN_DAG_ONLY=7121,3): глубокий дамп только для этих
+            // шагов — иначе на a8 (1071 непроверенных) прибор печатает тысячи блоков.
+            var deep_ok = true;
+            if (@import("compat").envVar("KERN_DAG_ONLY")) |only| {
+                deep_ok = false;
+                var it = std.mem.tokenizeAny(u8, only, ", ");
+                while (it.next()) |tok| {
+                    const want = std.fmt.parseInt(usize, tok, 10) catch continue;
+                    if (want == i) deep_ok = true;
+                }
+            }
             dbgPrint("  [LIST] {d:>3} {s:<16} concl={s}", .{
                 i, st.rule, @tagName(chk.pool.node(st.concl).tag),
             });
@@ -2829,7 +2858,18 @@ pub fn runProof(
             for (chk.premOf(@intCast(i))) |pr| dbgPrint("{d},", .{pr});
             dbgPrint("]", .{});
             if (st.derived != null) dbgPrint(" derived={d}", .{st.derived.?});
-            if (std.mem.eql(u8, st.rule, "monotonicity")) {
+            if (deep_ok and std.mem.eql(u8, st.rule, "asserted") and chk.asserts != null) {
+                dbgPrint("   ASSERT concl=", .{});
+                chk.dumpNode(st.concl, 4);
+                var ait = chk.asserts.?.keyIterator();
+                var an: usize = 0;
+                while (ait.next()) |kap| : (an += 1) {
+                    if (an >= 4) break;
+                    dbgPrint(" | A{d}=", .{an});
+                    chk.dumpNode(kap.*, 3);
+                }
+            }
+            if (deep_ok and std.mem.eql(u8, st.rule, "monotonicity")) {
                 dbgPrint("   MONO concl=", .{});
                 chk.dumpNode(st.concl, 5);
                 for (chk.premOf(@intCast(i))) |pr| {
@@ -2838,7 +2878,7 @@ pub fn runProof(
                 }
             }
             // th-lemma: показать заключение и посылки в развёртке
-            if (std.mem.eql(u8, st.rule, "th-lemma")) {
+            if (deep_ok and std.mem.eql(u8, st.rule, "th-lemma")) {
                 dbgPrint("   concl=", .{});
                 chk.dumpNode(st.concl, 2);
                 dbgPrint(" (id={d})", .{st.concl});
@@ -2850,7 +2890,7 @@ pub fn runProof(
             dbgPrint("\n", .{});
             // ГЛУБОКИЙ ПРИБОР (KERN_DAG_LIST=2): посылки с правилом и заключением,
             // плюс множества ЛИТЕРАЛОВ (непосредственные дети верхнего or).
-            if (@import("compat").envVar("KERN_DAG_LIST2") != null and
+            if (deep_ok and @import("compat").envVar("KERN_DAG_LIST2") != null and
                 (std.mem.eql(u8, st.rule, "not-or-elim") or std.mem.eql(u8, st.rule, "unit-resolution") or std.mem.eql(u8, st.rule, "mp") or std.mem.eql(u8, st.rule, "monotonicity") or std.mem.eql(u8, st.rule, "def-axiom") or std.mem.eql(u8, st.rule, "rewrite")))
             {
                 dbgPrint("     concl_lits:", .{});
@@ -3910,4 +3950,28 @@ test "BOOL-IFF-САБОТАЖ: клауза p ∨ ¬q ∨ (p=q) НЕ тавто�
     _ = try chk.build(t);
     try chk.initMarks();
     try testing.expectEqual(DagCheck.Verdict.unverified, try chk.verifyStep(0));
+}
+
+test "MONO: (= a (not b)) |- (= (not a) b) — двойное отрицание" {
+    const t = "(monotonicity (rewrite (= p1 (not q2)) (= p1 (not q2))) (= (not p1) q2))";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    try testing.expectEqual(DagCheck.Verdict.proven, try chk.verifyStep(@intCast(chk.stepCount() - 1)));
+}
+
+test "MONO-САБОТАЖ: (= a (not b)) НЕ даёт (= (not a) (not b))" {
+    const t = "(monotonicity (rewrite (= p1 (not q2)) (= p1 (not q2))) (= (not p1) (not q2)))";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    try testing.expectEqual(DagCheck.Verdict.unverified, try chk.verifyStep(@intCast(chk.stepCount() - 1)));
 }
