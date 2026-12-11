@@ -6,6 +6,22 @@ this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Every number below is produced by a command in the repository — see
 [`docs/METRICS.md`](docs/METRICS.md) and [`docs/evidence/`](docs/evidence/).
 
+## [Unreleased] — ВЕХА ПОКРЫТИЯ ТЕОРИИ ЗАКРЫТА
+
+- **IEEE-754: 50/56 -> 56/56**, `PROOF VERIFIED`, `trusted 0`, `holes 0`.
+  * AC-законы в `semEq` (`and`/`or`, `+`/`*`), отрицание сравнений, `(= p false) = not p`;
+  * сравнения одной строгости с одной линейной формой; `(= 0 X) = (= p q)` при `X = +-(p-q)`;
+  * `monotonicity`: двойное отрицание (`A = not B` |- `not A = B`);
+  * `rewrite` с клаузами РАЗНОЙ длины: `not(X>=0), not(X<=0)` -> `not(X=0)` (строгая пара НЕ принимается);
+  * `def-axiom`: `(= p q)` над БУЛЕВЫМИ термами = iff (булевы позиции помечаются явно).
+- **QF_S: 27/34 -> 39/39**, `PROOF VERIFIED`: константные строки (байты), пропущенные
+  правила `trans*`, `symm`, `iff-true`, `iff-false`, разрядка гипотез по заключению ЦЕЛИКОМ.
+- **a8 (QF_BV): 13 842 -> 13 928** доказано (+86 побочно). Остаётся **1 071 непроверенных** —
+  фикстура валидирована мутациями, а НЕ полным покрытием.
+- Прибор: `dumpNode` больше не усекает клаузы (`KERN_DAG_MAXCH`) — усечение давало
+  уверенное НЕВЕРНОЕ сравнение на шаге 38.
+- Гейт: **40 подделок -> принято 0**; IEEE-754 вышел из «названного пропуска».
+
 ## [Unreleased]
 
 ## [2.9.0] — DAG-пруф-чекер стал дефолтом
