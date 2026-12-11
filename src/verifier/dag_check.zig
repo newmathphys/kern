@@ -1007,6 +1007,87 @@ pub const DagCheck = struct {
         return kk;
     }
 
+    /// Один байт константы: атом-число, `(Char N)` или `(_ Char N)`.
+    fn constStrByte(self: *const DagCheck, id: NodeId) ?u8 {
+        const nd = self.pool.node(id);
+        if (nd.tag == .atom) {
+            const nm = self.pool.nameOf(id);
+            if (std.fmt.parseInt(u32, nm, 10)) |v| {
+                if (v <= 255) return @intCast(v);
+            } else |_| {}
+            return null;
+        }
+        if (nd.tag == .other) {
+            const ar = self.pool.argSlice(id);
+            if (ar.len < 2) return null;
+            const h = self.pool.nameOf(ar[0]);
+            if (std.mem.eql(u8, h, "Char") or std.mem.eql(u8, h, "_")) {
+                return self.constStrByte(ar[ar.len - 1]);
+            }
+        }
+        return null;
+    }
+
+    /// Константная строка в БАЙТЫ (Z3 пишет `"../"` как `str.++` из `seq.unit`).
+    /// null — не константа (звучно: вычисляем только константные термы).
+    fn evalConstStrDag(self: *const DagCheck, id: NodeId, buf: []u8, pos: usize) ?usize {
+        const nd = self.pool.node(id);
+        if (nd.tag == .atom) {
+            const nm = self.pool.nameOf(id);
+            if (nm.len >= 2 and nm[0] == '"') {
+                const inner = nm[1 .. nm.len - 1];
+                if (pos + inner.len > buf.len) return null;
+                @memcpy(buf[pos..][0..inner.len], inner);
+                return pos + inner.len;
+            }
+            return null;
+        }
+        if (nd.tag == .other) {
+            const ar = self.pool.argSlice(id);
+            if (ar.len < 2) return null;
+            const h = self.pool.nameOf(ar[0]);
+            if (std.mem.eql(u8, h, "str.++")) {
+                var p = pos;
+                for (ar[1..]) |a| p = self.evalConstStrDag(a, buf, p) orelse return null;
+                return p;
+            }
+            if (std.mem.eql(u8, h, "seq.unit")) {
+                const b = self.constStrByte(ar[1]) orelse return null;
+                if (pos >= buf.len) return null;
+                buf[pos] = b;
+                return pos + 1;
+            }
+        }
+        return null;
+    }
+
+    /// Равны ли два терма как КОНСТАНТНЫЕ СТРОКИ (по байтам). Звучно.
+    fn eqConstStrD(self: *const DagCheck, a: NodeId, b: NodeId) bool {
+        var ba: [512]u8 = undefined;
+        var bb: [512]u8 = undefined;
+        const ea = self.evalConstStrDag(a, &ba, 0) orelse return false;
+        const eb = self.evalConstStrDag(b, &bb, 0) orelse return false;
+        return std.mem.eql(u8, ba[0..ea], bb[0..eb]);
+    }
+
+    /// Конгруэнция для `.other` (str.contains и т.п.): один оператор, равная арность,
+    /// и КАЖДАЯ пара аргументов равна по NodeId или как константная строка (по байтам).
+    fn congOther(self: *const DagCheck, a: NodeId, b: NodeId) bool {
+        const na = self.pool.node(a);
+        const nb = self.pool.node(b);
+        if (na.tag != .other or nb.tag != .other) return false;
+        const x = self.pool.argSlice(a);
+        const y = self.pool.argSlice(b);
+        if (x.len != y.len or x.len < 2) return false;
+        if (!std.mem.eql(u8, self.pool.nameOf(x[0]), self.pool.nameOf(y[0]))) return false;
+        for (x[1..], y[1..]) |xi, yi| {
+            if (xi == yi) continue;
+            if (self.eqConstStrD(xi, yi)) continue;
+            return false;
+        }
+        return true;
+    }
+
     /// REWRITE: `(= lhs rhs)`. Сначала O(1) сравнение NodeId (AC уже сделана пулом),
     /// затем свёртка булевых констант. Битовые тождества ЧЕСТНО не проверяются.
     fn checkRewrite(self: *DagCheck, sid: StepId) anyerror!Verdict {
@@ -1050,6 +1131,16 @@ pub const DagCheck = struct {
             }
         }
         if (p.l == p.r) return .proven;
+        {   // Константные строки: сравниваем БАЙТЫ (QF_S шаг 0).
+            var ba: [512]u8 = undefined;
+            var bb: [512]u8 = undefined;
+            const ea = self.evalConstStrDag(p.l, &ba, 0);
+            const eb = self.evalConstStrDag(p.r, &bb, 0);
+            if (ea != null and eb != null and
+                std.mem.eql(u8, ba[0..ea.?], bb[0..eb.?])) return .proven;
+        }
+        // Конгруэнция `.other` с константными строками по байтам (QF_S шаг 0).
+        if (self.congOther(p.l, p.r)) return .proven;
         {   // подстановка определений intro-def; сравнение через semEq
             const sl = try self.substAll(p.l);
             const sr = try self.substAll(p.r);
@@ -3022,6 +3113,30 @@ test "FOLD: (= false (= false true)) доказывается свёрткой �
 
 test "FOLD-САБОТАЖ: (= true (= false true)) НЕ доказывается" {
     const t = "(rewrite (= true (= false true)))";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    try testing.expectEqual(DagCheck.Verdict.unverified, try chk.verifyStep(0));
+}
+
+test "STR: str.contains(r, \"../\") == str.contains(r, str.++ из seq.unit) — по байтам" {
+    const t = "(rewrite (= (str.contains r1 \"../\") (str.contains r1 (str.++ (seq.unit (_ Char 46)) (seq.unit (_ Char 46)) (seq.unit (_ Char 47)))))) ";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    try testing.expectEqual(DagCheck.Verdict.proven, try chk.verifyStep(0));
+}
+
+test "STR-САБОТАЖ: str.contains(r, \"..\") != str.contains(r, str.++ из \"../\") -> отказ" {
+    const t = "(rewrite (= (str.contains r1 \"../\") (str.contains r1 (str.++ (seq.unit (_ Char 46)) (seq.unit (_ Char 46))))))";
     var pool = DagPool.init(testing.allocator);
     defer pool.deinit();
     pool.text = t;
