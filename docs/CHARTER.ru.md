@@ -96,7 +96,7 @@ make charter-selftest       # ломает закон и требует, что�
 ## 6. Факты, на которые ссылается документ
 
 <!-- fact:core_tests -->471 теста ядра · <!-- fact:next_tests -->53 next ·
-<!-- fact:catalog -->593 каталог · <!-- fact:check_targets -->227 CHECK ·
+<!-- fact:catalog -->598 каталог · <!-- fact:check_targets -->227 CHECK ·
 <!-- fact:canfail_cases -->274 can-fail кейсов · <!-- fact:anchors -->227 якорей ·
 <!-- fact:registry_targets -->318 цели · <!-- fact:meta_targets -->68 META ·
 <!-- fact:lean_theorems -->147 теоремы Lean ·

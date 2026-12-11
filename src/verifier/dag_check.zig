@@ -1074,6 +1074,41 @@ pub const DagCheck = struct {
         return null;
     }
 
+    /// Константа «все единицы» `(_ bvN w)` при N = 2^w - 1 → вернуть w.
+    fn bvAllOnesWidth(self: *DagCheck, n: NodeId) ?u32 {
+        const oa = self.otherOpArgs(n) orelse return null;
+        if (!std.mem.eql(u8, oa.op, "_") or oa.args.len != 2) return null;
+        if (self.pool.node(oa.args[0]).tag != .atom) return null;
+        if (self.pool.node(oa.args[1]).tag != .atom) return null;
+        const nm = self.pool.nameOf(oa.args[0]);
+        if (!std.mem.startsWith(u8, nm, "bv")) return null;
+        const val = std.fmt.parseInt(u64, nm[2..], 10) catch return null;
+        const w = std.fmt.parseInt(u32, self.pool.nameOf(oa.args[1]), 10) catch return null;
+        if (w < 1 or w > 63) return null;
+        const all: u64 = (@as(u64, 1) << @intCast(w)) - 1;
+        if (val != all) return null;
+        return w;
+    }
+
+    /// `bvnot(x)` ≡ `bvxor(x, все_единицы)` — ЗАКОН ДОПОЛНЕНИЯ (шаги 6218/6223 a8).
+    /// ЗВУЧНО: побитово ¬b = b ⊕ 1 — верно при любой разрядности.
+    fn bvCompletion(self: *DagCheck, a: NodeId, b: NodeId) anyerror!bool {
+        if (try self.bvCompletionSide(a, b)) return true;
+        return self.bvCompletionSide(b, a);
+    }
+
+    fn bvCompletionSide(self: *DagCheck, not_side: NodeId, other: NodeId) anyerror!bool {
+        if (self.pool.node(not_side).tag != .bvnot) return false;
+        const ar = self.pool.argSlice(not_side);
+        if (ar.len != 1) return false;
+        if (self.pool.node(other).tag != .bvxor) return false;
+        const oa = self.pool.argSlice(other);
+        if (oa.len != 2) return false;
+        if (self.bvAllOnesWidth(oa[1]) != null and try self.semEq(ar[0], oa[0])) return true;
+        if (self.bvAllOnesWidth(oa[0]) != null and try self.semEq(ar[0], oa[1])) return true;
+        return false;
+    }
+
     /// `n` = `bvnot(X)` и `semEq(X, want)`. ТЕГ `.bvnot` (не `.other`) —
     /// ИЗМЕРЕНО прибором: у BV-операций в пуле ОТДЕЛЬНЫЕ теги, поэтому
     /// прежняя проверка `.other` + имя не срабатывала НИ РАЗУ.
@@ -1097,23 +1132,31 @@ pub const DagCheck = struct {
         if (ar.len != 1) return false;
         // ¬¬x = x
         if (try self.isBvNotOf(ar[0], other)) return true;
-        // ¬(¬p ∨ ¬q) = p ∧ q  и двойственно
+        // n-АРНЫЙ ДЕ МОРГАН: ¬(¬p1 ∨ … ∨ ¬pn) = p1 ∧ … ∧ pn (и двойственно).
+        // ИЗМЕРЕНО: в a8 операндов ТРИ, двухарная версия не срабатывала.
         const it = self.pool.node(ar[0]).tag;
         const ot = self.pool.node(other).tag;
         const dual = (it == .bvor and ot == .bvand) or (it == .bvand and ot == .bvor);
         if (!dual) return false;
-        const ia = self.pool.argSlice(ar[0]);
-        const oa = self.pool.argSlice(other);
-        if (ia.len != 2 or oa.len != 2) return false;
-        const m1 = (try self.isBvNotOf(ia[0], oa[0])) and (try self.isBvNotOf(ia[1], oa[1]));
-        const m2 = (try self.isBvNotOf(ia[0], oa[1])) and (try self.isBvNotOf(ia[1], oa[0]));
-        return m1 or m2;
-    }
-
-    /// Публичная обёртка: семантическая эквивалентность для внешних вызовов
-    /// (проверка `asserted` против ассерций контракта).
-    pub fn semEqPublic(self: *DagCheck, a: NodeId, b: NodeId) anyerror!bool {
-        return self.semEq(a, b);
+        var xs = std.array_list.Managed(NodeId).init(self.alloc);
+        defer xs.deinit();
+        try self.flattenAC(ar[0], it, &xs);
+        var os = std.array_list.Managed(NodeId).init(self.alloc);
+        defer os.deinit();
+        try self.flattenAC(other, ot, &os);
+        if (xs.items.len != os.items.len or xs.items.len == 0) return false;
+        var stripped = std.array_list.Managed(NodeId).init(self.alloc);
+        defer stripped.deinit();
+        for (xs.items) |x| {
+            if (self.pool.node(x).tag != .bvnot) return false;
+            const xa = self.pool.argSlice(x);
+            if (xa.len != 1) return false;
+            try stripped.append(xa[0]);
+        }
+        const used = try self.alloc.alloc(bool, os.items.len);
+        defer self.alloc.free(used);
+        @memset(used, false);
+        return self.matchAC(stripped.items, os.items, used, 0);
     }
 
     fn semEq(self: *DagCheck, a: NodeId, b: NodeId) anyerror!bool {
@@ -1198,6 +1241,8 @@ pub const DagCheck = struct {
             }
         }
         // BV-ЗАКОНЫ (a8): двойное отрицание и де Морган для битвекторов.
+        // ЗАКОН ДОПОЛНЕНИЯ: bvnot(x) ≡ bvxor(x, все_единицы).
+        if (try self.bvCompletion(a, b)) return true;
         if (try self.bvLaws(a, b)) return true;
         // X ≠ 0 В ДВУХ ВИДАХ (шаг 38): `not(= 0 X)` ≡ `or(not(>= X 0), not(<= X 0))`.
         // ЗВУЧНО: X≠0 ⟺ X>0 ∨ X<0 ⟺ ¬(X≤0) ∨ ¬(X≥0).
@@ -4118,4 +4163,31 @@ test "AC-ТЕГИ: (bvand a b) = (bvand b a)" {
 test "AC-ТЕГИ-САБОТАЖ: (bvand a b) != (bvor a b)" {
     try testing.expectEqual(DagCheck.Verdict.unverified, try rewriteVerdict(
         "(rewrite (= (bvand p1 q2) (bvor p1 q2)))", testing.allocator));
+}
+
+// ===== BV: ЗАКОН ДОПОЛНЕНИЯ и n-АРНЫЙ ДЕ МОРГАН (a8) =====
+
+test "BV ДОПОЛНЕНИЕ: bvnot(x) = bvxor(x, (_ bv1 1))" {
+    try testing.expectEqual(DagCheck.Verdict.proven, try rewriteVerdict(
+        "(rewrite (= (bvnot p1) (bvxor p1 (_ bv1 1))))", testing.allocator));
+}
+
+test "BV ДОПОЛНЕНИЕ 8 бит: bvnot(x) = bvxor(x, (_ bv255 8))" {
+    try testing.expectEqual(DagCheck.Verdict.proven, try rewriteVerdict(
+        "(rewrite (= (bvnot p1) (bvxor p1 (_ bv255 8))))", testing.allocator));
+}
+
+test "BV ДОПОЛНЕНИЕ-САБОТАЖ: bvnot(x) != bvxor(x, (_ bv2 8))" {
+    try testing.expectEqual(DagCheck.Verdict.unverified, try rewriteVerdict(
+        "(rewrite (= (bvnot p1) (bvxor p1 (_ bv2 8))))", testing.allocator));
+}
+
+test "ДЕ МОРГАН n-арный: bvnot(bvor(~a, ~b, ~c)) = bvand(a,b,c)" {
+    try testing.expectEqual(DagCheck.Verdict.proven, try rewriteVerdict(
+        "(rewrite (= (bvnot (bvor (bvnot p1) (bvnot q2) (bvnot r3))) (bvand p1 q2 r3)))", testing.allocator));
+}
+
+test "ДЕ МОРГАН-САБОТАЖ: bvnot(bvor(~a, ~b, ~c)) != bvand(a, b, d)" {
+    try testing.expectEqual(DagCheck.Verdict.unverified, try rewriteVerdict(
+        "(rewrite (= (bvnot (bvor (bvnot p1) (bvnot q2) (bvnot r3))) (bvand p1 q2 s4)))", testing.allocator));
 }
