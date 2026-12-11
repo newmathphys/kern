@@ -532,6 +532,19 @@ pub const DagCheck = struct {
                 if (inner == c_false) return c_true;
                 return self.pool.neg(inner);
             },
+            // (= c1 c2) от БУЛЕВЫХ констант: вычисляется (шаг QF_S 27: `(= false (= false true))`).
+            .eq => {
+                const ar = self.pool.argSlice(id);
+                if (ar.len != 2) return id;
+                const a2 = try self.foldBool(ar[0]);
+                const b2 = try self.foldBool(ar[1]);
+                const at = a2 == c_true;
+                const af = a2 == c_false;
+                const bt = b2 == c_true;
+                const bf = b2 == c_false;
+                if ((at or af) and (bt or bf)) return if (at == bt) c_true else c_false;
+                return id;
+            },
             .and_, .or_ => {
                 const is_and = nd.tag == .and_;
                 const absorbing = if (is_and) c_false else c_true;
@@ -2993,4 +3006,28 @@ test "ORACLE-САБОТАЖ: (or (>= a 0) (>= b 0)) -> (>= b 0) НЕ следу�
     try chk.initMarks();
     // Ветвь A истинна, B ложна — совместно, значит НЕ следует.
     try testing.expect(!try chk.entailsFM(2, chk.step(2).concl));
+}
+
+test "FOLD: (= false (= false true)) доказывается свёрткой констант (QF_S шаг 27)" {
+    const t = "(rewrite (= false (= false true)))";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    try testing.expectEqual(DagCheck.Verdict.proven, try chk.verifyStep(0));
+}
+
+test "FOLD-САБОТАЖ: (= true (= false true)) НЕ доказывается" {
+    const t = "(rewrite (= true (= false true)))";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    try testing.expectEqual(DagCheck.Verdict.unverified, try chk.verifyStep(0));
 }
