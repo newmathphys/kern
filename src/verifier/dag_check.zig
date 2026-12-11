@@ -1074,6 +1074,37 @@ pub const DagCheck = struct {
         return null;
     }
 
+    /// Разворот АССОЦИАТИВНОГО, но НЕ коммутативного оператора (`concat`).
+    /// ЗВУЧНО только для порядка: элементы сравниваются ПОСЛЕДОВАТЕЛЬНО.
+    fn flattenSeq(self: *DagCheck, n: NodeId, op: []const u8, out: *std.array_list.Managed(NodeId)) anyerror!void {
+        if (self.otherOpArgs(n)) |oa| {
+            if (std.mem.eql(u8, oa.op, op) and oa.args.len >= 2) {
+                for (oa.args) |c| try self.flattenSeq(c, op, out);
+                return;
+            }
+        }
+        try out.append(n);
+    }
+
+    /// `concat` АССОЦИАТИВЕН: `(concat (concat a b) c) ≡ (concat a (concat b c))`.
+    /// Коммутативности НЕТ — порядок сравнивается поэлементно.
+    fn seqAssoc(self: *DagCheck, a: NodeId, b: NodeId) anyerror!bool {
+        const oa = self.otherOpArgs(a) orelse return false;
+        const ob = self.otherOpArgs(b) orelse return false;
+        if (!std.mem.eql(u8, oa.op, "concat") or !std.mem.eql(u8, ob.op, "concat")) return false;
+        var al = std.array_list.Managed(NodeId).init(self.alloc);
+        defer al.deinit();
+        var bl = std.array_list.Managed(NodeId).init(self.alloc);
+        defer bl.deinit();
+        try self.flattenSeq(a, "concat", &al);
+        try self.flattenSeq(b, "concat", &bl);
+        if (al.items.len != bl.items.len) return false;
+        for (al.items, bl.items) |x, y| {
+            if (!(try self.semEq(x, y))) return false;
+        }
+        return true;
+    }
+
     /// Константа «все единицы» `(_ bvN w)` при N = 2^w - 1 → вернуть w.
     fn bvAllOnesWidth(self: *DagCheck, n: NodeId) ?u32 {
         const oa = self.otherOpArgs(n) orelse return null;
@@ -1241,6 +1272,8 @@ pub const DagCheck = struct {
             }
         }
         // BV-ЗАКОНЫ (a8): двойное отрицание и де Морган для битвекторов.
+        // АССОЦИАТИВНОСТЬ `concat` (не коммутативна: порядок сохраняется).
+        if (try self.seqAssoc(a, b)) return true;
         // ЗАКОН ДОПОЛНЕНИЯ: bvnot(x) ≡ bvxor(x, все_единицы).
         if (try self.bvCompletion(a, b)) return true;
         if (try self.bvLaws(a, b)) return true;
@@ -1984,12 +2017,18 @@ pub const DagCheck = struct {
     /// либо две формулы должны быть РАВНЫ. Возвращает true только при полном успехе.
     /// Потолок перебора: 2^cap назначений. 10 -> 1024 (компромисс «время/покрытие»);
     /// задаётся `KERN_DAG_TAUT_CAP`, по умолчанию 10.
+    /// Лимит перебора тавтологии. ИЗМЕРЕНО на a8 (14 999 шагов):
+    ///   cap=10 -> 14 243 доказано, <1 с
+    ///   cap=12 -> 14 287 (+44), 2 с        <-- ВЫБРАНО: разумный компромисс
+    ///   cap=14 -> 14 303 (+60), 6 с
+    ///   cap=16 -> 14 347 (+104), 50 с      <-- отдача падает, время растёт
+    /// Дальше нужен УМНЫЙ перебор (BDD/пропагация), а не больший лимит.
     fn tautCap() usize {
         if (@import("compat").envVar("KERN_DAG_TAUT_CAP")) |v| {
-            const n = std.fmt.parseInt(usize, v, 10) catch 10;
+            const n = std.fmt.parseInt(usize, v, 10) catch 12;
             if (n >= 1 and n <= 16) return n;
         }
-        return 10;
+        return 12;
     }
 
     /// Пометка узлов в БУЛЕВОЙ позиции (спуск только через булевы связки).
