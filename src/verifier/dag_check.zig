@@ -1501,6 +1501,94 @@ pub const DagCheck = struct {
         return true;
     }
 
+    /// TH-LEMMA С СТРОКАМИ (QF_S): `str.contains(a, b)` вместе с `a = S` даёт
+    /// противоречие, если в конкретных байтах S НЕ содержит b.
+    /// ЗВУЧНО: проверка идёт по ФАКТИЧЕСКИМ байтам (алгоритм поиска подстроки),
+    /// а не эвристикой — расхождение с реальным поведением строк здесь невозможно.
+    fn checkThContainsContradiction(self: *DagCheck, sid: StepId) anyerror!Verdict {
+        const st = self.steps.items[sid];
+        const f = self.constAtom("false") orelse return .unverified;
+        if (@import("compat").envVar("KERN_DAG_LIST2") != null) {
+            dbgPrint("   [TH] sid={d} concl={d} false_atom={d}", .{ sid, st.concl, f });
+            dbgPrint("\n", .{});
+        }
+        if (st.concl != f) return .unverified;
+        // ищем атом str.contains среди ЗАКЛЮЧЕНИЙ посылок
+        var contains_node: ?NodeId = null;
+        for (self.premOf(sid)) |pr| {
+            const pc = self.conclOf(pr);
+            if (@import("compat").envVar("KERN_DAG_LIST2") != null) {
+                dbgPrint("   [TH] prem{d} node={d} tag={s} al={d} name={s}", .{
+                    pr, pc, @tagName(self.pool.node(pc).tag), self.pool.node(pc).arg_len, self.pool.nameOf(pc),
+                });
+                dbgPrint("", .{});
+            }
+            // ВАЖНО: у `.other` имя узла ПУСТОЕ, а оператор — ПЕРВЫЙ АРГУМЕНТ
+            // (атом `str.contains`). Сравниваем с атомом, а не с nameOf узла.
+            const pargs = self.pool.argSlice(pc);
+            const sc = self.constAtom("str.contains") orelse continue;
+            if (self.pool.node(pc).tag == .other and pargs.len == 3 and pargs[0] == sc) {
+                contains_node = pc;
+                break;
+            }
+        }
+        const cn = contains_node orelse return .unverified;
+        const cargs = self.pool.argSlice(cn);
+        // у `.other` первый элемент — сам ОПЕРАТОР (str.contains), аргументы с 1.
+        const a = cargs[1];
+        const b = cargs[2];
+        if (@import("compat").envVar("KERN_DAG_LIST2") != null) {
+            dbgPrint("   [TH] a=", .{});
+            self.dumpNode(a, 2);
+            dbgPrint(" b=", .{});
+            self.dumpNode(b, 2);
+            dbgPrint("", .{});
+            dbgPrint("\n", .{});
+        }
+        const ab = (try self.evalForContains(a, sid)) orelse return .unverified;
+        defer self.alloc.free(ab);
+        const bb = (try self.evalForContains(b, sid)) orelse return .unverified;
+        defer self.alloc.free(bb);
+        if (@import("compat").envVar("KERN_DAG_LIST2") != null) {
+            dbgPrint("     [STR] a=", .{});
+            for (ab) |c| dbgPrint("{c}", .{c});
+            dbgPrint(" b=", .{});
+            for (bb) |c| dbgPrint("{c}", .{c});
+        }
+        // подстрока?
+        if (bb.len == 0) return .unverified; // пустая строка содержится всегда
+        if (bb.len <= ab.len) {
+            var i: usize = 0;
+            while (i + bb.len <= ab.len) : (i += 1) {
+                if (std.mem.eql(u8, ab[i .. i + bb.len], bb)) return .unverified; // СОДЕРЖИТ — не противоречие
+            }
+        }
+        return .proven; // НЕ содержит → противоречие с атомом
+    }
+
+    /// Оценка аргумента str.contains: сначала как константной строки, затем
+    /// через равенство-посылку `arg = S` (тогда оценивается S).
+    fn evalForContains(self: *DagCheck, n: NodeId, sid: StepId) anyerror!?[]const u8 {
+        var buf: [4096]u8 = undefined;
+        if (self.evalConstStrDag(n, &buf, 0)) |len| {
+            return try self.alloc.dupe(u8, buf[0..len]);
+        }
+        for (self.premOf(sid)) |pr| {
+            const e = self.asEq(self.conclOf(pr)) orelse continue;
+            var side: ?NodeId = null;
+            if (try self.semEq(e.l, n)) {
+                side = e.r;
+            } else if (try self.semEq(e.r, n)) {
+                side = e.l;
+            }
+            const target = side orelse continue;
+            if (self.evalConstStrDag(target, &buf, 0)) |len| {
+                return try self.alloc.dupe(u8, buf[0..len]);
+            }
+        }
+        return null;
+    }
+
     /// DEF-AXIOM: после подстановки `$x` в его тело клауза Цейтина — тавтология.
     fn checkDefAxiom(self: *DagCheck, sid: StepId) anyerror!Verdict {
         if (try self.tautology(self.steps.items[sid].concl, null)) return .proven;
@@ -2073,7 +2161,10 @@ pub const DagCheck = struct {
         if (std.mem.eql(u8, rule, "symm") or std.mem.eql(u8, rule, "trans*")) return self.checkTrans(sid);
         if (std.mem.eql(u8, rule, "monotonicity")) return self.checkMono(sid);
         if (std.mem.eql(u8, rule, "mp")) return self.checkMp(sid);
-        if (std.mem.eql(u8, rule, "th-lemma")) return self.checkThLemma(sid);
+        if (std.mem.eql(u8, rule, "th-lemma")) {
+            if (try self.checkThContainsContradiction(sid) == .proven) return .proven;
+            return self.checkThLemma(sid);
+        }
         if (std.mem.eql(u8, rule, "iff-true")) return self.checkIffConst(sid, true);
         if (std.mem.eql(u8, rule, "iff-false")) return self.checkIffConst(sid, false);
         // intro-def: после подстановки `$x` в определение равенство становится
@@ -2301,6 +2392,16 @@ pub fn runProof(
             for (chk.premOf(@intCast(i))) |pr| dbgPrint("{d},", .{pr});
             dbgPrint("]", .{});
             if (st.derived != null) dbgPrint(" derived={d}", .{st.derived.?});
+            // th-lemma: показать заключение и посылки в развёртке
+            if (std.mem.eql(u8, st.rule, "th-lemma")) {
+                dbgPrint("   concl=", .{});
+                chk.dumpNode(st.concl, 2);
+                dbgPrint(" (id={d})", .{st.concl});
+                for (chk.premOf(@intCast(i))) |pr| {
+                    dbgPrint(" | prem{d}=", .{pr});
+                    chk.dumpNode(chk.step(pr).concl, 1);
+                }
+            }
             dbgPrint("\n", .{});
             // ГЛУБОКИЙ ПРИБОР (KERN_DAG_LIST=2): посылки с правилом и заключением,
             // плюс множества ЛИТЕРАЛОВ (непосредственные дети верхнего or).
@@ -3278,3 +3379,4 @@ test "РАЗРЯДКА-САБОТАЖ: lemma выводит C, гипотеза 
     try chk.initMarks();
     try testing.expect(!(try chk.dischargedRoot()));
 }
+
