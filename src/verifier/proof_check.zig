@@ -6311,7 +6311,12 @@ const CountingAlloc = struct {
             if (!e.dumped and e.bytes >= 64 * 1024 * 1024) {
                 e.dumped = true;
                 dbgPrint("  [ТОП] {d} МБ из {x}:\n", .{ e.bytes / (1024 * 1024), ret_addr });
-                std.debug.dumpCurrentStackTrace(.{ .first_address = ret_addr });
+                // В `wasm32-freestanding` стектрейс НЕ компилируется: он тянет
+                // `std.Io.Threaded` (и `posix.getrandom`). Ветвь отбрасывается на
+                // comptime — счётчик работает и без печати (ИЗМЕРЕНО: сборка падала).
+                if (comptime builtin.os.tag != .freestanding) {
+                    std.debug.dumpCurrentStackTrace(.{ .first_address = ret_addr });
+                }
             }
         }
         if (self.total >= self.next_mark) {
@@ -8533,7 +8538,7 @@ test "ИСПЫТАНИЕ А: 30 подделок реального вывода
         const v = try verifyProof(a, tampered, contract);
         const passes = v.checksPass() and v.proof_concludes_false and v.trusted_steps == 0;
         // ДИАГНОСТИКА (временно): назвать подделку, которая ПРОШЛА.
-        if (passes) std.debug.print("[TAMPER-PASSED] #{d} needle={s} repl={s} occ={d}\n", .{ applied, t.needle, t.repl, t.occ });
+        if (passes) dbgPrint("[TAMPER-PASSED] #{d} needle={s} repl={s} occ={d}\n", .{ applied, t.needle, t.repl, t.occ });
         if (!passes) rejected += 1;
     }
     // Ни одна подделка не должна пройти; и подделок должно быть ровно 30.
