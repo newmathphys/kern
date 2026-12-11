@@ -17,6 +17,18 @@
 //! `proof_check.zig` не тронут.
 
 const std = @import("std");
+
+const builtin = @import("builtin");
+
+/// Печать диагностики. В `wasm32-freestanding` консоли нет, и — ИЗМЕРЕНО —
+/// `std.debug.print` там ВООБЩЕ не компилируется: он тянет `std.Io.Threaded`,
+/// а тот обращается к `posix.getrandom`. Поэтому невыбранная ветвь отбрасывается
+/// на comptime, и печать в WASM отсутствует (вердикт от печати не зависит).
+fn dbgPrint(comptime fmt: []const u8, args: anytype) void {
+    if (comptime builtin.os.tag == .freestanding) return;
+    std.debug.print(fmt, args);
+}
+
 const dag = @import("dag_pool.zig");
 const lower = @import("dag_lower.zig");
 const fm = @import("fm_solver.zig");
@@ -210,22 +222,22 @@ pub const DagCheck = struct {
             .other => if (nd.arg_len > 0) self.pool.nameOf(self.pool.argSlice(id)[0]) else "?",
             else => "",
         };
-        std.debug.print("#{d}:{s}{s}{s}", .{
+        dbgPrint("#{d}:{s}{s}{s}", .{
             id, @tagName(nd.tag), if (nm.len > 0) ":" else "", nm,
         });
         if (depth == 0) return;
         const ar = self.pool.argSlice(id);
         if (ar.len == 0) return;
-        std.debug.print("(", .{});
+        dbgPrint("(", .{});
         for (ar, 0..) |a, i| {
-            if (i > 0) std.debug.print(" ", .{});
+            if (i > 0) dbgPrint(" ", .{});
             if (i >= 3) {
-                std.debug.print("…+{d}", .{ar.len - 3});
+                dbgPrint("…+{d}", .{ar.len - 3});
                 break;
             }
             self.dumpNode(a, depth - 1);
         }
-        std.debug.print(")", .{});
+        dbgPrint(")", .{});
     }
 
     /// Эффективное заключение: вычисленное (если есть), иначе разобранное.
@@ -1443,24 +1455,24 @@ pub const DagCheck = struct {
             }
             masks[i] = m;
             if (@import("compat").envVar("KERN_HYPS") != null and m != 0) {
-                std.debug.print("  [HYPS] шаг {d} {s} mask=0x{x} premises=", .{
+                dbgPrint("  [HYPS] шаг {d} {s} mask=0x{x} premises=", .{
                     i, self.steps.items[i].rule, m,
                 });
-                for (self.premOf(@intCast(i))) |pr| std.debug.print("{d},", .{pr});
+                for (self.premOf(@intCast(i))) |pr| dbgPrint("{d},", .{pr});
                 if (std.mem.eql(u8, self.steps.items[i].rule, "lemma")) {
                     var lits = std.array_list.Managed(NodeId).init(self.alloc);
                     defer lits.deinit();
                     try self.clauseLits(self.steps.items[i].concl, &lits);
-                    std.debug.print(" | concl_lits=", .{});
-                    for (lits.items) |L| std.debug.print("{d},", .{L});
+                    dbgPrint(" | concl_lits=", .{});
+                    for (lits.items) |L| dbgPrint("{d},", .{L});
                     var bits = m;
                     while (bits != 0) {
                         const b: u6 = @intCast(@ctz(bits));
                         bits &= bits - 1;
-                        std.debug.print(" | H={d}", .{hyp_steps[b]});
+                        dbgPrint(" | H={d}", .{hyp_steps[b]});
                     }
                 }
-                std.debug.print("\n", .{});
+                dbgPrint("\n", .{});
             }
         }
         const root = self.rootStep() orelse @as(StepId, @intCast(n - 1));
@@ -1615,18 +1627,18 @@ pub const DagCheck = struct {
         // ПРИБОР intro-def (KERN_ID_DBG=1): условия, ветви и порядок — до любой правки.
         if (@import("compat").envVar("KERN_ID_DBG") != null) {
             const nm = self.pool.nameOf(n);
-            std.debug.print("  [ID-DBG] sid={d} n={d}({s}) cond0={d} cond1={d} x0={d} x1={d}\n", .{
+            dbgPrint("  [ID-DBG] sid={d} n={d}({s}) cond0={d} cond1={d} x0={d} x1={d}\n", .{
                 sid, n, nm, conds[0], conds[1], x[0], x[1],
             });
-            std.debug.print("  [ID-DBG]   cond0 dump: ", .{});
+            dbgPrint("  [ID-DBG]   cond0 dump: ", .{});
             self.dumpNode(conds[0], 1);
-            std.debug.print("\n  [ID-DBG]   cond1 dump: ", .{});
+            dbgPrint("\n  [ID-DBG]   cond1 dump: ", .{});
             self.dumpNode(conds[1], 1);
-            std.debug.print("\n  [ID-DBG]   x0=", .{});
+            dbgPrint("\n  [ID-DBG]   x0=", .{});
             self.dumpNode(x[0], 1);
-            std.debug.print("  x1=", .{});
+            dbgPrint("  x1=", .{});
             self.dumpNode(x[1], 1);
-            std.debug.print("\n", .{});
+            dbgPrint("\n", .{});
         }
         if (self.occurs(n, conds[0], 0) or self.occurs(n, conds[1], 0) or
             self.occurs(n, x[0], 0) or self.occurs(n, x[1], 0)) return .unverified;
@@ -2057,7 +2069,7 @@ pub fn runProof(
     }
     sum.unresolved = DagCheck.unresolved_refs;
     if (@import("compat").envVar("KERN_UR_STATS") != null) {
-        std.debug.print("  [UR-STATS] точное={d} подклауза={d} rup-фолбэк={d}\n", .{
+        dbgPrint("  [UR-STATS] точное={d} подклауза={d} rup-фолбэк={d}\n", .{
             DagCheck.ur_exact, DagCheck.ur_sub, DagCheck.ur_rup,
         });
     }
@@ -2078,56 +2090,56 @@ pub fn runProof(
             if (proven[i]) continue;
             cnt += 1;
             const st = chk.step(@intCast(i));
-            std.debug.print("  [LIST] {d:>3} {s:<16} concl={s}", .{
+            dbgPrint("  [LIST] {d:>3} {s:<16} concl={s}", .{
                 i, st.rule, @tagName(chk.pool.node(st.concl).tag),
             });
             if (std.mem.eql(u8, st.rule, "rewrite")) {
                 if (chk.asEqPublic(st.concl)) |pr| {
-                    std.debug.print(" lhs={s} rhs={s}", .{
+                    dbgPrint(" lhs={s} rhs={s}", .{
                         @tagName(chk.pool.node(pr.l).tag), @tagName(chk.pool.node(pr.r).tag),
                     });
-                } else std.debug.print(" (НЕ eq)", .{});
+                } else dbgPrint(" (НЕ eq)", .{});
             }
-            std.debug.print(" prem=[", .{});
-            for (chk.premOf(@intCast(i))) |pr| std.debug.print("{d},", .{pr});
-            std.debug.print("]", .{});
-            if (st.derived != null) std.debug.print(" derived={d}", .{st.derived.?});
-            std.debug.print("\n", .{});
+            dbgPrint(" prem=[", .{});
+            for (chk.premOf(@intCast(i))) |pr| dbgPrint("{d},", .{pr});
+            dbgPrint("]", .{});
+            if (st.derived != null) dbgPrint(" derived={d}", .{st.derived.?});
+            dbgPrint("\n", .{});
             // ГЛУБОКИЙ ПРИБОР (KERN_DAG_LIST=2): посылки с правилом и заключением,
             // плюс множества ЛИТЕРАЛОВ (непосредственные дети верхнего or).
             if (@import("compat").envVar("KERN_DAG_LIST2") != null and
                 (std.mem.eql(u8, st.rule, "not-or-elim") or std.mem.eql(u8, st.rule, "unit-resolution") or std.mem.eql(u8, st.rule, "mp")))
             {
-                std.debug.print("     concl_lits:", .{});
+                dbgPrint("     concl_lits:", .{});
                 var cl = std.array_list.Managed(NodeId).init(chk.alloc);
                 defer cl.deinit();
                 try chk.clauseLits(st.concl, &cl);
-                for (cl.items) |L| std.debug.print(" {d}", .{L});
-                std.debug.print("\n", .{});
+                for (cl.items) |L| dbgPrint(" {d}", .{L});
+                dbgPrint("\n", .{});
                 for (cl.items) |L| {
-                    std.debug.print("       L={d} = ", .{L});
+                    dbgPrint("       L={d} = ", .{L});
                     chk.dumpNode(L, 1);
-                    std.debug.print("\n", .{});
+                    dbgPrint("\n", .{});
                 }
                 for (chk.premOf(@intCast(i))) |pr| {
                     const pst = chk.step(pr);
-                    std.debug.print("     prem {d} rule={s} concl={d} tag={s} lits:", .{ pr, pst.rule, pst.concl, @tagName(chk.pool.node(chk.conclOf(pr)).tag) });
+                    dbgPrint("     prem {d} rule={s} concl={d} tag={s} lits:", .{ pr, pst.rule, pst.concl, @tagName(chk.pool.node(chk.conclOf(pr)).tag) });
                     var pl = std.array_list.Managed(NodeId).init(chk.alloc);
                     defer pl.deinit();
                     try chk.clauseLits(chk.conclOf(pr), &pl);
-                    for (pl.items) |L| std.debug.print(" {d}", .{L});
-                    std.debug.print("\n", .{});
+                    for (pl.items) |L| dbgPrint(" {d}", .{L});
+                    dbgPrint("\n", .{});
                 }
                 // ПРИБОР mp: стороны равенства-посылки против второй посылки и заключения.
                 if (std.mem.eql(u8, st.rule, "mp")) {
                     for (chk.premOf(@intCast(i))) |pi2| {
                         const ec = chk.conclOf(pi2);
                         const ee = chk.asEqPublic(ec) orelse continue;
-                        std.debug.print("       EQ prem {d}: l={d} r={d}\n", .{ pi2, ee.l, ee.r });
+                        dbgPrint("       EQ prem {d}: l={d} r={d}\n", .{ pi2, ee.l, ee.r });
                         for (chk.premOf(@intCast(i))) |pj2| {
                             if (pj2 == pi2) continue;
                             const pp2 = chk.conclOf(pj2);
-                            std.debug.print("         other prem {d} id={d} ==l:{s} ==r:{s} semL:{s} semR:{s}\n", .{
+                            dbgPrint("         other prem {d} id={d} ==l:{s} ==r:{s} semL:{s} semR:{s}\n", .{
                                 pj2,              pp2,
                                 if (pp2 == ee.l) "Y" else "n",
                                 if (pp2 == ee.r) "Y" else "n",
@@ -2135,7 +2147,7 @@ pub fn runProof(
                                 if (try chk.semEq(pp2, ee.r)) "Y" else "n",
                             });
                         }
-                        std.debug.print("         concl id={d} ==l:{s} ==r:{s} semL:{s} semR:{s}\n", .{
+                        dbgPrint("         concl id={d} ==l:{s} ==r:{s} semL:{s} semR:{s}\n", .{
                             st.concl,
                             if (st.concl == ee.l) "Y" else "n",
                             if (st.concl == ee.r) "Y" else "n",
@@ -2146,7 +2158,7 @@ pub fn runProof(
                 }
             }
         }
-        std.debug.print("  [LIST] ВСЕГО НЕПРОВЕРЕННЫХ: {d}\n", .{cnt});
+        dbgPrint("  [LIST] ВСЕГО НЕПРОВЕРЕННЫХ: {d}\n", .{cnt});
     }
 
     // ДАМП структуры пула для непроверенных шагов (KERN_DAG_DUMP=1).
@@ -2155,34 +2167,34 @@ pub fn runProof(
             if (proven[i]) continue;
             const st = chk.step(@intCast(i));
             if (!std.mem.eql(u8, st.rule, "rewrite") and !std.mem.eql(u8, st.rule, "not-or-elim") and !std.mem.eql(u8, st.rule, "intro-def")) continue;
-            std.debug.print("  [DUMP] шаг {d} {s}: ", .{ i, st.rule });
+            dbgPrint("  [DUMP] шаг {d} {s}: ", .{ i, st.rule });
             if (std.mem.eql(u8, st.rule, "rewrite")) {
                 if (chk.asEqPublic(st.concl)) |pr| {
-                    std.debug.print("lhs=", .{});
+                    dbgPrint("lhs=", .{});
                     chk.dumpNode(pr.l, 2);
-                    std.debug.print("  rhs=", .{});
+                    dbgPrint("  rhs=", .{});
                     chk.dumpNode(pr.r, 2);
                     // НОРМАЛИЗОВАННЫЕ стороны: именно их видит checkRewrite.
                     const nlv = try chk.deepNormCmp(pr.l);
                     const nrv = try chk.deepNormCmp(pr.r);
-                    std.debug.print(" ::NL=", .{});
+                    dbgPrint(" ::NL=", .{});
                     chk.dumpNode(nlv, 1);
-                    std.debug.print(" ({d}) ::NR=", .{nlv});
+                    dbgPrint(" ({d}) ::NR=", .{nlv});
                     chk.dumpNode(nrv, 1);
-                    std.debug.print(" ({d}) sameLin={s}", .{ nrv, if (try chk.sameLin(pr.l, pr.r)) "yes" else "no" });
+                    dbgPrint(" ({d}) sameLin={s}", .{ nrv, if (try chk.sameLin(pr.l, pr.r)) "yes" else "no" });
                     const il = try chk.linIneq(nlv);
                     if (il) |il_v| {
                         var ia = il_v;
                         defer ia.f.deinit();
-                        std.debug.print(" | LIN(L) name={s} terms={d} c={d}", .{
+                        dbgPrint(" | LIN(L) name={s} terms={d} c={d}", .{
                             ia.name, ia.f.terms.items.len, ia.f.c,
                         });
-                    } else std.debug.print(" | LIN(L)=NULL", .{});
+                    } else dbgPrint(" | LIN(L)=NULL", .{});
                     const ir = try chk.linIneq(nrv);
                     if (ir) |ir_v| {
                         var ib = ir_v;
                         defer ib.f.deinit();
-                        std.debug.print(" | LIN(R) name={s} terms={d} c={d} same={s}\n", .{
+                        dbgPrint(" | LIN(R) name={s} terms={d} c={d} same={s}\n", .{
                             ib.name, ib.f.terms.items.len, ib.f.c,
                             if (il) |il_v2| blk: {
                                 var ia2 = il_v2;
@@ -2190,21 +2202,21 @@ pub fn runProof(
                                 break :blk if (std.mem.eql(u8, ia2.name, ib.name) and ia2.f.sameAs(&ib.f)) "YES" else "no";
                             } else "n/a",
                         });
-                    } else std.debug.print(" | LIN(R)=NULL\n", .{});
+                    } else dbgPrint(" | LIN(R)=NULL\n", .{});
                 } else {
-                    std.debug.print("НЕ(=): ", .{});
+                    dbgPrint("НЕ(=): ", .{});
                     chk.dumpNode(st.concl, 2);
                 }
             } else {
-                std.debug.print("concl=", .{});
+                dbgPrint("concl=", .{});
                 chk.dumpNode(st.concl, 3);
                 const pr = chk.premOf(@intCast(i));
                 if (pr.len > 0) {
-                    std.debug.print("  prem=", .{});
+                    dbgPrint("  prem=", .{});
                     chk.dumpNode(chk.conclOf(pr[0]), 2);
                 }
             }
-            std.debug.print("\n", .{});
+            dbgPrint("\n", .{});
         }
     }
 
@@ -2220,7 +2232,7 @@ pub fn runProof(
         var it = per.iterator();
         while (it.next()) |e| {
             if (e.value_ptr.*[1] == 0) continue;
-            std.debug.print("  [DAG-DETAIL] {s:<16} {d:>4} / neprovereno {d:>4}\n", .{ e.key_ptr.*, e.value_ptr.*[0], e.value_ptr.*[1] });
+            dbgPrint("  [DAG-DETAIL] {s:<16} {d:>4} / neprovereno {d:>4}\n", .{ e.key_ptr.*, e.value_ptr.*[0], e.value_ptr.*[1] });
         }
     }
     return sum;
@@ -2485,13 +2497,13 @@ test "STEP: замер разбора на файле доказательств
     var it = m.iterator();
     while (it.next()) |e| total += e.value_ptr.*;
 
-    std.debug.print(
+    dbgPrint(
         "[DAG-CHECK] шагов {d} | термов {d} | неразрешённых ссылок {d} | время {d} мс | глубина {d}\n",
         .{ total, pool.len(), DagCheck.unresolved_refs, ms, DagCheck.max_depth },
     );
     var it2 = m.iterator();
     while (it2.next()) |e| {
-        std.debug.print("[DAG-CHECK]   {s:<18} {d}\n", .{ e.key_ptr.*, e.value_ptr.* });
+        dbgPrint("[DAG-CHECK]   {s:<18} {d}\n", .{ e.key_ptr.*, e.value_ptr.* });
     }
     // ----- ПУНКТ 2: RUP по ВСЕМ шагам -----
     try chk.initMarks();
@@ -2519,11 +2531,11 @@ test "STEP: замер разбора на файле доказательств
         tot_p += e.value_ptr.*[0];
         tot_u += e.value_ptr.*[1];
     }
-    std.debug.print("[RUP] время {d} мс | ДОКАЗАНО {d} | не проверено {d} | пик RSS {d} МБ | mark {d} байт\n",
-        .{ rup_ms, tot_p, tot_u, lower.vmHwmKb() / 1024, chk.mark.len });
+    dbgPrint("[RUP] время {d} мс | ДОКАЗАНО {d} | не проверено {d} | пик RSS {d} МБ | mark {d} байт\n",
+        .{ rup_ms, tot_p, tot_u, if (comptime builtin.os.tag == .freestanding) @as(usize, 0) else lower.vmHwmKb() / 1024, chk.mark.len });
     var pit2 = per.iterator();
     while (pit2.next()) |e| {
-        std.debug.print("[RUP]   {s:<18} доказано {d:>6} / не проверено {d:>6}\n", .{ e.key_ptr.*, e.value_ptr.*[0], e.value_ptr.*[1] });
+        dbgPrint("[RUP]   {s:<18} доказано {d:>6} / не проверено {d:>6}\n", .{ e.key_ptr.*, e.value_ptr.*[0], e.value_ptr.*[1] });
     }
 
     // Ожидаемое число шагов задаётся `KERN_DAG_EXPECT` (для замороженного файла
@@ -2905,13 +2917,13 @@ test "MUT: стенд a8 (KERN_MUT_A8)" {
         }
     }
 
-    std.debug.print(
+    dbgPrint(
         "[MUT] контроль прошёл: {d} (из {d} доказанных UR) | выборка: точное {d} + подклауза {d} | мутаций: {d} | ПРИНЯТО: {d} | пропущено: {d} | вакуумных(противореч. посылки): {d}\n",
         .{ control_ok, n, exact.items.len, sub.items.len, tried, accepted, skipped, vac_cnt },
     );
     var hist = [_]usize{ 0, 0, 0, 0, 0 };
     for (accept_kind.items) |k| hist[k] += 1;
-    std.debug.print("[MUT] по типам: 1(литерал)={d} 2(дополнение)={d} 3(чужая посылка)={d} 4(not-or->not-and)={d}\n", .{ hist[1], hist[2], hist[3], hist[4] });
-    for (accept_log.items) |sid| std.debug.print("[MUT] ПРИНЯТА мутация шага {d}\n", .{sid});
+    dbgPrint("[MUT] по типам: 1(литерал)={d} 2(дополнение)={d} 3(чужая посылка)={d} 4(not-or->not-and)={d}\n", .{ hist[1], hist[2], hist[3], hist[4] });
+    for (accept_log.items) |sid| dbgPrint("[MUT] ПРИНЯТА мутация шага {d}\n", .{sid});
     try testing.expectEqual(@as(usize, 0), accepted);
 }
