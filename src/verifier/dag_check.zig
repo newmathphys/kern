@@ -232,6 +232,9 @@ pub const DagCheck = struct {
         dbgPrint("#{d}:{s}{s}{s}", .{
             id, @tagName(nd.tag), if (nm.len > 0) ":" else "", nm,
         });
+        if (@import("compat").envVar("KERN_DAG_ARGS") != null) {
+            dbgPrint("[al={d} own={s}]", .{ nd.arg_len, self.pool.nameOf(id) });
+        }
         if (depth == 0) return;
         const ar = self.pool.argSlice(id);
         if (ar.len == 0) return;
@@ -1054,6 +1057,59 @@ pub const DagCheck = struct {
         return false;
     }
 
+    /// ЕДИНЫЙ РАЗБОР `.other`: оператор лежит либо В ИМЕНИ УЗЛА (`bvand`/`bvnot`:
+    /// аргументы БЕЗ оператора), либо ПЕРВЫМ АРГУМЕНТОМ (`str.contains`).
+    /// БАГ (найден на a8): BV-законы не срабатывали, потому что код ждал одну
+    /// раскладку из двух — `bvand` имеет 2 аргумента, а не 3.
+    const OpArgs = struct { op: []const u8, args: []const NodeId };
+
+    fn otherOpArgs(self: *DagCheck, id: NodeId) ?OpArgs {
+        if (self.pool.node(id).tag != .other) return null;
+        const ar = self.pool.argSlice(id);
+        const own = self.pool.nameOf(id);
+        if (own.len > 0) return .{ .op = own, .args = ar };
+        if (ar.len > 0 and self.pool.node(ar[0]).tag == .atom) {
+            return .{ .op = self.pool.nameOf(ar[0]), .args = ar[1..] };
+        }
+        return null;
+    }
+
+    /// `n` = `bvnot(X)` и `semEq(X, want)`. ТЕГ `.bvnot` (не `.other`) —
+    /// ИЗМЕРЕНО прибором: у BV-операций в пуле ОТДЕЛЬНЫЕ теги, поэтому
+    /// прежняя проверка `.other` + имя не срабатывала НИ РАЗУ.
+    fn isBvNotOf(self: *DagCheck, n: NodeId, want: NodeId) anyerror!bool {
+        if (self.pool.node(n).tag != .bvnot) return false;
+        const ar = self.pool.argSlice(n);
+        if (ar.len != 1) return false;
+        return self.semEq(ar[0], want);
+    }
+
+    /// BV-ЗАКОНЫ (a8): `¬¬x = x`, `¬(¬p ∨ ¬q) = p ∧ q`, `¬(¬p ∧ ¬q) = p ∨ q`.
+    /// ЗВУЧНО: ПОДИБИТНЫЕ тождества — верны при любой разрядности.
+    fn bvLaws(self: *DagCheck, a: NodeId, b: NodeId) anyerror!bool {
+        if (try self.bvNotSide(a, b)) return true;
+        return self.bvNotSide(b, a);
+    }
+
+    fn bvNotSide(self: *DagCheck, not_side: NodeId, other: NodeId) anyerror!bool {
+        if (self.pool.node(not_side).tag != .bvnot) return false;
+        const ar = self.pool.argSlice(not_side);
+        if (ar.len != 1) return false;
+        // ¬¬x = x
+        if (try self.isBvNotOf(ar[0], other)) return true;
+        // ¬(¬p ∨ ¬q) = p ∧ q  и двойственно
+        const it = self.pool.node(ar[0]).tag;
+        const ot = self.pool.node(other).tag;
+        const dual = (it == .bvor and ot == .bvand) or (it == .bvand and ot == .bvor);
+        if (!dual) return false;
+        const ia = self.pool.argSlice(ar[0]);
+        const oa = self.pool.argSlice(other);
+        if (ia.len != 2 or oa.len != 2) return false;
+        const m1 = (try self.isBvNotOf(ia[0], oa[0])) and (try self.isBvNotOf(ia[1], oa[1]));
+        const m2 = (try self.isBvNotOf(ia[0], oa[1])) and (try self.isBvNotOf(ia[1], oa[0]));
+        return m1 or m2;
+    }
+
     /// Публичная обёртка: семантическая эквивалентность для внешних вызовов
     /// (проверка `asserted` против ассерций контракта).
     pub fn semEqPublic(self: *DagCheck, a: NodeId, b: NodeId) anyerror!bool {
@@ -1141,6 +1197,8 @@ pub const DagCheck = struct {
                 }
             }
         }
+        // BV-ЗАКОНЫ (a8): двойное отрицание и де Морган для битвекторов.
+        if (try self.bvLaws(a, b)) return true;
         // X ≠ 0 В ДВУХ ВИДАХ (шаг 38): `not(= 0 X)` ≡ `or(not(>= X 0), not(<= X 0))`.
         // ЗВУЧНО: X≠0 ⟺ X>0 ∨ X<0 ⟺ ¬(X≤0) ∨ ¬(X≥0).
         if (self.asZeroNeq(a)) |X| {
@@ -1153,7 +1211,7 @@ pub const DagCheck = struct {
         // коммутативны, `=` коммутативно. Z3 в `rewrite` переставляет операнды,
         // без этого шаги 21/34/36/38 расходились чисто структурно.
         // ЗВУЧНО: и/или — булевы AC-операции; сравнение попарное с возвратом.
-        if (na.tag == nb.tag and (na.tag == .and_ or na.tag == .or_)) {
+        if (na.tag == nb.tag and na.tag.isAc()) {  // and/or/xor/bvand/bvor/bvxor
             var al = std.array_list.Managed(NodeId).init(self.alloc);
             defer al.deinit();
             var bl = std.array_list.Managed(NodeId).init(self.alloc);
@@ -2033,8 +2091,41 @@ pub const DagCheck = struct {
     }
 
     /// DEF-AXIOM: после подстановки `$x` в его тело клауза Цейтина — тавтология.
+    /// Счётчики для ИЗМЕРЕНИЯ пути (KERN_DEFAX_STATS): где именно отказывает
+    /// `def-axiom` — тавтология, лимит перебора или RUP.
+    var defax_taut: usize = 0;
+    var defax_cap: usize = 0;
+    var defax_rup: usize = 0;
+    var defax_h: [5]usize = .{ 0, 0, 0, 0, 0 };
+
     fn checkDefAxiom(self: *DagCheck, sid: StepId) anyerror!Verdict {
-        if (try self.tautology(self.steps.items[sid].concl, null)) return .proven;
+        const concl = self.steps.items[sid].concl;
+        // Измерительный путь — ТОЛЬКО под флагом (иначе не тратим CPU на листья).
+        if (@import("compat").envVar("KERN_DEFAX_STATS") != null) {
+            var leaves = std.array_list.Managed(NodeId).init(self.alloc);
+            defer leaves.deinit();
+            try self.collectLeaves(concl, &leaves);
+            if (leaves.items.len > tautCap()) {
+                defax_cap += 1;
+                const n = leaves.items.len;
+                if (n <= 14) defax_h[0] += 1 else if (n <= 16) defax_h[1] += 1 else if (n <= 20) defax_h[2] += 1 else if (n <= 26) defax_h[3] += 1 else defax_h[4] += 1;
+                if (try self.rupStep(sid) == .proven) {
+                    defax_rup += 1;
+                    return .proven;
+                }
+                return .unverified;
+            }
+            if (try self.tautology(concl, null)) {
+                defax_taut += 1;
+                return .proven;
+            }
+            if (try self.rupStep(sid) == .proven) {
+                defax_rup += 1;
+                return .proven;
+            }
+            return .unverified;
+        }
+        if (try self.tautology(concl, null)) return .proven;
         return self.rupStep(sid);
     }
 
@@ -2803,6 +2894,15 @@ pub fn runProof(
         if (proven[i]) sum.proven += 1 else sum.unverified += 1;
     }
     sum.unresolved = DagCheck.unresolved_refs;
+    if (@import("compat").envVar("KERN_DEFAX_STATS") != null) {
+        dbgPrint("  [DEFAX] тавтология={d} лимит={d} rup={d}\n", .{
+            DagCheck.defax_taut, DagCheck.defax_cap, DagCheck.defax_rup,
+        });
+        dbgPrint("  [DEFAX] листья сверх лимита: <=14:{d} <=16:{d} <=20:{d} <=26:{d} >26:{d}\n", .{
+            DagCheck.defax_h[0], DagCheck.defax_h[1], DagCheck.defax_h[2],
+            DagCheck.defax_h[3], DagCheck.defax_h[4],
+        });
+    }
     if (@import("compat").envVar("KERN_UR_STATS") != null) {
         dbgPrint("  [UR-STATS] точное={d} подклауза={d} rup-фолбэк={d}\n", .{
             DagCheck.ur_exact, DagCheck.ur_sub, DagCheck.ur_rup,
@@ -3991,4 +4091,31 @@ test "НОЛЬ-САБОТАЖ-2: (= 0 (+ a b)) НЕ равно (= a b)" {
 test "AC-РАЗНАЯ-ДЛИНА-САБОТАЖ: (and p q r) НЕ равно (and p q)" {
     try testing.expectEqual(DagCheck.Verdict.unverified, try rewriteVerdict(
         "(rewrite (= (and p1 q2 r3) (and p1 q2)))", testing.allocator));
+}
+
+// ===== BV-ЗАКОНЫ (a8): AC по тегам + де Морган для битвекторов =====
+
+test "BV ДЕ МОРГАН: bvnot(bvor(bvnot a, bvnot b)) = bvand(a, b)" {
+    try testing.expectEqual(DagCheck.Verdict.proven, try rewriteVerdict(
+        "(rewrite (= (bvnot (bvor (bvnot p1) (bvnot q2))) (bvand p1 q2)))", testing.allocator));
+}
+
+test "BV ДВОЙНОЕ ОТРИЦАНИЕ: bvnot(bvnot a) = a" {
+    try testing.expectEqual(DagCheck.Verdict.proven, try rewriteVerdict(
+        "(rewrite (= (bvnot (bvnot p1)) p1))", testing.allocator));
+}
+
+test "BV-САБОТАЖ: bvnot(bvor(bvnot a, bvnot b)) != bvor(a, b)" {
+    try testing.expectEqual(DagCheck.Verdict.unverified, try rewriteVerdict(
+        "(rewrite (= (bvnot (bvor (bvnot p1) (bvnot q2))) (bvor p1 q2)))", testing.allocator));
+}
+
+test "AC-ТЕГИ: (bvand a b) = (bvand b a)" {
+    try testing.expectEqual(DagCheck.Verdict.proven, try rewriteVerdict(
+        "(rewrite (= (bvand p1 q2) (bvand q2 p1)))", testing.allocator));
+}
+
+test "AC-ТЕГИ-САБОТАЖ: (bvand a b) != (bvor a b)" {
+    try testing.expectEqual(DagCheck.Verdict.unverified, try rewriteVerdict(
+        "(rewrite (= (bvand p1 q2) (bvor p1 q2)))", testing.allocator));
 }

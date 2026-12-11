@@ -40,7 +40,7 @@ pub const Tag = enum(u8) {
     /// `.eq` СЮДА НЕ ВХОДИТ: равенство коммутативно, но НЕ ассоциативно —
     /// `(= (= a b) c)` и `(= a b c)` это РАЗНЫЕ формулы. Раскрытие давало
     /// `eq(0, +(...), and(...))` с тремя аргументами (найдено дампом abs).
-    fn isAc(self: Tag) bool {
+    pub fn isAc(self: Tag) bool {
         return switch (self) {
             .and_, .or_, .xor_, .bvand, .bvor, .bvxor => true,
             else => false,
