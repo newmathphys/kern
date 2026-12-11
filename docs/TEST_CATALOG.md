@@ -18,6 +18,26 @@
 
 
 
+## Как 585 объявлений превращаются в ВЫПОЛНЕННЫЕ
+
+Одна цифра «объявлено» ничего не гарантирует: тест может быть объявлен в файле,
+который ни один корень не подключает. Аудит нашёл это (было 43 «сироты»), теперь —
+сторож `tools/check_orphan_tests.py`, встроенный в `check_metrics_consistency.py`.
+
+| корень | команда | тестов |
+|:--|:--|--:|
+| `src/test_root.zig` | `zig build test` / `make test` | 554 |
+| `src/compat.zig` | `make test` (отдельная команда) | 1 |
+| `src/axes_test_root.zig` | `make axes-check` | 34 |
+| `src/ledger_test_root.zig` | `make ledger-check` | 46 |
+| `src/core_test_root.zig` | `make storage-check` | 124 |
+| `src/next/test_root.zig` | `make test-next` | см. `zig build test-next` |
+| `src/fault_root.zig` | `zig build test-fault` | инъекция сбоев |
+| `src/sim_test.zig` | `zig build` (симулятор) | — |
+
+ВАЖНО: `make test` НЕ равен «все тесты» — он покрывает только ядро (+`compat`).
+Полный прогон — сумма целей выше. Проверяется сторожем: сирота = красный гейт.
+
 ## Ядро формата и ФС (L0/L3)
 
 

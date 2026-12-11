@@ -122,6 +122,7 @@ build: zig-guard
 
 test: zig-guard
 	$(ZIG) build test
+	@$(ZIG) test src/compat.zig   # 1 тест: ни один корень его не запускал (аудит сирот)
 
 test-next: zig-guard
 	$(ZIG) build test-next

@@ -26,6 +26,7 @@ from __future__ import annotations
 
 import importlib.util
 import json
+import pathlib
 import re
 import subprocess
 import sys
@@ -654,6 +655,16 @@ def main(argv: list[str] | None = None) -> int:
                         _fail(f"{rel}:{lineno}  диапазон реестра: «{m.group(0)}» "
                               f"→ обещано {m.group(1)}, факт #{mx}")
                         bad += 1
+
+    # СТОРОЖ СИРОТ: объявленный тест обязан быть достижим из какого-то корня,
+    # иначе «585 объявлений» — мёртвый вес в метрике (найдено аудитом).
+    import subprocess
+    guard = pathlib.Path("tools/check_orphan_tests.py")
+    if guard.exists():
+        r = subprocess.run([sys.executable, str(guard)], capture_output=True, text=True)
+        sys.stdout.write(r.stdout)
+        if r.returncode != 0:
+            bad += 1
 
     if bad and "--fix" in args:
         n = apply_fix()
