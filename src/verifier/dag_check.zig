@@ -3975,3 +3975,20 @@ test "MONO-САБОТАЖ: (= a (not b)) НЕ даёт (= (not a) (not b))" {
     try chk.initMarks();
     try testing.expectEqual(DagCheck.Verdict.unverified, try chk.verifyStep(@intCast(chk.stepCount() - 1)));
 }
+
+// ===== АДВЕРСАРИАЛЬНЫЙ КОНТРОЛЬ новых законов (каждый закон — с подделкой) =====
+
+test "X!=0-РАЗНЫЕ-X-САБОТАЖ: or(not(>= x 0), not(<= y 0)) НЕ равно not(= 0 x)" {
+    try testing.expectEqual(DagCheck.Verdict.unverified, try rewriteVerdict(
+        "(rewrite (= (not (= 0 p1)) (or (not (>= p1 0)) (not (<= q2 0)))))", testing.allocator));
+}
+
+test "НОЛЬ-САБОТАЖ-2: (= 0 (+ a b)) НЕ равно (= a b)" {
+    try testing.expectEqual(DagCheck.Verdict.unverified, try rewriteVerdict(
+        "(rewrite (= (= 0 (+ p1 q2)) (= p1 q2)))", testing.allocator));
+}
+
+test "AC-РАЗНАЯ-ДЛИНА-САБОТАЖ: (and p q r) НЕ равно (and p q)" {
+    try testing.expectEqual(DagCheck.Verdict.unverified, try rewriteVerdict(
+        "(rewrite (= (and p1 q2 r3) (and p1 q2)))", testing.allocator));
+}

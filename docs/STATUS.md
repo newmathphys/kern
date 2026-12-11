@@ -26,7 +26,7 @@ Can-fail cases: **<!-- fact:canfail_cases -->274**, of which
 | --- | --- |
 | Core Zig tests | <!-- fact:core_tests -->471 (463 passed + 8 skipped, 0 failed) |
 | KERN-Next tests | <!-- fact:next_tests -->53 |
-| Full test catalog | <!-- fact:catalog -->585 |
+| Full test catalog | <!-- fact:catalog -->588 |
 | Lean 4 | <!-- fact:lean_theorems -->147 theorems in 8 files, 0 sorry |
 | Mutations killed | <!-- fact:mutation_sites -->1861 / 1861 across 21 files |
 | Cross-architecture | <!-- fact:cross_arch_passed -->443 passed / <!-- fact:cross_arch_skipped -->8 skipped / 0 failed |
