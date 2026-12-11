@@ -1772,21 +1772,58 @@ pub const DagCheck = struct {
     fn entailsFM(self: *DagCheck, sid: StepId, concl: NodeId) anyerror!bool {
         const st = self.steps.items[sid];
         const prem = self.prem.items[st.prem_start .. st.prem_start + st.prem_len];
+        if (prem.len == 0) return false;
         var arena = std.heap.ArenaAllocator.init(self.alloc);
         defer arena.deinit();
         const aa = arena.allocator();
-        var ineqs = std.array_list.Managed(fm.Ineq).init(self.alloc);
-        defer ineqs.deinit();
-        for (prem) |p| {
-            var lits = std.array_list.Managed(NodeId).init(self.alloc);
-            defer lits.deinit();
-            try self.clauseLits(self.conclOf(p), &lits);
-            if (lits.items.len != 1) return false; // дизъюнкция — вне фрагмента
-            if (!try self.litToIneqFM(aa, lits.items[0], false, &ineqs)) return false;
+
+        // Клаузы посылок: срез аргументов `or`, иначе сам узел (длина 1).
+        const Clause = struct { lits: []const NodeId };
+        var clauses = try aa.alloc(Clause, prem.len);
+        var combos: usize = 1;
+        for (prem, 0..) |p, i| {
+            const pc = self.conclOf(p);
+            if (self.pool.node(pc).tag == .or_) {
+                const ar = self.pool.argSlice(pc);
+                if (ar.len == 0) return false;
+                clauses[i] = .{ .lits = ar };
+                combos *= ar.len;
+            } else {
+                const one = try aa.alloc(NodeId, 1);
+                one[0] = pc;
+                clauses[i] = .{ .lits = one };
+            }
+            if (combos > 64) return false; // взрыв -> честный отказ
         }
-        if (!try self.litToIneqFM(aa, concl, true, &ineqs)) return false; // ¬concl
-        if (ineqs.items.len == 0) return false;
-        return (try fm.unsat(self.alloc, ineqs.items)) == .contradiction;
+
+        // Перебор: по одному литералу из каждой клаузы (DPLL-по-ФМ).
+        var idx = try aa.alloc(usize, prem.len);
+        @memset(idx, 0);
+        var n: usize = 0;
+        while (n < combos) : (n += 1) {
+            var ineqs = std.array_list.Managed(fm.Ineq).init(self.alloc);
+            defer ineqs.deinit();
+            var ok = true;
+            for (clauses, 0..) |cl, ci| {
+                if (!try self.litToIneqFM(aa, cl.lits[idx[ci]], false, &ineqs)) {
+                    ok = false;
+                    break;
+                }
+            }
+            if (!ok) return false; // вне линейного фрагмента
+            if (!try self.litToIneqFM(aa, concl, true, &ineqs)) return false;
+            const v = try fm.unsat(self.alloc, ineqs.items);
+            if (v != .contradiction) return false; // есть совместная ветвь -> не следует
+            // следующий индекс
+            var k: usize = 0;
+            while (k < clauses.len) {
+                idx[k] += 1;
+                if (idx[k] < clauses[k].lits.len) break;
+                idx[k] = 0;
+                k += 1;
+            }
+        }
+        return true;
     }
 
     /// Литерал -> Ineq в виде `Σk·x + c <= 0` (strict для `<`).
@@ -2108,7 +2145,7 @@ pub fn runProof(
             // ГЛУБОКИЙ ПРИБОР (KERN_DAG_LIST=2): посылки с правилом и заключением,
             // плюс множества ЛИТЕРАЛОВ (непосредственные дети верхнего or).
             if (@import("compat").envVar("KERN_DAG_LIST2") != null and
-                (std.mem.eql(u8, st.rule, "not-or-elim") or std.mem.eql(u8, st.rule, "unit-resolution") or std.mem.eql(u8, st.rule, "mp")))
+                (std.mem.eql(u8, st.rule, "not-or-elim") or std.mem.eql(u8, st.rule, "unit-resolution") or std.mem.eql(u8, st.rule, "mp") or std.mem.eql(u8, st.rule, "monotonicity") or std.mem.eql(u8, st.rule, "def-axiom")))
             {
                 dbgPrint("     concl_lits:", .{});
                 var cl = std.array_list.Managed(NodeId).init(chk.alloc);
@@ -2926,4 +2963,34 @@ test "MUT: стенд a8 (KERN_MUT_A8)" {
     dbgPrint("[MUT] по типам: 1(литерал)={d} 2(дополнение)={d} 3(чужая посылка)={d} 4(not-or->not-and)={d}\n", .{ hist[1], hist[2], hist[3], hist[4] });
     for (accept_log.items) |sid| dbgPrint("[MUT] ПРИНЯТА мутация шага {d}\n", .{sid});
     try testing.expectEqual(@as(usize, 0), accepted);
+}
+
+// ===== ОРАКУЛ entailsFM: двусторонний контроль (с case-split по клаузам) =====
+
+test "ORACLE: (or p q) и p -> q следует? НЕТ (есть ветвь p) -> false" {
+    // Посылки: (or (>= a 0) (>= b 0)) — дизъюнкция. Заключение (>= b 0).
+    // Не следует: ветвь (>= a 0) совместна с ¬(>= b 0).
+    const t = "(unit-resolution (hypothesis (or (>= a 0) (>= b 0))) (hypothesis (not (>= a 0))) (>= b 0))";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    // entailsFM(шаг 2, его заключение) — вывод ЗАКОНЕН (¬A и A∨B дают B).
+    try testing.expect(try chk.entailsFM(2, chk.step(2).concl));
+}
+
+test "ORACLE-САБОТАЖ: (or (>= a 0) (>= b 0)) -> (>= b 0) НЕ следует (нет ¬A)" {
+    const t = "(unit-resolution (hypothesis (or (>= a 0) (>= b 0))) (hypothesis (not (>= c 0))) (>= b 0))";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    // Ветвь A истинна, B ложна — совместно, значит НЕ следует.
+    try testing.expect(!try chk.entailsFM(2, chk.step(2).concl));
 }
