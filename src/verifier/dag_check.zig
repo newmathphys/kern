@@ -830,6 +830,8 @@ pub const DagCheck = struct {
 
     fn semEq(self: *DagCheck, a: NodeId, b: NodeId) anyerror!bool {
         if (a == b) return true;
+        // Константные строки равны по БАЙТАМ (`"../"` == str.++ из seq.unit).
+        if (self.eqConstStrD(a, b)) return true;
         // 1) линейная арифметика: (- a) == (* (- 1) a), перестановки сумм
         if (try self.sameLin(a, b)) return true;
         // 2) неравенства как одна форма
