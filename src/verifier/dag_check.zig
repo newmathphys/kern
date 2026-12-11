@@ -1560,6 +1560,21 @@ pub const DagCheck = struct {
                             break;
                         }
                     }
+                    // ЗАКЛЮЧЕНИЕ ЦЕЛИКОМ (не только его литералы). БАГ (найден дампом
+                    // QF_S): `clarify_clause` разворачивает `or` в литералы, поэтому при
+                    // выводе `C = not(H)`, где C само есть `or`, разрядка по литералам
+                    // НЕ находит ¬H — ни один литерал не равен `C`.
+                    // ЗВУЧНО: P ⊢ C, где P использует гипотезу H = ¬C, есть вывод C
+                    // от противного (классическая тавтология).
+                    if (!discharged) {
+                        const C = self.steps.items[i].concl;
+                        const cn = self.pool.node(C);
+                        if (cn.tag == .not and try self.semEq(self.pool.argSlice(C)[0], h_node)) {
+                            discharged = true;
+                        } else if (hn.tag == .not and try self.semEq(self.pool.argSlice(h_node)[0], C)) {
+                            discharged = true;
+                        }
+                    }
                     if (discharged) m &= ~(@as(u64, 1) << b);
                 }
             }
@@ -1574,12 +1589,18 @@ pub const DagCheck = struct {
                     defer lits.deinit();
                     try self.clauseLits(self.steps.items[i].concl, &lits);
                     dbgPrint(" | concl_lits=", .{});
-                    for (lits.items) |L| dbgPrint("{d},", .{L});
+                    for (lits.items) |L| {
+                        dbgPrint("{d}(", .{L});
+                        self.dumpNode(L, 1);
+                        dbgPrint(") ", .{});
+                    }
                     var bits = m;
                     while (bits != 0) {
                         const b: u6 = @intCast(@ctz(bits));
                         bits &= bits - 1;
-                        dbgPrint(" | H={d}", .{hyp_steps[b]});
+                        dbgPrint(" | H={d} hconcl=", .{hyp_steps[b]});
+                        self.dumpNode(self.steps.items[hyp_steps[b]].concl, 1);
+                        dbgPrint(" (id={d})", .{self.steps.items[hyp_steps[b]].concl});
                     }
                 }
                 dbgPrint("\n", .{});
@@ -3230,4 +3251,30 @@ test "SYMM: (= a b) |- (= b a)" {
     _ = try chk.build(t);
     try chk.initMarks();
     try testing.expectEqual(DagCheck.Verdict.proven, try chk.verifyStep(1));
+}
+
+test "РАЗРЯДКА: lemma выводит C = not(H) ЦЕЛИКОМ (H = ¬C)" {
+    const t = "(lemma (mp (hypothesis (not (or p1 q2))) (rewrite (= (not (or p1 q2)) (not (or p1 q2))))) (or p1 q2))";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    try testing.expect(try chk.dischargedRoot());
+}
+
+test "РАЗРЯДКА-САБОТАЖ: lemma выводит C, гипотеза ¬D (D != C) — НЕ разряжено" {
+    // ВАЖНО: `(or q2 p1)` был бы ЭКВИВАЛЕНТЕН ¬H (коммутативность `or`), это
+    // законная разрядка. Настоящий саботаж — отдельный литерал `p1`.
+    const t = "(lemma (mp (hypothesis (not (or p1 q2))) (rewrite (= p1 p1))) p1)";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    try testing.expect(!(try chk.dischargedRoot()));
 }
