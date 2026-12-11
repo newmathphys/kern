@@ -47,6 +47,10 @@ pub const rules = [_][]const u8{
     "mp",
     "not-or-elim",
     "intro-def", // (intro-def $x): после подстановки $x обе стороны = один узел
+    "trans*", // n-арная транзитивность (цепочка равенств)
+    "symm", // симметрия равенства
+    "iff-true",
+    "iff-false",
 };
 
 pub fn isRule(name: []const u8) bool {
@@ -2012,6 +2016,31 @@ pub const DagCheck = struct {
         return false;
     }
 
+    /// IFF-TRUE / IFF-FALSE: `p` |- `(= p true)`,  `(not p)` |- `(= p false)`.
+    /// ЗВУЧНО: равенство с константой эквивалентно самой формуле (её отрицанию).
+    fn checkIffConst(self: *DagCheck, sid: StepId, want_true: bool) anyerror!Verdict {
+        const st = self.steps.items[sid];
+        const c = self.asEq(st.concl) orelse return .unverified;
+        const tc = self.constAtom("true");
+        const fc = self.constAtom("false");
+        const want = if (want_true) tc else fc;
+        const w = want orelse return .unverified;
+        var other: ?NodeId = null;
+        if (c.l == w) other = c.r else if (c.r == w) other = c.l;
+        const o = other orelse return .unverified;
+        for (self.premOf(sid)) |pr| {
+            const pc = self.conclOf(pr);
+            if (want_true) {
+                if (pc == o or try self.semEq(pc, o)) return .proven;
+            } else {
+                // посылка — ОТРИЦАНИЕ формулы
+                if (self.isNotOf(pc, o)) return .proven;
+                if (self.pool.node(pc).tag == .not and try self.semEq(self.pool.argSlice(pc)[0], o)) return .proven;
+            }
+        }
+        return .unverified;
+    }
+
     /// Диспетчер: структурные правила — микросекунды, остальное — RUP.
     /// `hypothesis`/`asserted` НЕ проверяются: нужен набор ассерций.
     pub fn verifyStep(self: *DagCheck, sid: StepId) anyerror!Verdict {
@@ -2019,9 +2048,13 @@ pub const DagCheck = struct {
         if (std.mem.eql(u8, rule, "hypothesis") or std.mem.eql(u8, rule, "asserted")) return .unverified;
         if (std.mem.eql(u8, rule, "rewrite")) return self.checkRewrite(sid);
         if (std.mem.eql(u8, rule, "trans")) return self.checkTrans(sid);
+        // `symm` и `trans*` — та же логика связности равенств (union-find).
+        if (std.mem.eql(u8, rule, "symm") or std.mem.eql(u8, rule, "trans*")) return self.checkTrans(sid);
         if (std.mem.eql(u8, rule, "monotonicity")) return self.checkMono(sid);
         if (std.mem.eql(u8, rule, "mp")) return self.checkMp(sid);
         if (std.mem.eql(u8, rule, "th-lemma")) return self.checkThLemma(sid);
+        if (std.mem.eql(u8, rule, "iff-true")) return self.checkIffConst(sid, true);
+        if (std.mem.eql(u8, rule, "iff-false")) return self.checkIffConst(sid, false);
         // intro-def: после подстановки `$x` в определение равенство становится
         // рефлексивным (lhs == rhs) — это звуче и НЕ требует доверия.
         if (std.mem.eql(u8, rule, "intro-def")) return self.checkIntroDef(sid);
@@ -3147,4 +3180,54 @@ test "STR-САБОТАЖ: str.contains(r, \"..\") != str.contains(r, str.++ из
     _ = try chk.build(t);
     try chk.initMarks();
     try testing.expectEqual(DagCheck.Verdict.unverified, try chk.verifyStep(0));
+}
+
+// ===== IFF-TRUE / IFF-FALSE + пропущенные правила (перепись QF_S) =====
+
+test "IFF-TRUE: p |- (= p true)" {
+    const t = "(iff-true (hypothesis p1) (= p1 true))";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    try testing.expectEqual(DagCheck.Verdict.proven, try chk.verifyStep(1));
+}
+
+test "IFF-FALSE: (not p) |- (= p false)" {
+    const t = "(iff-false (hypothesis (not p1)) (= p1 false))";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    try testing.expectEqual(DagCheck.Verdict.proven, try chk.verifyStep(1));
+}
+
+test "IFF-САБОТАЖ: p |- (= p false) НЕ следует" {
+    const t = "(iff-false (hypothesis p1) (= p1 false))";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    try testing.expectEqual(DagCheck.Verdict.unverified, try chk.verifyStep(1));
+}
+
+test "SYMM: (= a b) |- (= b a)" {
+    const t = "(symm (hypothesis (= p1 q2)) (= q2 p1))";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    try testing.expectEqual(DagCheck.Verdict.proven, try chk.verifyStep(1));
 }
