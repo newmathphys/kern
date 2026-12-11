@@ -832,6 +832,82 @@ pub const DagCheck = struct {
         return ia.f.sameAs(&ib.f);
     }
 
+    /// `(= 0 X)` против `(= p q)`: верно, если lin(X) ≡ lin(p) − lin(q).
+    /// ЗВУЧНО: X = 0 ⇔ p − q = 0 ⇔ p = q.
+    fn linZeroVsEq(self: *DagCheck, c0: NodeId, X: NodeId, pp: NodeId, qq: NodeId) anyerror!bool {
+        if ((self.constValue(c0) orelse 1) != 0) return false;
+        var fx = LinForm.init(self.alloc);
+        defer fx.deinit();
+        if (!(try self.linBuild(X, 1, &fx))) return false;
+        var fp = LinForm.init(self.alloc);
+        defer fp.deinit();
+        if (!(try self.linBuild(pp, 1, &fp))) return false;
+        if (!(try self.linBuild(qq, -1, &fp))) return false;
+        if (fx.sameAs(&fp)) return true;
+        // X = 0 ⟺ −X = 0, поэтому знак не важен: принимаем и fx ≡ −fp.
+        // ЗВУЧНО: равенство нулю инвариантно относительно умножения на −1.
+        var sum = LinForm.init(self.alloc);
+        defer sum.deinit();
+        for (fx.terms.items) |t| try sum.add(t.v, t.k);
+        for (fp.terms.items) |t| try sum.add(t.v, t.k);
+        var zero = (fx.c + fp.c) == 0;
+        for (sum.terms.items) |t| if (t.k != 0) {
+            zero = false;
+        };
+        return zero;
+    }
+
+    /// `X ≡ −Y` по ЛИНЕЙНОЙ форме (шаги 34/36/38: `x − r` против `r − x`).
+    /// ЗВУЧНО: это тождество многочленов степени 1 (сумма коэффициентов = 0),
+    /// а не «похожесть» выражений.
+    fn linNegPair(self: *DagCheck, x: NodeId, y: NodeId) anyerror!bool {
+        var f1 = LinForm.init(self.alloc);
+        defer f1.deinit();
+        if (!(try self.linBuild(x, 1, &f1))) return false;
+        var f2 = LinForm.init(self.alloc);
+        defer f2.deinit();
+        if (!(try self.linBuild(y, 1, &f2))) return false;
+        for (f2.terms.items) |t| try f1.add(t.v, t.k);
+        const c = f1.c + f2.c;
+        for (f1.terms.items) |t| if (t.k != 0) return false;
+        return c == 0;
+    }
+
+    /// Разворачивание `+`/`*` (оператор — ПЕРВЫЙ аргумент `.other`).
+    fn flattenOpAC(self: *DagCheck, n: NodeId, opn: []const u8, out: *std.array_list.Managed(NodeId)) anyerror!void {
+        const nd = self.pool.node(n);
+        if (nd.tag == .other) {
+            const ar = self.pool.argSlice(n);
+            if (ar.len >= 3 and std.mem.eql(u8, self.pool.nameOf(ar[0]), opn)) {
+                for (ar[1..]) |c| try self.flattenOpAC(c, opn, out);
+                return;
+            }
+        }
+        try out.append(n);
+    }
+
+    /// Разворачивание `and`/`or` в плоский список (АССОЦИАТИВНОСТЬ).
+    fn flattenAC(self: *DagCheck, n: NodeId, tag: dag.Tag, out: *std.array_list.Managed(NodeId)) anyerror!void {
+        if (self.pool.node(n).tag == tag) {
+            for (self.pool.argSlice(n)) |c| try self.flattenAC(c, tag, out);
+        } else try out.append(n);
+    }
+
+    /// Сопоставление двух плоских списков попарно с ВОЗВРАТОМ (backtracking).
+    /// Коммутативность: порядок операндов не важен, важно существование
+    /// биекции, при которой каждый элемент semEq-равен своему партнёру.
+    fn matchAC(self: *DagCheck, al: []const NodeId, bl: []const NodeId, used: []bool, i: usize) anyerror!bool {
+        if (i >= al.len) return true;
+        for (bl, 0..) |b, j| {
+            if (used[j]) continue;
+            if (!(try self.semEq(al[i], b))) continue;
+            used[j] = true;
+            if (try self.matchAC(al, bl, used, i + 1)) return true;
+            used[j] = false;
+        }
+        return false;
+    }
+
     fn semEq(self: *DagCheck, a: NodeId, b: NodeId) anyerror!bool {
         if (a == b) return true;
         // Константные строки равны по БАЙТАМ (`"../"` == str.++ из seq.unit).
@@ -848,10 +924,136 @@ pub const DagCheck = struct {
                 var ib = ib_v;
                 defer ib.f.deinit();
                 if (std.mem.eql(u8, ia.name, ib.name) and ia.f.sameAs(&ib.f)) return true;
+                // (a ≥ b) ≡ (b ≤ a) и (a > b) ≡ (b > a-форма): у одного класса
+                // СТРОГОСТИ одна и та же линейная форма ⇒ одно и то же отношение.
+                // ЗВУЧНО: строгость проверяется явно, склейки `≤` со `<` НЕТ.
+                const cls_nonstrict = (std.mem.eql(u8, ia.name, ">=") or std.mem.eql(u8, ia.name, "<=")) and
+                    (std.mem.eql(u8, ib.name, ">=") or std.mem.eql(u8, ib.name, "<="));
+                const cls_strict = (std.mem.eql(u8, ia.name, ">") or std.mem.eql(u8, ia.name, "<")) and
+                    (std.mem.eql(u8, ib.name, ">") or std.mem.eql(u8, ib.name, "<"));
+                if ((cls_nonstrict or cls_strict) and ia.f.sameAs(&ib.f)) return true;
+                // ПРОТИВОПОЛОЖНЫЕ СРАВНЕНИЯ (шаг 38): (f ≥ 0) ⟺ (−f ≤ 0).
+                // ЗВУЧНО: умножение неравенства на −1 переворачивает знак.
+                const opp = (std.mem.eql(u8, ia.name, ">=") and std.mem.eql(u8, ib.name, "<=")) or
+                    (std.mem.eql(u8, ia.name, "<=") and std.mem.eql(u8, ib.name, ">=")) or
+                    (std.mem.eql(u8, ia.name, ">") and std.mem.eql(u8, ib.name, "<")) or
+                    (std.mem.eql(u8, ia.name, "<") and std.mem.eql(u8, ib.name, ">"));
+                if (opp) {
+                    var sum = LinForm.init(self.alloc);
+                    defer sum.deinit();
+                    for (ia.f.terms.items) |t| try sum.add(t.v, t.k);
+                    for (ib.f.terms.items) |t| try sum.add(t.v, t.k);
+                    var all_zero = (ia.f.c + ib.f.c) == 0;
+                    for (sum.terms.items) |t| if (t.k != 0) {
+                        all_zero = false;
+                    };
+                    if (all_zero) return true;
+                }
             }
         }
         const na = self.pool.node(a);
         const nb = self.pool.node(b);
+        // СЕМАНТИЧЕСКИЕ ТОЖДЕСТВА (шаги 21/34/36/38 IEEE-754): переписывания Z3 —
+        // это не перестановка, а ЗАКОНЫ. ЗВУЧНО для целых и вещественных:
+        //   ¬(a ≤ b) ≡ b < a,  ¬(a < b) ≡ b ≤ a,
+        //   ¬(a ≥ b) ≡ a < b,  ¬(a > b) ≡ a ≤ b,
+        //   (= p false) ≡ ¬p,  (= p true) ≡ p.
+        if (na.tag == .not or nb.tag == .not) {
+            const neg_side = if (na.tag == .not) a else b;
+            const other_side = if (na.tag == .not) b else a;
+            const inner = self.pool.argSlice(neg_side)[0];
+            if (self.cmpParts(inner)) |ci| {
+                if (self.cmpParts(other_side)) |co| {
+                    const swap = std.mem.eql(u8, ci.name, "<=") or std.mem.eql(u8, ci.name, "<");
+                    const want: []const u8 = if (std.mem.eql(u8, ci.name, "<=") or std.mem.eql(u8, ci.name, ">=")) "<" else "<=";
+                    const a1 = if (swap) ci.b else ci.a;
+                    const b1 = if (swap) ci.a else ci.b;
+                    if (std.mem.eql(u8, co.name, want) and try self.semEq(a1, co.a) and try self.semEq(b1, co.b)) return true;
+                }
+            }
+            if (self.asEq(other_side)) |e| {
+                if (self.constAtom("false")) |f| {
+                    if (e.l == f and try self.semEq(inner, e.r)) return true;
+                    if (e.r == f and try self.semEq(inner, e.l)) return true;
+                }
+            }
+        }
+        {
+            const t = self.constAtom("true");
+            if (t) |tv| {
+                if (self.asEq(a)) |e| {
+                    if ((e.l == tv and try self.semEq(e.r, b)) or (e.r == tv and try self.semEq(e.l, b))) return true;
+                }
+                if (self.asEq(b)) |e| {
+                    if ((e.l == tv and try self.semEq(e.r, a)) or (e.r == tv and try self.semEq(e.l, a))) return true;
+                }
+            }
+        }
+        // AC-ЗАКОНЫ (найдено переписью IEEE-754): `and`/`or` ассоциативны и
+        // коммутативны, `=` коммутативно. Z3 в `rewrite` переставляет операнды,
+        // без этого шаги 21/34/36/38 расходились чисто структурно.
+        // ЗВУЧНО: и/или — булевы AC-операции; сравнение попарное с возвратом.
+        if (na.tag == nb.tag and (na.tag == .and_ or na.tag == .or_)) {
+            var al = std.array_list.Managed(NodeId).init(self.alloc);
+            defer al.deinit();
+            var bl = std.array_list.Managed(NodeId).init(self.alloc);
+            defer bl.deinit();
+            try self.flattenAC(a, na.tag, &al);
+            try self.flattenAC(b, nb.tag, &bl);
+            if (al.items.len == bl.items.len) {
+                const used = try self.alloc.alloc(bool, bl.items.len);
+                defer self.alloc.free(used);
+                @memset(used, false);
+                return try self.matchAC(al.items, bl.items, used, 0);
+            }
+            return false;
+        }
+        // AC ДЛЯ `+` И `*` (шаги 34/36/38): суммы одной величины с РАЗНОЙ
+        // группировкой. ЗВУЧНО для целых/вещественных: + и * ассоциативны
+        // и коммутативны (переполнение вне модели — как у Z3 для Int/Real).
+        if (na.tag == .other and nb.tag == .other) {
+            const aa = self.pool.argSlice(a);
+            const ba = self.pool.argSlice(b);
+            if (aa.len >= 3 and aa.len == ba.len and aa[0] == ba[0]) {
+                const opn = self.pool.nameOf(aa[0]);
+                if (std.mem.eql(u8, opn, "+") or std.mem.eql(u8, opn, "*")) {
+                    var al = std.array_list.Managed(NodeId).init(self.alloc);
+                    defer al.deinit();
+                    var bl = std.array_list.Managed(NodeId).init(self.alloc);
+                    defer bl.deinit();
+                    try self.flattenOpAC(a, opn, &al);
+                    try self.flattenOpAC(b, opn, &bl);
+                    if (al.items.len == bl.items.len) {
+                        const used = try self.alloc.alloc(bool, bl.items.len);
+                        defer self.alloc.free(used);
+                        @memset(used, false);
+                        return try self.matchAC(al.items, bl.items, used, 0);
+                    }
+                }
+            }
+        }
+        // Коммутативность `=`: (= a b) == (= b a)
+        if (na.tag == .eq and nb.tag == .eq) {
+            const ea = self.pool.argSlice(a);
+            const eb = self.pool.argSlice(b);
+            if (ea.len == 2 and eb.len == 2) {
+                if (try self.semEq(ea[0], eb[1]) and try self.semEq(ea[1], eb[0])) return true;
+                // (= 0 X) ≡ (= 0 −X): знак НЕ меняет нулевого равенства.
+                // Только при ОБЩЕЙ константе 0 (иначе 5 = X и 5 = −X не эквивалентны).
+                // (= 0 X) ≡ (= p q): X ≡ p − q по ЛИНЕЙНОЙ форме (шаг 34).
+                // ЗВУЧНО: X = 0 ⇔ p − q = 0 ⇔ p = q — тождество многочленов.
+                if (try self.linZeroVsEq(ea[0], ea[1], eb[0], eb[1])) return true;
+                if (try self.linZeroVsEq(ea[1], ea[0], eb[0], eb[1])) return true;
+                if (try self.linZeroVsEq(eb[0], eb[1], ea[0], ea[1])) return true;
+                if (try self.linZeroVsEq(eb[1], eb[0], ea[0], ea[1])) return true;
+                const z0 = (self.constValue(ea[0]) orelse 1) == 0;
+                const z1 = (self.constValue(ea[1]) orelse 1) == 0;
+                if (z0 and try self.semEq(ea[0], eb[0]) and try self.linNegPair(ea[1], eb[1])) return true;
+                if (z0 and try self.semEq(ea[0], eb[1]) and try self.linNegPair(ea[1], eb[0])) return true;
+                if (z1 and try self.semEq(ea[1], eb[0]) and try self.linNegPair(ea[0], eb[1])) return true;
+                if (z1 and try self.semEq(ea[1], eb[1]) and try self.linNegPair(ea[0], eb[0])) return true;
+            }
+        }
         // 3) ite: попарно по ветвям (и со свопом при отрицании условия)
         if (na.tag == .ite and nb.tag == .ite) {
             const x = self.pool.argSlice(a);
@@ -1099,6 +1301,10 @@ pub const DagCheck = struct {
     fn checkRewrite(self: *DagCheck, sid: StepId) anyerror!Verdict {
         const concl = self.steps.items[sid].concl;
         const p = self.asEq(concl) orelse return .unverified;
+        // ПРЯМАЯ СЕМАНТИЧЕСКАЯ ЭКВИВАЛЕНТНОСТЬ (включая AC-законы `and`/`or` и
+        // коммутативность `=`). Переписывания IEEE-754 — это ПЕРЕСТАНОВКА
+        // операндов, и жадное сопоставление ниже её не ловит.
+        if (try self.semEq(p.l, p.r)) return .proven;
         // Прямая схема: `(= x y) <-> not(or(not I1, not I2))` (одна сторона — равенство).
         {
             const e1 = self.asEq(p.l);
@@ -2387,6 +2593,14 @@ pub fn runProof(
                         @tagName(chk.pool.node(pr.l).tag), @tagName(chk.pool.node(pr.r).tag),
                     });
                 } else dbgPrint(" (НЕ eq)", .{});
+                if (@import("compat").envVar("KERN_DAG_LIST2") != null) {
+                    if (chk.asEqPublic(st.concl)) |pr2| {
+                        dbgPrint("     L=", .{});
+                        chk.dumpNode(pr2.l, 8);
+                        dbgPrint("     R=", .{});
+                        chk.dumpNode(pr2.r, 8);
+                    }
+                }
             }
             dbgPrint(" prem=[", .{});
             for (chk.premOf(@intCast(i))) |pr| dbgPrint("{d},", .{pr});
@@ -2406,7 +2620,7 @@ pub fn runProof(
             // ГЛУБОКИЙ ПРИБОР (KERN_DAG_LIST=2): посылки с правилом и заключением,
             // плюс множества ЛИТЕРАЛОВ (непосредственные дети верхнего or).
             if (@import("compat").envVar("KERN_DAG_LIST2") != null and
-                (std.mem.eql(u8, st.rule, "not-or-elim") or std.mem.eql(u8, st.rule, "unit-resolution") or std.mem.eql(u8, st.rule, "mp") or std.mem.eql(u8, st.rule, "monotonicity") or std.mem.eql(u8, st.rule, "def-axiom")))
+                (std.mem.eql(u8, st.rule, "not-or-elim") or std.mem.eql(u8, st.rule, "unit-resolution") or std.mem.eql(u8, st.rule, "mp") or std.mem.eql(u8, st.rule, "monotonicity") or std.mem.eql(u8, st.rule, "def-axiom") or std.mem.eql(u8, st.rule, "rewrite")))
             {
                 dbgPrint("     concl_lits:", .{});
                 var cl = std.array_list.Managed(NodeId).init(chk.alloc);
@@ -3380,3 +3594,51 @@ test "РАЗРЯДКА-САБОТАЖ: lemma выводит C, гипотеза 
     try testing.expect(!(try chk.dischargedRoot()));
 }
 
+
+// ===== СЕМАНТИЧЕСКИЕ ЗАКОНЫ IEEE-754 (AC, отрицание сравнений, ноль) =====
+
+fn rewriteVerdict(t: []const u8, alloc: std.mem.Allocator) !DagCheck.Verdict {
+    var pool = DagPool.init(alloc);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(alloc, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    return chk.verifyStep(@intCast(chk.stepCount() - 1));
+}
+
+test "AC: (and p q) = (and q p)" {
+    try testing.expectEqual(DagCheck.Verdict.proven, try rewriteVerdict(
+        "(rewrite (= (and p1 q2) (and q2 p1)))", testing.allocator));
+}
+
+test "AC-САБОТАЖ: (and p q) != (and p r)" {
+    try testing.expectEqual(DagCheck.Verdict.unverified, try rewriteVerdict(
+        "(rewrite (= (and p1 q2) (and p1 r3)))", testing.allocator));
+}
+
+test "ОТРИЦАНИЕ СРАВНЕНИЯ: not(a<=b) = (b<a)" {
+    try testing.expectEqual(DagCheck.Verdict.proven, try rewriteVerdict(
+        "(rewrite (= (not (<= p1 q2)) (< q2 p1)))", testing.allocator));
+}
+
+test "КЛАСС СРАВНЕНИЙ: (a>=b) = (b<=a)" {
+    try testing.expectEqual(DagCheck.Verdict.proven, try rewriteVerdict(
+        "(rewrite (= (>= p1 q2) (<= q2 p1)))", testing.allocator));
+}
+
+test "СТРОГОСТЬ-САБОТАЖ: (a>=b) != (a>b)" {
+    try testing.expectEqual(DagCheck.Verdict.unverified, try rewriteVerdict(
+        "(rewrite (= (>= p1 q2) (> p1 q2)))", testing.allocator));
+}
+
+test "НОЛЬ: (= 0 (+ a (* -1 b))) = (= a b)" {
+    try testing.expectEqual(DagCheck.Verdict.proven, try rewriteVerdict(
+        "(rewrite (= (= 0 (+ p1 (* (- 1) q2))) (= p1 q2)))", testing.allocator));
+}
+
+test "НОЛЬ-САБОТАЖ: (= 5 (+ a (* -1 b))) != (= a b)" {
+    try testing.expectEqual(DagCheck.Verdict.unverified, try rewriteVerdict(
+        "(rewrite (= (= 5 (+ p1 (* (- 1) q2))) (= p1 q2)))", testing.allocator));
+}

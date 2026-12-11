@@ -9,7 +9,7 @@
 
 | фикстура | сейчас | цель |
 |:--|--:|--:|
-| `tests/fixtures/ieee754_nan.smt2` + `ieee754_proof.txt` | 56 шагов, **50 доказано, 6 не проверено** | **56/56**, `trusted 0`, `holes 0`, `rc=0` |
+| `tests/fixtures/ieee754_nan.smt2` + `ieee754_proof.txt` | 56 шагов, **53 доказано, 3 не проверено** | **56/56**, `trusted 0`, `holes 0`, `rc=0` |
 | `tests/fixtures/qfs_sanitizer.smt2` + `qfs_proof.txt` | 39 шагов, **39 доказано, 0 не проверено** | **39/39**, `trusted 0`, `holes 0`, `rc=0` |
 
 Воспроизвести текущее:
