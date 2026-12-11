@@ -106,6 +106,9 @@ const Undo = struct {
 };
 
 pub const DagCheck = struct {
+    /// Множество узлов в БУЛЕВОЙ ПОЗИЦИИ (под not/and/or). Нужно, чтобы отличать
+    /// `(= p q)` над булевыми термами (это iff) от `(= x 0)` над числами.
+    bool_pos: ?*std.AutoHashMap(NodeId, void) = null,
     alloc: std.mem.Allocator,
     pool: *DagPool,
     args: std.array_list.Managed(Val),
@@ -232,11 +235,19 @@ pub const DagCheck = struct {
         if (depth == 0) return;
         const ar = self.pool.argSlice(id);
         if (ar.len == 0) return;
+        // ЛИМИТ ДЕТЕЙ: раньше было жёстко 3, и длинные клаузы УСЕКАЛИСЬ (`…+N`) —
+        // шаг 38 IEEE-754 сравнивался по обрезанному тексту. Теперь `KERN_DAG_MAXCH`.
+        const maxch: usize = blk: {
+            if (@import("compat").envVar("KERN_DAG_MAXCH")) |v| {
+                break :blk std.fmt.parseInt(usize, v, 10) catch 3;
+            }
+            break :blk 3;
+        };
         dbgPrint("(", .{});
         for (ar, 0..) |a, i| {
             if (i > 0) dbgPrint(" ", .{});
-            if (i >= 3) {
-                dbgPrint("…+{d}", .{ar.len - 3});
+            if (i >= maxch) {
+                dbgPrint("…+{d}", .{ar.len - maxch});
                 break;
             }
             self.dumpNode(a, depth - 1);
@@ -832,6 +843,141 @@ pub const DagCheck = struct {
         return ia.f.sameAs(&ib.f);
     }
 
+    /// Пара литералов `¬(X≥0)` и `¬(X≤0)` (НЕСТРОГИЕ, противоположные) → X.
+    /// ЗВУЧНО: из двух таких литералов их конъюнкция-под-отрицанием даёт X ≠ 0.
+    fn pairIsNeq(self: *DagCheck, a: NodeId, b: NodeId) anyerror!?NodeId {
+        const Xa = try self.notCmpOperand(a) orelse return null;
+        const Xb = try self.notCmpOperand(b) orelse return null;
+        if (!(try self.semEq(Xa.x, Xb.x))) return null;
+        if (std.mem.eql(u8, Xa.name, Xb.name)) return null;
+        return Xa.x;
+    }
+
+    const NotCmp = struct { name: []const u8, x: NodeId };
+
+    /// `¬(op X 0)` или `¬(op 0 X)` для НЕСТРОГОГО op → {имя канонического op, X}.
+    /// Канонизация: `<=`(0, X) переводится в `>=`(X, 0), чтобы пара была различима.
+    fn notCmpOperand(self: *DagCheck, n: NodeId) anyerror!?NotCmp {
+        if (self.pool.node(n).tag != .not) return null;
+        const inner = self.pool.argSlice(n)[0];
+        const cp = self.cmpParts(inner) orelse return null;
+        if (!(std.mem.eql(u8, cp.name, ">=") or std.mem.eql(u8, cp.name, "<="))) return null;
+        // операнд X — сторона, отличная от 0
+        var x: ?NodeId = null;
+        if ((self.constValue(cp.b) orelse 1) == 0) x = cp.a else if ((self.constValue(cp.a) orelse 1) == 0) x = cp.b;
+        const xv = x orelse return null;
+        // каноническое имя: `>=`(X,0) и `<=`(0,X) — одно и то же отношение X ≥ 0
+        const canonical: []const u8 = if (std.mem.eql(u8, cp.name, ">=")) blk: {
+            if ((self.constValue(cp.b) orelse 1) == 0) break :blk ">=" else break :blk "<=";
+        } else blk: {
+            if ((self.constValue(cp.b) orelse 1) == 0) break :blk "<=" else break :blk ">=";
+        };
+        return .{ .name = canonical, .x = xv };
+    }
+
+    /// Сопоставление `or`-клауз с усечением пары ¬(X≥0),¬(X≤0) в один X≠0.
+    fn matchOrMerge(self: *DagCheck, al: []const NodeId, bl: []const NodeId) anyerror!bool {
+        if (al.len == bl.len) {
+            const used = try self.alloc.alloc(bool, bl.len);
+            defer self.alloc.free(used);
+            @memset(used, false);
+            return self.matchAC(al, bl, used, 0);
+        }
+        var big: []const NodeId = al;
+        var small: []const NodeId = bl;
+        if (bl.len == al.len + 1) {
+            big = bl;
+            small = al;
+        }
+        if (big.len != small.len + 1) return false;
+        for (0..big.len) |i| {
+            for (i + 1..big.len) |j| {
+                const X = (try self.pairIsNeq(big[i], big[j])) orelse continue;
+                var rest = std.array_list.Managed(NodeId).init(self.alloc);
+                defer rest.deinit();
+                for (big, 0..) |e, k| {
+                    if (k != i and k != j) try rest.append(e);
+                }
+                for (small, 0..) |sm, k| {
+                    const Xs = self.asZeroNeq(sm) orelse continue;
+                    if (!(try self.semEq(Xs, X))) continue;
+                    var rest2 = std.array_list.Managed(NodeId).init(self.alloc);
+                    defer rest2.deinit();
+                    for (small, 0..) |e, m| {
+                        if (m != k) try rest2.append(e);
+                    }
+                    if (rest.items.len != rest2.items.len) continue;
+                    const used = try self.alloc.alloc(bool, rest2.items.len);
+                    defer self.alloc.free(used);
+                    @memset(used, false);
+                    if (try self.matchAC(rest.items, rest2.items, used, 0)) return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    /// Линейная форма сравнения (как в `linIneq`), в форму `out`.
+    fn cmpFormInto(self: *DagCheck, id: NodeId, out: *LinForm) anyerror!bool {
+        const c = self.cmpParts(id) orelse return false;
+        const le = std.mem.eql(u8, c.name, "<=") or std.mem.eql(u8, c.name, "<");
+        if (le) return (try self.linBuild(c.b, 1, out)) and (try self.linBuild(c.a, -1, out));
+        return (try self.linBuild(c.a, 1, out)) and (try self.linBuild(c.b, -1, out));
+    }
+
+    /// `f ≡ −g` (сумма форм тождественно нулевая).
+    fn isNegForm(self: *DagCheck, f: *const LinForm, g: *const LinForm) anyerror!bool {
+        var sum = LinForm.init(self.alloc);
+        defer sum.deinit();
+        for (f.terms.items) |t| try sum.add(t.v, t.k);
+        for (g.terms.items) |t| try sum.add(t.v, t.k);
+        if ((f.c + g.c) != 0) return false;
+        for (sum.terms.items) |t| if (t.k != 0) return false;
+        return true;
+    }
+
+    /// `n` = `not(eq(0, X))` (X ≠ 0) → вернуть X.
+    fn asZeroNeq(self: *DagCheck, n: NodeId) ?NodeId {
+        if (self.pool.node(n).tag != .not) return null;
+        const inner = self.pool.argSlice(n)[0];
+        const e = self.asEq(inner) orelse return null;
+        if ((self.constValue(e.l) orelse 1) == 0) return e.r;
+        if ((self.constValue(e.r) orelse 1) == 0) return e.l;
+        return null;
+    }
+
+    /// `n` = `or(not(>= X 0), not(<= X 0))` — второе представление X ≠ 0.
+    /// ЗВУЧНО только для НЕСТРОГИХ: X≠0 ⟺ X>0 ∨ X<0 ⟺ ¬(X≤0) ∨ ¬(X≥0).
+    /// Строгий вариант (`¬(X>0) ∨ ¬(X<0)`) тождественно ИСТИНЕН — его НЕ принимаем.
+    fn orOfGeLe(self: *DagCheck, n: NodeId, X: NodeId) anyerror!bool {
+        if (self.pool.node(n).tag != .or_) return false;
+        const ch = self.pool.argSlice(n);
+        if (ch.len != 2) return false;
+        var names: [2][]const u8 = undefined;
+        var f0 = LinForm.init(self.alloc);
+        defer f0.deinit();
+        var f1 = LinForm.init(self.alloc);
+        defer f1.deinit();
+        const fs = [2]*LinForm{ &f0, &f1 };
+        for (ch, 0..) |c, k| {
+            if (self.pool.node(c).tag != .not) return false;
+            const inner = self.pool.argSlice(c)[0];
+            const cp = self.cmpParts(inner) orelse return false;
+            if (!(std.mem.eql(u8, cp.name, ">=") or std.mem.eql(u8, cp.name, "<="))) return false;
+            names[k] = cp.name;
+            if (!(try self.cmpFormInto(inner, fs[k]))) return false;
+        }
+        if (std.mem.eql(u8, names[0], names[1])) return false;
+        var fx = LinForm.init(self.alloc);
+        defer fx.deinit();
+        if (!(try self.linBuild(X, 1, &fx))) return false;
+        const a_x = f0.sameAs(&fx);
+        const a_nx = try self.isNegForm(&f0, &fx);
+        const b_x = f1.sameAs(&fx);
+        const b_nx = try self.isNegForm(&f1, &fx);
+        return (a_x and b_nx) or (a_nx and b_x);
+    }
+
     /// `(= 0 X)` против `(= p q)`: верно, если lin(X) ≡ lin(p) − lin(q).
     /// ЗВУЧНО: X = 0 ⇔ p − q = 0 ⇔ p = q.
     fn linZeroVsEq(self: *DagCheck, c0: NodeId, X: NodeId, pp: NodeId, qq: NodeId) anyerror!bool {
@@ -989,6 +1135,14 @@ pub const DagCheck = struct {
                 }
             }
         }
+        // X ≠ 0 В ДВУХ ВИДАХ (шаг 38): `not(= 0 X)` ≡ `or(not(>= X 0), not(<= X 0))`.
+        // ЗВУЧНО: X≠0 ⟺ X>0 ∨ X<0 ⟺ ¬(X≤0) ∨ ¬(X≥0).
+        if (self.asZeroNeq(a)) |X| {
+            if (try self.orOfGeLe(b, X)) return true;
+        }
+        if (self.asZeroNeq(b)) |X| {
+            if (try self.orOfGeLe(a, X)) return true;
+        }
         // AC-ЗАКОНЫ (найдено переписью IEEE-754): `and`/`or` ассоциативны и
         // коммутативны, `=` коммутативно. Z3 в `rewrite` переставляет операнды,
         // без этого шаги 21/34/36/38 расходились чисто структурно.
@@ -1006,6 +1160,8 @@ pub const DagCheck = struct {
                 @memset(used, false);
                 return try self.matchAC(al.items, bl.items, used, 0);
             }
+            // КЛАУЗЫ РАЗНОЙ ДЛИНЫ (шаг 38): пара ¬(X≥0),¬(X≤0) ≡ ¬(X=0).
+            if (na.tag == .or_) return try self.matchOrMerge(al.items, bl.items);
             return false;
         }
         // AC ДЛЯ `+` И `*` (шаги 34/36/38): суммы одной величины с РАЗНОЙ
@@ -1484,10 +1640,33 @@ pub const DagCheck = struct {
     /// MONOTONICITY: `(= L R)` при совпадении вида и аргументов (напрямую или
     /// по равенству-посылке). Для AC-операторов — сопоставление МУЛЬТИМНОЖЕСТВ,
     /// потому что пул отсортировал аргументы и позиции не совпадают.
+    /// Посылка `p1 = ¬p2` → заключение `¬p1 = p2` (и наоборот).
+    /// ЗВУЧНО: из a = ¬b следует ¬a = ¬¬b = b.
+    fn monoNegPremise(self: *DagCheck, p1: NodeId, p2: NodeId, q1: NodeId, q2: NodeId) anyerror!bool {
+        const n2 = self.pool.node(p2);
+        const nq1 = self.pool.node(q1);
+        if (n2.tag != .not or nq1.tag != .not) return false;
+        if (!(try self.semEq(p1, self.pool.argSlice(q1)[0]))) return false;
+        if (!(try self.semEq(self.pool.argSlice(p2)[0], q2))) return false;
+        return true;
+    }
+
     fn checkMono(self: *DagCheck, sid: StepId) anyerror!Verdict {
         const st = self.steps.items[sid];
         const c = self.asEq(st.concl) orelse return .unverified;
         if (c.l == c.r) return .proven;
+        // МОНОТОННОСТЬ С ПУСТЫМ КОНТЕКСТОМ (шаг 2 IEEE-754): если посылка УЖЕ
+        // утверждает то же равенство, заключение следует непосредственно.
+        // ЗВУЧНО: это повтор посылки, а не обобщение.
+        for (self.premOf(sid)) |p| {
+            const e = self.asEq(self.conclOf(p)) orelse continue;
+            if ((try self.semEq(e.l, c.l)) and (try self.semEq(e.r, c.r))) return .proven;
+            if ((try self.semEq(e.l, c.r)) and (try self.semEq(e.r, c.l))) return .proven;
+            // ДВОЙНОЕ ОТРИЦАНИЕ ЧЕРЕЗ КОНГРУЭНЦИЮ (шаг 2 IEEE-754):
+            // посылка `A = ¬B` даёт `¬A = B`. ЗВУЧНО: ¬¬ — закон классической логики.
+            if (try self.monoNegPremise(e.l, e.r, c.l, c.r)) return .proven;
+            if (try self.monoNegPremise(e.r, e.l, c.l, c.r)) return .proven;
+        }
         const ln = self.pool.node(c.l);
         const rn = self.pool.node(c.r);
         if (ln.tag != rn.tag) return .unverified;
@@ -1638,6 +1817,20 @@ pub const DagCheck = struct {
                 for (leaves, 0..) |l, i| if (l == id) return assign[i] > 0;
                 return null;
             },
+            .eq => {
+                // iff ТОЛЬКО когда ОБА аргумента в булевой позиции (звучно:
+                // для булевых `=` совпадает с эквивалентностью; для чисел — нет).
+                if (self.bool_pos) |set| {
+                    const ar = self.pool.argSlice(id);
+                    if (ar.len == 2 and set.contains(ar[0]) and set.contains(ar[1])) {
+                        const x = self.evalBool(ar[0], assign, leaves) orelse return null;
+                        const y = self.evalBool(ar[1], assign, leaves) orelse return null;
+                        return x == y;
+                    }
+                }
+                for (leaves, 0..) |l, i| if (l == id) return assign[i] > 0;
+                return null;
+            },
             .not => {
                 const v = self.evalBool(self.pool.argSlice(id)[0], assign, leaves) orelse return null;
                 return !v;
@@ -1682,25 +1875,55 @@ pub const DagCheck = struct {
         return 10;
     }
 
+    /// Пометка узлов в БУЛЕВОЙ позиции (спуск только через булевы связки).
+    fn markBoolPositions(self: *DagCheck, id: NodeId, set: *std.AutoHashMap(NodeId, void)) anyerror!void {
+        const nd = self.pool.node(id);
+        switch (nd.tag) {
+            .not, .and_, .or_ => for (self.pool.argSlice(id)) |c| try self.markBoolPositions(c, set),
+            else => try set.put(id, {}),
+        }
+    }
+
     fn tautology(self: *DagCheck, a: NodeId, b: ?NodeId) !bool {
         var leaves = std.array_list.Managed(NodeId).init(self.alloc);
         defer leaves.deinit();
         try self.collectLeaves(a, &leaves);
         if (b) |bb| try self.collectLeaves(bb, &leaves);
         if (leaves.items.len == 0) return false;
-        if (leaves.items.len > tautCap()) return false; // честно: не проверяем
-        const assign = try self.alloc.alloc(i8, leaves.items.len);
+        // БУЛЕВЫ ПОЗИЦИИ: `(= p q)` над булевыми термами — это iff (шаг 43).
+        // `(= x_val 0)` НЕ помечается (её аргументы не в булевой позиции),
+        // поэтому остаётся независимым листом — иначе проверка была бы НЕЗВУЧНОЙ.
+        var bset = std.AutoHashMap(NodeId, void).init(self.alloc);
+        defer bset.deinit();
+        try self.markBoolPositions(a, &bset);
+        if (b) |bb0| try self.markBoolPositions(bb0, &bset);
+        self.bool_pos = &bset;
+        defer self.bool_pos = null;
+        // детерминированные `=` убираем из независимых листьев
+        var eff = std.array_list.Managed(NodeId).init(self.alloc);
+        defer eff.deinit();
+        for (leaves.items) |l| {
+            const ln = self.pool.node(l);
+            var determined = false;
+            if (ln.tag == .eq) {
+                const ar = self.pool.argSlice(l);
+                if (ar.len == 2 and bset.contains(ar[0]) and bset.contains(ar[1])) determined = true;
+            }
+            if (!determined) try eff.append(l);
+        }
+        if (eff.items.len > tautCap()) return false; // честно: не проверяем
+        const assign = try self.alloc.alloc(i8, eff.items.len);
         defer self.alloc.free(assign);
-        const total: usize = @as(usize, 1) << @intCast(leaves.items.len);
+        const total: usize = @as(usize, 1) << @intCast(eff.items.len);
         var mask: usize = 0;
         while (mask < total) : (mask += 1) {
             for (assign, 0..) |*v, i| v.* = if ((mask >> @intCast(i)) & 1 == 1) 1 else -1;
             if (b) |bb| {
-                const va = self.evalBool(a, assign, leaves.items) orelse return false;
-                const vb = self.evalBool(bb, assign, leaves.items) orelse return false;
+                const va = self.evalBool(a, assign, eff.items) orelse return false;
+                const vb = self.evalBool(bb, assign, eff.items) orelse return false;
                 if (va != vb) return false;
             } else {
-                const v = self.evalBool(a, assign, leaves.items) orelse return false;
+                const v = self.evalBool(a, assign, eff.items) orelse return false;
                 if (!v) return false;
             }
         }
@@ -2606,6 +2829,14 @@ pub fn runProof(
             for (chk.premOf(@intCast(i))) |pr| dbgPrint("{d},", .{pr});
             dbgPrint("]", .{});
             if (st.derived != null) dbgPrint(" derived={d}", .{st.derived.?});
+            if (std.mem.eql(u8, st.rule, "monotonicity")) {
+                dbgPrint("   MONO concl=", .{});
+                chk.dumpNode(st.concl, 5);
+                for (chk.premOf(@intCast(i))) |pr| {
+                    dbgPrint(" | prem{d}=", .{pr});
+                    chk.dumpNode(chk.step(pr).concl, 5);
+                }
+            }
             // th-lemma: показать заключение и посылки в развёртке
             if (std.mem.eql(u8, st.rule, "th-lemma")) {
                 dbgPrint("   concl=", .{});
@@ -3641,4 +3872,42 @@ test "НОЛЬ: (= 0 (+ a (* -1 b))) = (= a b)" {
 test "НОЛЬ-САБОТАЖ: (= 5 (+ a (* -1 b))) != (= a b)" {
     try testing.expectEqual(DagCheck.Verdict.unverified, try rewriteVerdict(
         "(rewrite (= (= 5 (+ p1 (* (- 1) q2))) (= p1 q2)))", testing.allocator));
+}
+
+// ===== IEEE-754: последние три шага (слияние клауз, двойное отрицание, iff) =====
+
+test "X!=0: not(= 0 X) = or(not(>= X 0), not(<= X 0))" {
+    try testing.expectEqual(DagCheck.Verdict.proven, try rewriteVerdict(
+        "(rewrite (= (not (= 0 p1)) (or (not (>= p1 0)) (not (<= p1 0)))))", testing.allocator));
+}
+
+test "X!=0-САБОТАЖ: СТРОГАЯ пара НЕ равна not(= 0 X) (¬(X>0)∨¬(X<0) ≡ истина)" {
+    try testing.expectEqual(DagCheck.Verdict.unverified, try rewriteVerdict(
+        "(rewrite (= (not (= 0 p1)) (or (not (> p1 0)) (not (< p1 0)))))", testing.allocator));
+}
+
+
+
+test "BOOL-IFF: клауза p ∨ ¬q ∨ ¬(p=q) — тавтология" {
+    const t = "(def-axiom (or p1 (not q2) (not (= p1 q2))))";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    try testing.expectEqual(DagCheck.Verdict.proven, try chk.verifyStep(0));
+}
+
+test "BOOL-IFF-САБОТАЖ: клауза p ∨ ¬q ∨ (p=q) НЕ тавтология" {
+    const t = "(def-axiom (or p1 (not q2) (= p1 q2)))";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    try testing.expectEqual(DagCheck.Verdict.unverified, try chk.verifyStep(0));
 }
