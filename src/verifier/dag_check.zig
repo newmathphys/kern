@@ -127,8 +127,6 @@ pub const DagCheck = struct {
     defs: std.AutoHashMap(NodeId, NodeId),
     mark: []i8 = &.{},
     dirty: std.array_list.Managed(NodeId),
-    /// Бюджет DPLL (fail-closed при исчерпании).
-    dpll_budget: usize = 200_000,
 
     // --- статистика разбора (для отчёта пункта 1) ---
     pub var unresolved_refs: usize = 0;
@@ -2009,10 +2007,7 @@ pub const DagCheck = struct {
             .atom => {
                 if (self.isAtomName(id, "true")) return true;
                 if (self.isAtomName(id, "false")) return false;
-                for (leaves, 0..) |l, i| if (l == id) {
-                    if (assign[i] == 0) return null; // НЕ разрешён -> неизвестно
-                    return assign[i] > 0;
-                };
+                for (leaves, 0..) |l, i| if (l == id) return assign[i] > 0;
                 return null;
             },
             .eq => {
@@ -2090,52 +2085,6 @@ pub const DagCheck = struct {
 
     /// Бюджет DPLL на одну формулу (fail-closed: исчерпали -> НЕ доказано).
 
-    /// ТАВТОЛОГИЯ ЧЕРЕЗ DPLL (замена перебора 2^n для длинных клауз).
-    /// ИЗМЕРЕНО: `def-axiom` в a8 — это ЧИСТО булевы клаузы (atom/or/not, ни одной
-    /// BV-операции) на 385–795 атомов, поэтому таблица истинности невозможна,
-    /// а поиск с ЧАСТИЧНОЙ оценкой решает их сразу.
-    /// ЗВУЧНО: атомы считаются независимыми булевыми переменными; если формула
-    /// верна при таком (самом слабом) допущении — она верна всегда.
-    fn tautDpll(self: *DagCheck, a: NodeId, b: ?NodeId) !bool {
-        var leaves = std.array_list.Managed(NodeId).init(self.alloc);
-        defer leaves.deinit();
-        try self.collectLeaves(a, &leaves);
-        if (b) |bb| try self.collectLeaves(bb, &leaves);
-        if (leaves.items.len == 0) return false;
-        const assign = try self.alloc.alloc(i8, leaves.items.len);
-        defer self.alloc.free(assign);
-        @memset(assign, 0);
-        self.dpll_budget = 200_000;
-        return self.dpllSearch(a, b, assign, leaves.items);
-    }
-
-    fn dpllSearch(self: *DagCheck, a: NodeId, b: ?NodeId, assign: []i8, leaves: []const NodeId) bool {
-        if (self.dpll_budget == 0) return false;
-        self.dpll_budget -= 1;
-        if (b) |bb| {
-            const va = self.evalBool(a, assign, leaves);
-            const vb = self.evalBool(bb, assign, leaves);
-            if (va != null and vb != null) return va.? == vb.?;
-        } else {
-            if (self.evalBool(a, assign, leaves)) |v| return v;
-        }
-        // ветвимся по первому неразрешённому листу
-        for (leaves, 0..) |_, i| {
-            if (assign[i] != 0) continue;
-            assign[i] = 1;
-            if (!self.dpllSearch(a, b, assign, leaves)) {
-                assign[i] = -1;
-                if (!self.dpllSearch(a, b, assign, leaves)) {
-                    assign[i] = 0;
-                    return false; // нашли опровергающее присваивание
-                }
-            }
-            assign[i] = 0;
-            return true;
-        }
-        return false;
-    }
-
     fn tautology(self: *DagCheck, a: NodeId, b: ?NodeId) !bool {
         var leaves = std.array_list.Managed(NodeId).init(self.alloc);
         defer leaves.deinit();
@@ -2163,8 +2112,7 @@ pub const DagCheck = struct {
             }
             if (!determined) try eff.append(l);
         }
-        // ДЛИННАЯ КЛАУЗА: перебор 2^n невозможен -> DPLL с частичной оценкой.
-        if (eff.items.len > tautCap()) return self.tautDpll(a, b);
+        if (eff.items.len > tautCap()) return false; // честно: не проверяем
         const assign = try self.alloc.alloc(i8, eff.items.len);
         defer self.alloc.free(assign);
         const total: usize = @as(usize, 1) << @intCast(eff.items.len);
