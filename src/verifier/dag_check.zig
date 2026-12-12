@@ -2670,10 +2670,21 @@ pub const DagCheck = struct {
         if (self.pool.node(first).tag == .or_) {
             try c.appendSlice(self.pool.argSlice(first));
         } else try c.append(first);
+        // ЛИТЕРАЛЫ ВЫВОДА: их СНИМАТЬ НЕЛЬЗЯ. Найдено дампом sid=1376 (a8):
+        // prem1329 (#401) имеет комплемент #402 прямо в клаузе, но #402 входит
+        // в ЗАКЛЮЧЕНИЕ — сняв его, получаем более сильную клаузу, чем вывод.
+        var ol = std.array_list.Managed(NodeId).init(self.alloc);
+        defer ol.deinit();
+        try self.clauseLits(st.concl, &ol);
         for (prem[1..]) |p| {
             const u = self.conclOf(p);
             var found: ?usize = null;
             for (c.items, 0..) |l, idx| {
+                var keep = false;
+                for (ol.items) |o| {
+                    if (o == l) keep = true;
+                }
+                if (keep) continue; // литерал вывода не трогаем
                 if (self.isNotOfNode(u, l) or self.isNotOfNode(l, u)) {
                     found = idx;
                     break;
@@ -4572,3 +4583,17 @@ test "UR-ЛИШНЯЯ-ПОСЫЛКА-САБОТАЖ: тот же набор, н�
     try testing.expectEqual(DagCheck.Verdict.unverified, try urVerdict(t));
 }
 
+
+// ===== UR: ЛИТЕРАЛЫ ЗАКЛЮЧЕНИЯ НЕ СНИМАЕМ (найдено дампом sid=1376) =====
+
+test "UR-НЕ-СНИМАТЬ-ВЫВОД: посылка с комплементом заключения пропускается" {
+    // клауза p ∨ q; посылки ¬p и ¬q. Вторую снимать НЕЛЬЗЯ: q — это вывод.
+    // Снимаем только p -> остаток q = заключение -> ДОКАЗАНО.
+    const t = "(unit-resolution (lemma (or p1 q2)) (lemma (not p1)) (lemma (not q2)) q2)";
+    try testing.expectEqual(DagCheck.Verdict.proven, try urVerdict(t));
+}
+
+test "UR-НЕ-СНИМАТЬ-ВЫВОД-САБОТАЖ: без снятия вывод не выводится" {
+    const t = "(unit-resolution (lemma (or p1 q2)) (lemma (not p1)) r3)";
+    try testing.expectEqual(DagCheck.Verdict.unverified, try urVerdict(t));
+}
