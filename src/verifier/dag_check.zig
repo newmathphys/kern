@@ -2683,6 +2683,35 @@ pub const DagCheck = struct {
                 _ = c.orderedRemove(idx);
                 continue;
             }
+            // ЮНИТЫ ИЗ `¬(a ∨ b)` (НАЙДЕНО дампом sid=1658 a8): посылка
+            // `¬(L1 ∨ … ∨ Lm)` даёт юниты `¬L1 … ¬Lm`, а `¬¬X` даёт `X`.
+            // Без этого шаг падал, хотя вывод следовал из ОДНОЙ посылки
+            // (¬(a ∨ ¬C) = ¬a ∧ C ⟹ C). ЗВУЧНО: удаляем только то, чей
+            // комплемент реально есть в клаузе; итог всё равно сверяется
+            // с заключением целиком, поэтому недоснятие = отказ.
+            if (self.pool.node(u).tag == .not and self.pool.node(self.pool.argSlice(u)[0]).tag == .or_) {
+                const kids = self.pool.argSlice(self.pool.argSlice(u)[0]);
+                var progress = false;
+                for (kids) |k| {
+                    const k_neg = self.pool.node(k).tag == .not;
+                    const unit: NodeId = if (k_neg) self.pool.argSlice(k)[0] else k;
+                    for (c.items, 0..) |l, idx2| {
+                        const hit = if (k_neg)
+                            (self.isNotOfNode(l, unit))
+                        else
+                            (l == unit);
+                        if (hit) {
+                            _ = c.orderedRemove(idx2);
+                            progress = true;
+                            break;
+                        }
+                    }
+                }
+                if (progress) {
+                    used_sub = true;
+                    continue;
+                }
+            }
             // ФОЛБЭК ПО ПОДКЛАУЗЕ (звучно): пул СПЛЮЩИВАЕТ вложенный `or`
             // (isAc включает or_), поэтому `or(35, or(36,38))` лежит как три
             // литерала, и `not(or(36,38))` не находит точного дополнения.
@@ -3193,6 +3222,32 @@ pub fn runProof(
                     if (an >= 4) break;
                     dbgPrint(" | A{d}=", .{an});
                     chk.dumpNode(kap.*, 3);
+                }
+            }
+            // UNIT-RESOLUTION: sid + СТАТУС КАЖДОЙ ПОСЫЛКИ (proven/unverified) +
+            // структура заключения на глубину 2. Нужно отделить КОРНЕВЫЕ отказы
+            // от КАСКАДНЫХ (когда шаг падает только потому, что посылка не доказана).
+            if (deep_ok and std.mem.eql(u8, st.rule, "unit-resolution") and
+                @import("compat").envVar("KERN_DAG_UR") != null)
+            {
+                dbgPrint("\n     UR sid={d} concl={s}", .{ i, @tagName(chk.pool.node(st.concl).tag) });
+                dbgPrint("", .{});
+                if (@import("compat").envVar("KERN_DAG_SH2")) |dsh| {
+                    const dd = std.fmt.parseInt(u8, dsh, 10) catch 2;
+                    dbgPrint(" ", .{});
+                    chk.dumpNode(st.concl, dd);
+                }
+                for (chk.premOf(@intCast(i))) |pr| {
+                    const pst = chk.step(pr);
+                    const pv = proven[pr];
+                    dbgPrint("\n       prem{d} {s} proven={s} tag={s}", .{
+                        pr, pst.rule, if (pv) "ДА" else "НЕТ", @tagName(chk.pool.node(pst.concl).tag),
+                    });
+                    if (@import("compat").envVar("KERN_DAG_SH2")) |dsh2| {
+                        const dd2 = std.fmt.parseInt(u8, dsh2, 10) catch 2;
+                        dbgPrint(" ", .{});
+                        chk.dumpNode(pst.concl, if (dd2 > 1) dd2 - 1 else 1);
+                    }
                 }
             }
             if (deep_ok and std.mem.eql(u8, st.rule, "def-axiom") and
@@ -4427,4 +4482,28 @@ test "UP-САБОТАЖ: (X ∨ Y ∨ ¬(X∨Z)) — НЕ тавтология" 
 test "UP-САБОТАЖ-2: (X ∨ ¬(Y∨Z)) — НЕ тавтология" {
     const t = "(def-axiom (or " ++ A7 ++ " (not (or " ++ B7 ++ " " ++ C7 ++ "))))";
     try testing.expectEqual(DagCheck.Verdict.unverified, try defaxV(t));
+}
+
+// ===== UR: юниты из ¬(a ∨ b) — правило найдено дампом sid=1658 (a8) =====
+
+fn urVerdict(t: []const u8) !DagCheck.Verdict {
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    return chk.verifyStep(@intCast(chk.stepCount() - 1));
+}
+
+test "UR-ЮНИТЫ: ¬(q ∨ ¬C) даёт юнит C и снимает ¬C из клаузы" {
+    // клауза: p ∨ ¬C ; посылка: ¬(q ∨ ¬C) = ¬q ∧ C ; остаток: p = заключение
+    const t = "(unit-resolution (lemma (or p1 (not (or p1 q2)))) (lemma (not (or (not q2) (not (or p1 q2))))) p1)";
+    try testing.expectEqual(DagCheck.Verdict.proven, try urVerdict(t));
+}
+
+test "UR-ЮНИТЫ-САБОТАЖ: тот же набор, но заключение q2 — НЕ следует" {
+    const t = "(unit-resolution (lemma (or p1 (not (or p1 q2)))) (lemma (not (or (not q2) (not (or p1 q2))))) q2)";
+    try testing.expectEqual(DagCheck.Verdict.unverified, try urVerdict(t));
 }
