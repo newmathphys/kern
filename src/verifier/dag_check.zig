@@ -2085,6 +2085,99 @@ pub const DagCheck = struct {
 
     /// Бюджет DPLL на одну формулу (fail-closed: исчерпали -> НЕ доказано).
 
+    /// БЮДЖЕТ UP по NodeId (fail-closed: исчерпали -> НЕ доказано).
+    const up_budget: usize = 256;
+
+    /// ТАВТОЛОГИЯ ЧЕРЕЗ UNIT PROPAGATION ПО NodeId (гипотеза Цейтина ПОДТВЕРЖДЕНА
+    /// дампом sid=3: клауза = `X ∨ Y ∨ Z ∨ ¬(X∨Y∨Z)`).
+    /// Берём ¬C (все литералы верхнего уровня = false) и распространяем значения
+    /// по СТРУКТУРЕ, считая большие подформулы непрозрачными узлами:
+    ///   not(X)=v -> X=!v;  or(...)=false -> все дети false;  and(...)=true -> все true;
+    ///   or(...)=true при ВСЕХ детях false -> КОНФЛИКТ (тавтология);
+    ///   and(...)=false при ВСЕХ детях true -> КОНФЛИКТ.
+    /// ЗВУЧНО: это точное распространение по булевой структуре; при конфликте
+    /// ¬C невыполнимо, то есть C — тавтология. Бюджет даёт O(1) по времени.
+    fn tautUP(self: *DagCheck, concl: NodeId) !bool {
+        var lits = std.array_list.Managed(NodeId).init(self.alloc);
+        defer lits.deinit();
+        try self.clauseLits(concl, &lits);
+        if (lits.items.len < 2) return false;
+        var val = std.AutoHashMap(NodeId, bool).init(self.alloc);
+        defer val.deinit();
+        var queue = std.array_list.Managed(NodeId).init(self.alloc);
+        defer queue.deinit();
+        for (lits.items) |l| {
+            if (!(try self.setValUP(&val, &queue, l, false))) return true; // уже конфликт
+        }
+        var head: usize = 0;
+        var budget = up_budget;
+        while (head < queue.items.len) {
+            if (budget == 0) return false;
+            budget -= 1;
+            const id = queue.items[head];
+            head += 1;
+            const v = val.get(id).?;
+            const nd = self.pool.node(id);
+            switch (nd.tag) {
+                .not => {
+                    const ar = self.pool.argSlice(id);
+                    if (ar.len != 1) return false;
+                    if (!(try self.setValUP(&val, &queue, ar[0], !v))) return true;
+                },
+                .or_ => {
+                    const ar = self.pool.argSlice(id);
+                    if (ar.len == 0) return false;
+                    if (!v) {
+                        for (ar) |c| if (!(try self.setValUP(&val, &queue, c, false))) return true;
+                    } else if (self.allChildrenAssigned(&val, ar, false)) return true;
+                },
+                .and_ => {
+                    const ar = self.pool.argSlice(id);
+                    if (ar.len == 0) return false;
+                    if (v) {
+                        for (ar) |c| if (!(try self.setValUP(&val, &queue, c, true))) return true;
+                    } else if (self.allChildrenAssigned(&val, ar, true)) return true;
+                },
+                else => {},
+            }
+        }
+        // ДОП-СКАН (бюджетный): «все дети известны и противоположны» могло стать
+        // истинным ПОСЛЕ обработки узла — проходим ещё раз, пока есть прогресс.
+        var rounds: usize = 0;
+        while (rounds < 8) : (rounds += 1) {
+            const changed = false;
+            var it = val.iterator();
+            while (it.next()) |e| {
+                const id2 = e.key_ptr.*;
+                const v2 = e.value_ptr.*;
+                const nd2 = self.pool.node(id2);
+                const ar = self.pool.argSlice(id2);
+                if (nd2.tag == .or_ and v2 and ar.len > 0 and self.allChildrenAssigned(&val, ar, false)) return true;
+                if (nd2.tag == .and_ and !v2 and ar.len > 0 and self.allChildrenAssigned(&val, ar, true)) return true;
+            }
+            if (!changed) break;
+        }
+        return false;
+    }
+
+    fn allChildrenAssigned(self: *DagCheck, val: *std.AutoHashMap(NodeId, bool), ar: []const NodeId, want: bool) bool {
+        _ = self;
+        if (ar.len == 0) return false;
+        for (ar) |c| {
+            const cv = val.get(c) orelse return false;
+            if (cv != want) return false;
+        }
+        return true;
+    }
+
+    fn setValUP(self: *DagCheck, val: *std.AutoHashMap(NodeId, bool), queue: *std.array_list.Managed(NodeId), id: NodeId, v: bool) !bool {
+        _ = self;
+        if (val.get(id)) |old| return old == v; // конфликт, если значение другое
+        try val.put(id, v);
+        try queue.append(id);
+        return true;
+    }
+
     fn tautology(self: *DagCheck, a: NodeId, b: ?NodeId) !bool {
         var leaves = std.array_list.Managed(NodeId).init(self.alloc);
         defer leaves.deinit();
@@ -2112,7 +2205,11 @@ pub const DagCheck = struct {
             }
             if (!determined) try eff.append(l);
         }
-        if (eff.items.len > tautCap()) return false; // честно: не проверяем
+        // ДЛИННАЯ КЛАУЗА: перебор 2^n невозможен -> UP по NodeId (O(1) по бюджету).
+        if (eff.items.len > tautCap()) {
+            if (b == null and try self.tautUP(a)) return true;
+            return false; // честно: не проверяем
+        }
         const assign = try self.alloc.alloc(i8, eff.items.len);
         defer self.alloc.free(assign);
         const total: usize = @as(usize, 1) << @intCast(eff.items.len);
@@ -4298,4 +4395,36 @@ test "НЕЗВУКОВОСТЬ ЗАКРЫТА: (= ((_ extract 0 0) x) x) НЕ д
 test "НЕЗВУКОВОСТЬ ЗАКРЫТА-2: (= ((_ zero_extend 8) x) x) НЕ доказуемо" {
     try testing.expectEqual(DagCheck.Verdict.unverified, try rewriteVerdict(
         "(rewrite (= ((_ zero_extend 8) p1) p1))", testing.allocator));
+}
+
+// ===== UP ПО NodeId (tautUP) — саботаж на ДЛИННЫХ клаузах (>12 листьев) =====
+
+fn defaxV(t: []const u8) !DagCheck.Verdict {
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    return chk.verifyStep(0);
+}
+
+const A7 = "(and p1 p2 p3 p4 p5 p6 p7)";
+const B7 = "(and q1 q2 q3 q4 q5 q6 q7)";
+const C7 = "(and r1 r2 r3 r4 r5 r6 r7)";
+
+test "UP: длинная Цейтин-клауза (X ∨ Y ∨ ¬(X∨Y)) — тавтология" {
+    const t = "(def-axiom (or " ++ A7 ++ " " ++ B7 ++ " (not (or " ++ A7 ++ " " ++ B7 ++ "))))";
+    try testing.expectEqual(DagCheck.Verdict.proven, try defaxV(t));
+}
+
+test "UP-САБОТАЖ: (X ∨ Y ∨ ¬(X∨Z)) — НЕ тавтология" {
+    const t = "(def-axiom (or " ++ A7 ++ " " ++ B7 ++ " (not (or " ++ A7 ++ " " ++ C7 ++ "))))";
+    try testing.expectEqual(DagCheck.Verdict.unverified, try defaxV(t));
+}
+
+test "UP-САБОТАЖ-2: (X ∨ ¬(Y∨Z)) — НЕ тавтология" {
+    const t = "(def-axiom (or " ++ A7 ++ " (not (or " ++ B7 ++ " " ++ C7 ++ "))))";
+    try testing.expectEqual(DagCheck.Verdict.unverified, try defaxV(t));
 }
