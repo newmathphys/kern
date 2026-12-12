@@ -2707,6 +2707,13 @@ pub const DagCheck = struct {
                     const k_neg = self.pool.node(k).tag == .not;
                     const unit: NodeId = if (k_neg) self.pool.argSlice(k)[0] else k;
                     for (c.items, 0..) |l, idx2| {
+                        // ЛИТЕРАЛЫ ВЫВОДА НЕ СНИМАЕМ и здесь (найдено на sid=1658:
+                        // посылка ¬(#575 ∨ ¬C) снимала #575, входящий в заключение).
+                        var keep = false;
+                        for (ol.items) |o| {
+                            if (o == l) keep = true;
+                        }
+                        if (keep) continue;
                         const hit = if (k_neg)
                             (self.isNotOfNode(l, unit))
                         else
@@ -4595,5 +4602,23 @@ test "UR-НЕ-СНИМАТЬ-ВЫВОД: посылка с комплемент�
 
 test "UR-НЕ-СНИМАТЬ-ВЫВОД-САБОТАЖ: без снятия вывод не выводится" {
     const t = "(unit-resolution (lemma (or p1 q2)) (lemma (not p1)) r3)";
+    try testing.expectEqual(DagCheck.Verdict.unverified, try urVerdict(t));
+}
+
+// ===== UR-ЮНИТЫ: литералы вывода не снимаются (найдено на sid=1658) =====
+
+test "UR-ЮНИТЫ-ВЫВОД: юнит не снимает литерал заключения" {
+    // клауза p ∨ q ; посылка ¬(p ∨ r) даёт юниты ¬p и ¬r.
+    // ¬p снял бы литерал p, но p есть в ЗАКЛЮЧЕНИИ (p ∨ q) -> пропускаем.
+    // Остаток {p, q} = заключение -> ДОКАЗАНО.
+    const t = "(unit-resolution (lemma (or p1 q2)) (lemma (not (or p1 r3))) (or p1 q2))";
+    try testing.expectEqual(DagCheck.Verdict.proven, try urVerdict(t));
+}
+
+test "UR-ЮНИТЫ-ВЫВОД-САБОТАЖ: снятие литерала вывода дало бы ложный вывод" {
+    // Без правила остаток был бы {q}, и заключение q прошло бы НЕЗАКОННО
+    // (q следует, но лишь через снятие p, которого в выводе нет).
+    const t = "(unit-resolution (lemma (or p1 q2)) (lemma (not (or p1 r3))) p1)";
+    // Правило оставляет p -> остаток {p,q} != q -> отказ (честная неполнота).
     try testing.expectEqual(DagCheck.Verdict.unverified, try urVerdict(t));
 }
