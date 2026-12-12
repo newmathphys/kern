@@ -275,7 +275,7 @@ Targets in the map: **228**; class CHECK in `registry.py`: **228**;
 `CASE_TARGET` records: **274** (make-executable **270**); without a case outside `NO_CASE_OK`: **0**.
 
 
-core <!-- fact:core_tests -->471 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->608 ·
+core <!-- fact:core_tests -->471 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->610 ·
 CHECK targets <!-- fact:check_targets -->227 · can-fail cases <!-- fact:canfail_cases -->274 ·
 anchors <!-- fact:anchors -->227 · registry targets <!-- fact:registry_targets -->318 · META <!-- fact:meta_targets -->68 ·
 Lean theorems <!-- fact:lean_theorems -->147 · QuixBugs SMT <!-- fact:quixbugs.smt -->6 · QuixBugs differential <!-- fact:quixbugs.differential -->40

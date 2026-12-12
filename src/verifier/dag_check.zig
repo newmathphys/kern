@@ -2744,7 +2744,13 @@ pub const DagCheck = struct {
                     }
                 }
             }
-            return .unverified;
+            // НЕИСПОЛЬЗОВАННАЯ ПОСЫЛКА (найдено дампом sid=1376 a8: посылок 8,
+            // а вывод требует 7 — `#402` должен ОСТАТЬСЯ, значит prem1329 (`#401`)
+            // никого не снимает). Прежде это был `return .unverified`, и шаг падал.
+            // ЗВУЧНО: резолюция по ПОДМНОЖЕСТВУ посылок даёт более СЛАБУЮ клаузу,
+            // а итог всё равно сверяется с заключением ПОЛНОСТЬЮ (равенство
+            // множеств), поэтому лишняя посылка ослабляет, но не обманывает.
+            continue;
         }
         if (c.items.len == 0) {
             if (!self.isAtomName(st.concl, "false")) return .unverified;
@@ -3259,6 +3265,37 @@ pub fn runProof(
                         const dd2 = std.fmt.parseInt(u8, dsh2, 10) catch 2;
                         dbgPrint(" ", .{});
                         chk.dumpNode(pst.concl, if (dd2 > 1) dd2 - 1 else 1);
+                    }
+                }
+            }
+            // ДИАГНОСТИКА ОСТАТКА (KERN_DAG_URDIAG): какие литералы клаузы НЕ вошли
+            // в заключение и эквивалентны ли они (semEq) какому-то литералу вывода.
+            // Отвечает на вопрос «дубликаты или реально лишние» БЕЗ догадок.
+            if (deep_ok and std.mem.eql(u8, st.rule, "unit-resolution") and
+                @import("compat").envVar("KERN_DAG_URDIAG") != null and chk.premOf(@intCast(i)).len > 0)
+            {
+                var cl = std.array_list.Managed(NodeId).init(chk.alloc);
+                defer cl.deinit();
+                try chk.clauseLits(chk.conclOf(chk.premOf(@intCast(i))[0]), &cl);
+                var ol = std.array_list.Managed(NodeId).init(chk.alloc);
+                defer ol.deinit();
+                try chk.clauseLits(st.concl, &ol);
+                dbgPrint("\n     DIAG sid={d}", .{i});
+                for (chk.premOf(@intCast(i)), 0..) |pr, pi| {
+                    if (pi == 0) continue;
+                    dbgPrint(" prem{d}:{s}", .{ pr, @tagName(chk.pool.node(chk.step(pr).concl).tag) });
+                }
+                for (cl.items) |l| {
+                    var in_concl = false;
+                    for (ol.items) |o| {
+                        if (o == l) in_concl = true;
+                    }
+                    if (in_concl) continue;
+                    dbgPrint("\n       ЛИШНИЙ {d}=", .{l});
+                    chk.dumpNode(l, 2);
+                    for (ol.items) |o| {
+                        const eq = if (try chk.semEq(l, o)) "semEq=ДА" else "semEq=нет";
+                        dbgPrint(" | vs {d}: {s}", .{ o, eq });
                     }
                 }
             }
@@ -4522,3 +4559,16 @@ test "UR-ЮНИТЫ-САБОТАЖ: тот же набор, но заключе�
     const t = "(unit-resolution (lemma (or p1 (not (or p1 q2)))) (lemma (not (or (not q2) (not (or p1 q2))))) q2)";
     try testing.expectEqual(DagCheck.Verdict.unverified, try urVerdict(t));
 }
+
+// ===== UR: НЕИСПОЛЬЗОВАННАЯ посылка не мешает (найдено дампом sid=1376) =====
+
+test "UR-ЛИШНЯЯ-ПОСЫЛКА: (p ∨ q), ¬p, ¬r ⟹ q — доказано" {
+    const t = "(unit-resolution (lemma (or p1 q2)) (lemma (not p1)) (lemma (not r3)) q2)";
+    try testing.expectEqual(DagCheck.Verdict.proven, try urVerdict(t));
+}
+
+test "UR-ЛИШНЯЯ-ПОСЫЛКА-САБОТАЖ: тот же набор, но заключение p — НЕ следует" {
+    const t = "(unit-resolution (lemma (or p1 q2)) (lemma (not p1)) (lemma (not r3)) p1)";
+    try testing.expectEqual(DagCheck.Verdict.unverified, try urVerdict(t));
+}
+
