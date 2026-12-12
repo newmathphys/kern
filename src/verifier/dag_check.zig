@@ -3176,6 +3176,11 @@ pub fn runProof(
     // Это ДИАГНОСТИКА, а не правка: нужен факт, а не гипотеза.
     if (@import("compat").envVar("KERN_DAG_LIST") != null) {
         var cnt: usize = 0;
+        // СВОДКА ПО unit-resolution: КОРНЕВЫЕ (все посылки proven) vs КАСКАДНЫЕ
+        // (хотя бы одна посылка unverified). Нужно, чтобы одним прогоном решить,
+        // оставаться в UR или переходить к def-axiom.
+        var ur_root: usize = 0;
+        var ur_casc: usize = 0;
         for (0..chk.stepCount()) |i| {
             if (proven[i]) continue;
             cnt += 1;
@@ -3230,7 +3235,14 @@ pub fn runProof(
             if (deep_ok and std.mem.eql(u8, st.rule, "unit-resolution") and
                 @import("compat").envVar("KERN_DAG_UR") != null)
             {
-                dbgPrint("\n     UR sid={d} concl={s}", .{ i, @tagName(chk.pool.node(st.concl).tag) });
+                var any_bad = false;
+                for (chk.premOf(@intCast(i))) |pr| {
+                    if (!proven[pr]) any_bad = true;
+                }
+                if (any_bad) ur_casc += 1 else ur_root += 1;
+                dbgPrint("\n     UR sid={d} concl={s} root={s}", .{
+                    i, @tagName(chk.pool.node(st.concl).tag), if (any_bad) "НЕТ" else "ДА",
+                });
                 dbgPrint("", .{});
                 if (@import("compat").envVar("KERN_DAG_SH2")) |dsh| {
                     const dd = std.fmt.parseInt(u8, dsh, 10) catch 2;
@@ -3334,6 +3346,9 @@ pub fn runProof(
             }
         }
         dbgPrint("  [LIST] ВСЕГО НЕПРОВЕРЕННЫХ: {d}\n", .{cnt});
+        dbgPrint("  [UR-СВОДКА] корневых (все посылки proven) = {d} | каскадных = {d}\n", .{
+            ur_root, ur_casc,
+        });
     }
 
     // ДАМП структуры пула для непроверенных шагов (KERN_DAG_DUMP=1).
