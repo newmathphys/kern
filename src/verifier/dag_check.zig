@@ -288,6 +288,39 @@ pub const DagCheck = struct {
         for (self.pool.argSlice(id)) |a| try self.opCensus(a, out);
     }
 
+    /// ШАГ 0 вехи mini_sat: РАЗМЕР DAG (уникальные NodeId, не дерево) и проверка,
+    /// что все `eq` внутри имеют БУЛЕВЫ аргументы (or_/not/and_/eq/ite/atom).
+    /// Нужно, чтобы задать бюджет Tseitin-кодера и убедиться, что внутри нет BV.
+    const DagStat = struct {
+        uniq: usize = 0,
+        eq_total: usize = 0,
+        eq_bool: usize = 0,
+        bv_inside: usize = 0,
+    };
+
+    fn dagStat(self: *DagCheck, id: NodeId, seen: *std.AutoHashMap(NodeId, void), st: *DagStat) !void {
+        if (seen.contains(id)) return;
+        try seen.put(id, {});
+        st.uniq += 1;
+        const nd = self.pool.node(id);
+        switch (nd.tag) {
+            .bvnot, .bvand, .bvor, .bvxor => st.bv_inside += 1,
+            .eq => {
+                st.eq_total += 1;
+                const ar = self.pool.argSlice(id);
+                if (ar.len == 2) {
+                    const ta = self.pool.node(ar[0]).tag;
+                    const tb = self.pool.node(ar[1]).tag;
+                    const bool_a = ta == .not or ta == .and_ or ta == .or_ or ta == .eq or ta == .ite or ta == .atom;
+                    const bool_b = tb == .not or tb == .and_ or tb == .or_ or tb == .eq or tb == .ite or tb == .atom;
+                    if (bool_a and bool_b) st.eq_bool += 1;
+                }
+            },
+            else => {},
+        }
+        for (self.pool.argSlice(id)) |c| try self.dagStat(c, seen, st);
+    }
+
     pub fn premOf(self: *const DagCheck, id: StepId) []const StepId {
         const s = self.steps.items[id];
         return self.prem.items[s.prem_start .. s.prem_start + s.prem_len];
@@ -3494,6 +3527,17 @@ pub fn runProof(
                         dbgPrint(" | vs {d}: {s}", .{ o, eq });
                     }
                 }
+            }
+            if (deep_ok and std.mem.eql(u8, st.rule, "def-axiom") and
+                @import("compat").envVar("KERN_DAGSIZE") != null)
+            {
+                var seen = std.AutoHashMap(NodeId, void).init(chk.alloc);
+                defer seen.deinit();
+                var dst = DagCheck.DagStat{};
+                try chk.dagStat(st.concl, &seen, &dst);
+                dbgPrint("\n     DAGSIZE sid={d} уникальных={d} eq={d} eq_булевых={d} BV-внутри={d}", .{
+                    i, dst.uniq, dst.eq_total, dst.eq_bool, dst.bv_inside,
+                });
             }
             if (deep_ok and std.mem.eql(u8, st.rule, "def-axiom") and
                 @import("compat").envVar("KERN_DAG_OPS") != null)
