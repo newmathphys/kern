@@ -1083,6 +1083,43 @@ pub const DagCheck = struct {
     }
 
     /// Разворачивание `and`/`or` в плоский список (АССОЦИАТИВНОСТЬ).
+    /// Одно AC-сравнение мультимножеств. `strip` — снимать ли `bvnot(bvnot(x))`
+    /// (второй проход; см. комментарий в AC-блоке semEq).
+    fn acMultisetEqual(self: *DagCheck, a: NodeId, b: NodeId, tag: dag.Tag, strip: bool) anyerror!bool {
+        var al = std.array_list.Managed(NodeId).init(self.alloc);
+        defer al.deinit();
+        var bl = std.array_list.Managed(NodeId).init(self.alloc);
+        defer bl.deinit();
+        try self.flattenACOpt(a, tag, &al, strip);
+        try self.flattenACOpt(b, tag, &bl, strip);
+        if (al.items.len != bl.items.len) return false;
+        const used = try self.alloc.alloc(bool, bl.items.len);
+        defer self.alloc.free(used);
+        @memset(used, false);
+        return self.matchAC(al.items, bl.items, used, 0);
+    }
+
+    /// `bvnot(bvnot(x)) -> x` рекурсивно. ЗВУЧНО: ¬¬x = x; одиночный `bvnot` НЕ снимаем.
+    fn stripNotNot(self: *DagCheck, n: NodeId) NodeId {
+        var cur = n;
+        while (self.pool.node(cur).tag == .bvnot) {
+            const a = self.pool.argSlice(cur);
+            if (a.len != 1 or self.pool.node(a[0]).tag != .bvnot) break;
+            const b = self.pool.argSlice(a[0]);
+            if (b.len != 1) break;
+            cur = b[0];
+        }
+        return cur;
+    }
+
+    /// Как `flattenAC`, но с опциональным снятием двойного отрицания.
+    fn flattenACOpt(self: *DagCheck, n: NodeId, tag: dag.Tag, out: *std.array_list.Managed(NodeId), strip: bool) anyerror!void {
+        const ns = if (strip) self.stripNotNot(n) else n;
+        if (self.pool.node(ns).tag == tag) {
+            for (self.pool.argSlice(ns)) |c| try self.flattenACOpt(c, tag, out, strip);
+        } else try out.append(n);
+    }
+
     fn flattenAC(self: *DagCheck, n: NodeId, tag: dag.Tag, out: *std.array_list.Managed(NodeId)) anyerror!void {
         if (self.pool.node(n).tag == tag) {
             for (self.pool.argSlice(n)) |c| try self.flattenAC(c, tag, out);
@@ -1337,20 +1374,21 @@ pub const DagCheck = struct {
         // без этого шаги 21/34/36/38 расходились чисто структурно.
         // ЗВУЧНО: и/или — булевы AC-операции; сравнение попарное с возвратом.
         if (na.tag == nb.tag and na.tag.isAc()) {  // and/or/xor/bvand/bvor/bvxor
-            var al = std.array_list.Managed(NodeId).init(self.alloc);
-            defer al.deinit();
-            var bl = std.array_list.Managed(NodeId).init(self.alloc);
-            defer bl.deinit();
-            try self.flattenAC(a, na.tag, &al);
-            try self.flattenAC(b, nb.tag, &bl);
-            if (al.items.len == bl.items.len) {
-                const used = try self.alloc.alloc(bool, bl.items.len);
-                defer self.alloc.free(used);
-                @memset(used, false);
-                return try self.matchAC(al.items, bl.items, used, 0);
-            }
+            // ДВЕ ПОПЫТКИ (замер sid=6240): (1) как есть — сохраняет ВСЕ текущие
+            // совпадения; (2) со снятием `bvnot(bvnot(x))` — даёт +1 шаг, но
+            // ломает один старый, если применить ВСЕГДА. Поэтому — по порядку.
+            if (try self.acMultisetEqual(a, b, na.tag, false)) return true;
+            if (try self.acMultisetEqual(a, b, na.tag, true)) return true;
             // КЛАУЗЫ РАЗНОЙ ДЛИНЫ (шаг 38): пара ¬(X≥0),¬(X≤0) ≡ ¬(X=0).
-            if (na.tag == .or_) return try self.matchOrMerge(al.items, bl.items);
+            if (na.tag == .or_) {
+                var al = std.array_list.Managed(NodeId).init(self.alloc);
+                defer al.deinit();
+                var bl = std.array_list.Managed(NodeId).init(self.alloc);
+                defer bl.deinit();
+                try self.flattenAC(a, na.tag, &al);
+                try self.flattenAC(b, nb.tag, &bl);
+                return try self.matchOrMerge(al.items, bl.items);
+            }
             return false;
         }
         // AC ДЛЯ `+` И `*` (шаги 34/36/38): суммы одной величины с РАЗНОЙ
@@ -4823,5 +4861,17 @@ test "MONO-AC: L=bvand(e,X,Y), R=bvand(e,A), посылка A=bvand(X,Y)" {
 
 test "MONO-AC-САБОТАЖ: без посылки A=bvand(X,Y) — НЕ доказано" {
     const t = "(monotonicity (rewrite (= c1 (bvand r3 s4)) (= c1 (bvand r3 s4))) (= (bvand e0 c1) (bvand e0 p1 q2)))";
+    try testing.expectEqual(DagCheck.Verdict.unverified, try urVerdict(t));
+}
+
+// ===== Двухпроходное AC-сравнение (strip=false -> strip=true) =====
+
+test "AC-ДВА-ПРОХОДА: bvand(a, bvnot(bvnot(bvand(x,y)))) = bvand(a,x,y)" {
+    const t = "(rewrite (= (bvand a1 (bvnot (bvnot (bvand x2 y3)))) (bvand a1 x2 y3)))";
+    try testing.expectEqual(DagCheck.Verdict.proven, try urVerdict(t));
+}
+
+test "AC-ДВА-ПРОХОДА-САБОТАЖ: одиночный bvnot НЕ снимается" {
+    const t = "(rewrite (= (bvand a1 (bvnot (bvand x2 y3))) (bvand a1 x2 y3)))";
     try testing.expectEqual(DagCheck.Verdict.unverified, try urVerdict(t));
 }
