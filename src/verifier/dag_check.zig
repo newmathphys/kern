@@ -2129,14 +2129,43 @@ pub const DagCheck = struct {
                     if (ar.len == 0) return false;
                     if (!v) {
                         for (ar) |c| if (!(try self.setValUP(&val, &queue, c, false))) return true;
-                    } else if (self.allChildrenAssigned(&val, ar, false)) return true;
+                    } else {
+                        // ЮНИТ ВПЕРЁД (найдено дампом sid=34): `or = true` при всех
+                        // детях, кроме одного, false -> ОСТАВШИЙСЯ = true.
+                        // ЗВУЧНО: это ровно правило дизъюнкции.
+                        if (self.allChildrenAssigned(&val, ar, false)) return true;
+                        if (try self.unitOrAnd(&val, &queue, ar, false, true)) return true;
+                    }
                 },
                 .and_ => {
                     const ar = self.pool.argSlice(id);
                     if (ar.len == 0) return false;
                     if (v) {
                         for (ar) |c| if (!(try self.setValUP(&val, &queue, c, true))) return true;
-                    } else if (self.allChildrenAssigned(&val, ar, true)) return true;
+                    } else {
+                        if (self.allChildrenAssigned(&val, ar, true)) return true;
+                        if (try self.unitOrAnd(&val, &queue, ar, true, false)) return true;
+                    }
+                },
+                // БУЛЕВ iff (найдено дампом sid=34): клауза содержит
+                // `not(eq(d, X))`; без этого правила распространение встаёт.
+                // ЗВУЧНО для булевых: (= A B) истинно ⇔ A и B равны. Аргументы
+                // получают значение ТОЛЬКО как булевы подформулы (val), поэтому
+                // `(= x 0)` над числами сюда не попадает.
+                .eq => {
+                    const ar = self.pool.argSlice(id);
+                    if (ar.len != 2) return false;
+                    const va = val.get(ar[0]);
+                    const vb = val.get(ar[1]);
+                    if (va != null and vb != null) {
+                        if ((va.? == vb.?) != v) return true; // iff нарушено -> конфликт
+                    } else if (va != null) {
+                        const want = if (v) va.? else !va.?;
+                        if (!(try self.setValUP(&val, &queue, ar[1], want))) return true;
+                    } else if (vb != null) {
+                        const want = if (v) vb.? else !vb.?;
+                        if (!(try self.setValUP(&val, &queue, ar[0], want))) return true;
+                    }
                 },
                 else => {},
             }
@@ -2156,6 +2185,29 @@ pub const DagCheck = struct {
                 if (nd2.tag == .and_ and !v2 and ar.len > 0 and self.allChildrenAssigned(&val, ar, true)) return true;
             }
             if (!changed) break;
+        }
+        return false;
+    }
+
+    /// ЮНИТ для n-арных or_/and_: если все дети, кроме одного, имеют значение
+    /// `all_but`, то оставшийся получает `last`. true — значит обнаружен КОНФЛИКТ
+    /// (все дети уже `all_but`, а сам узел требует обратного).
+    fn unitOrAnd(self: *DagCheck, val: *std.AutoHashMap(NodeId, bool), queue: *std.array_list.Managed(NodeId), ar: []const NodeId, all_but: bool, last: bool) !bool {
+        var unknown: ?NodeId = null;
+        var cnt: usize = 0;
+        var opposite = false;
+        for (ar) |c| {
+            if (val.get(c)) |cv| {
+                if (cv != all_but) opposite = true;
+            } else {
+                unknown = c;
+                cnt += 1;
+            }
+        }
+        if (opposite) return false; // уже есть ребёнок нужного значения -> правило не применимо
+        if (cnt == 0) return true; // все `all_but` -> конфликт
+        if (cnt == 1) {
+            if (!(try self.setValUP(val, queue, unknown.?, last))) return true;
         }
         return false;
     }
@@ -4625,4 +4677,22 @@ test "UR-ЮНИТЫ-ВЫВОД-САБОТАЖ: снятие литерала в�
     const t = "(unit-resolution (lemma (or p1 q2)) (lemma (not (or p1 r3))) p1)";
     // Правило оставляет p -> остаток {p,q} != q -> отказ (честная неполнота).
     try testing.expectEqual(DagCheck.Verdict.unverified, try urVerdict(t));
+}
+
+// ===== tautUP: БУЛЕВ iff (найдено дампом sid=34: not(eq(d, X))) =====
+
+const X7 = "(and p1 p2 p3 p4 p5 p6 p7)";
+const Y7 = "(and q1 q2 q3 q4 q5 q6 q7)";
+
+test "UP-IFF: X ∨ ¬d ∨ ¬(d = X) — тавтология (15 листьев -> путь UP)" {
+    const t = "(def-axiom (or " ++ X7 ++ " " ++ Y7 ++ " (not d1) (not (= d1 " ++ X7 ++ "))))";
+    try testing.expectEqual(DagCheck.Verdict.proven, try defaxV(t));
+}
+
+test "UP-IFF-САБОТАЖ: X ∨ Y ∨ ¬d ∨ ¬(d = Z) при Z вне клаузы — НЕ тавтология" {
+    // ВАЖНО: `¬d ∨ ¬(d = Y)` при положительном Y дало бы `Y ∨ ¬Y` — ЗАКОННАЯ
+    // тавтология (мой первый вариант саботажа был именно таким). Берём Z,
+    // которого в клаузе нет: при X=F, Y=F, d=T, Z=T получаем ложь.
+    const t = "(def-axiom (or " ++ X7 ++ " " ++ Y7 ++ " (not d1) (not (= d1 (and r1 r2 r3 r4 r5 r6 r7)))))";
+    try testing.expectEqual(DagCheck.Verdict.unverified, try defaxV(t));
 }
