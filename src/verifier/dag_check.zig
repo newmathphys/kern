@@ -3358,9 +3358,13 @@ pub fn runProof(
                 try chk.clauseLits(st.concl, &cl);
                 for (cl.items) |L| dbgPrint(" {d}", .{L});
                 dbgPrint("\n", .{});
+                const dsh: u8 = if (@import("compat").envVar("KERN_DAG_SH2")) |v|
+                    (std.fmt.parseInt(u8, v, 10) catch 1)
+                else
+                    1;
                 for (cl.items) |L| {
                     dbgPrint("       L={d} = ", .{L});
-                    chk.dumpNode(L, 1);
+                    chk.dumpNode(L, dsh);
                     dbgPrint("\n", .{});
                 }
                 for (chk.premOf(@intCast(i))) |pr| {
