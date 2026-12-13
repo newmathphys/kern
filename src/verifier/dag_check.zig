@@ -1848,6 +1848,46 @@ pub const DagCheck = struct {
         return false;
     }
 
+    /// AC-СРАВНЕНИЕ С ПОДСТАНОВКОЙ ПОСЫЛОК (дамп sid=6237 a8):
+    /// L=`bvand(e,X,Y)`, R=`bvand(e,A)`, посылка `A=bvand(X,Y)`.
+    /// Плоское сравнение позиций падало на АРНОСТИ (3 vs 2); здесь R
+    /// раскрывается посылкой и сплющивается по тому же AC-тегу.
+    /// ЗВУЧНО: подставляем РАВНОЕ (semEq) и сравниваем мультимножества.
+    fn monoAcSubst(self: *DagCheck, l: NodeId, r: NodeId, prem: []const StepId) anyerror!bool {
+        const tl = self.pool.node(l).tag;
+        if (tl != self.pool.node(r).tag or !tl.isAc()) return false;
+        var al = std.array_list.Managed(NodeId).init(self.alloc);
+        defer al.deinit();
+        try self.flattenAC(l, tl, &al);
+        var bl = std.array_list.Managed(NodeId).init(self.alloc);
+        defer bl.deinit();
+        try self.flattenAC(r, tl, &bl);
+        var ex = std.array_list.Managed(NodeId).init(self.alloc);
+        defer ex.deinit();
+        for (bl.items) |b| {
+            var done = false;
+            for (prem) |p| {
+                const e = self.asEq(self.conclOf(p)) orelse continue;
+                if (try self.semEq(e.l, b)) {
+                    try self.flattenAC(e.r, tl, &ex);
+                    done = true;
+                    break;
+                }
+                if (try self.semEq(e.r, b)) {
+                    try self.flattenAC(e.l, tl, &ex);
+                    done = true;
+                    break;
+                }
+            }
+            if (!done) try ex.append(b);
+        }
+        if (al.items.len != ex.items.len) return false;
+        const used = try self.alloc.alloc(bool, ex.items.len);
+        defer self.alloc.free(used);
+        @memset(used, false);
+        return self.matchAC(al.items, ex.items, used, 0);
+    }
+
     fn checkMono(self: *DagCheck, sid: StepId) anyerror!Verdict {
         const st = self.steps.items[sid];
         const c = self.asEq(st.concl) orelse return .unverified;
@@ -1855,6 +1895,10 @@ pub const DagCheck = struct {
         // МОНОТОННОСТЬ С ПУСТЫМ КОНТЕКСТОМ (шаг 2 IEEE-754): если посылка УЖЕ
         // утверждает то же равенство, заключение следует непосредственно.
         // ЗВУЧНО: это повтор посылки, а не обобщение.
+        // AC-СПЛЮЩИВАНИЕ + ПОДСТАНОВКА ПОСЫЛОК (дамп sid=6237): арности L и R
+        // могут отличаться из-за вложенных AC-операций (bvand/bvor).
+        if (try self.monoAcSubst(c.l, c.r, self.premOf(sid))) return .proven;
+        if (try self.monoAcSubst(c.r, c.l, self.premOf(sid))) return .proven;
         for (self.premOf(sid)) |p| {
             const e = self.asEq(self.conclOf(p)) orelse continue;
             if ((try self.semEq(e.l, c.l)) and (try self.semEq(e.r, c.r))) return .proven;
@@ -3430,9 +3474,19 @@ pub fn runProof(
                 for (chk.premOf(@intCast(i))) |pr| {
                     if (!proven[pr]) bad_rule = chk.step(pr).rule;
                 }
-                dbgPrint("   MONO sid={d} root={s} src={s}\n", .{
+                dbgPrint("   MONO sid={d} root={s} src={s}", .{
                     i, if (bad_rule.len == 0) "ДА" else "НЕТ", if (bad_rule.len == 0) "-" else bad_rule,
                 });
+                if (@import("compat").envVar("KERN_DAG_SH2")) |vsh| {
+                    const dd = std.fmt.parseInt(u8, vsh, 10) catch 2;
+                    dbgPrint("\n     concl=", .{});
+                    chk.dumpNode(st.concl, dd);
+                    for (chk.premOf(@intCast(i))) |pr| {
+                        dbgPrint("\n     prem{d} {s} =", .{ pr, chk.step(pr).rule });
+                        chk.dumpNode(chk.step(pr).concl, dd);
+                    }
+                }
+                dbgPrint("\n", .{});
             }
             // th-lemma: показать заключение и посылки в развёртке
             if (deep_ok and std.mem.eql(u8, st.rule, "th-lemma")) {
@@ -4758,4 +4812,16 @@ test "UP-SPLIT: ¬(A=B) ∨ (A∧B) ∨ (¬A∧¬B) — тавтология (н
 test "UP-SPLIT-САБОТАЖ: ¬(A=B) ∨ (A∧B) — НЕ тавтология (ветвь A=F,B=F)" {
     const t = "(def-axiom (or (not (= a1 b2)) (and a1 b2)))";
     try testing.expectEqual(DagCheck.Verdict.unverified, try defaxV(t));
+}
+
+// ===== checkMono: AC-сплющивание + подстановка посылок (sid=6237) =====
+
+test "MONO-AC: L=bvand(e,X,Y), R=bvand(e,A), посылка A=bvand(X,Y)" {
+    const t = "(monotonicity (rewrite (= c1 (bvand p1 q2)) (= c1 (bvand p1 q2))) (= (bvand e0 c1) (bvand e0 p1 q2)))";
+    try testing.expectEqual(DagCheck.Verdict.proven, try urVerdict(t));
+}
+
+test "MONO-AC-САБОТАЖ: без посылки A=bvand(X,Y) — НЕ доказано" {
+    const t = "(monotonicity (rewrite (= c1 (bvand r3 s4)) (= c1 (bvand r3 s4))) (= (bvand e0 c1) (bvand e0 p1 q2)))";
+    try testing.expectEqual(DagCheck.Verdict.unverified, try urVerdict(t));
 }
