@@ -2154,6 +2154,11 @@ pub const DagCheck = struct {
                 // `(= x 0)` над числами сюда не попадает.
                 .eq => {
                     const ar = self.pool.argSlice(id);
+                    if (@import("compat").envVar("KERN_UPDEBUG") != null) {
+                        dbgPrint("  [EQ] id={d} v={} va={?} vb={?} args={d}\n", .{
+                            id, v, val.get(ar[0]), if (ar.len > 1) val.get(ar[1]) else null, ar.len,
+                        });
+                    }
                     if (ar.len != 2) return false;
                     const va = val.get(ar[0]);
                     const vb = val.get(ar[1]);
@@ -4695,4 +4700,9 @@ test "UP-IFF-САБОТАЖ: X ∨ Y ∨ ¬d ∨ ¬(d = Z) при Z вне кл�
     // которого в клаузе нет: при X=F, Y=F, d=T, Z=T получаем ложь.
     const t = "(def-axiom (or " ++ X7 ++ " " ++ Y7 ++ " (not d1) (not (= d1 (and r1 r2 r3 r4 r5 r6 r7)))))";
     try testing.expectEqual(DagCheck.Verdict.unverified, try defaxV(t));
+}
+
+test "UP-IFF-ПОЛОЖИТЕЛЬНЫЙ: d ∨ X ∨ Y ∨ (d = (X∨Y)) — тавтология" {
+    const t = "(def-axiom (or d1 " ++ X7 ++ " " ++ Y7 ++ " (= d1 (or " ++ X7 ++ " " ++ Y7 ++ "))))";
+    try testing.expectEqual(DagCheck.Verdict.proven, try defaxV(t));
 }
