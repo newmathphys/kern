@@ -2563,7 +2563,13 @@ pub const DagCheck = struct {
             return .unverified;
         }
         if (try self.tautology(concl, null)) return .proven;
-        return self.rupStep(sid);
+        if (try self.rupStep(sid) == .proven) return .proven;
+        // ФОЛБЭК mini_sat (Tseitin по NodeId + DPLL). ЗВУЧНО: принимаем ТОЛЬКО
+        // `tautology` (UNSAT отрицания); `over_budget` -> отказ.
+        var ms = mini_sat.MiniSat.init(self.alloc, self.pool);
+        defer ms.deinit();
+        if (try ms.isTautology(concl) == .tautology) return .proven;
+        return .unverified;
     }
 
     // ===== РАЗРЯДКА ГИПОТЕЗ (open_hyps) =====
@@ -4918,4 +4924,47 @@ test "AC-ДВА-ПРОХОДА: bvand(a, bvnot(bvnot(bvand(x,y)))) = bvand(a,x,y
 test "AC-ДВА-ПРОХОДА-САБОТАЖ: одиночный bvnot НЕ снимается" {
     const t = "(rewrite (= (bvand a1 (bvnot (bvand x2 y3))) (bvand a1 x2 y3)))";
     try testing.expectEqual(DagCheck.Verdict.unverified, try urVerdict(t));
+}
+
+// ================== mini_sat: 5 ОБЯЗАТЕЛЬНЫХ САБОТАЖ-ТЕСТОВ ==================
+const mini_sat = @import("mini_sat.zig");
+
+fn miniSatVerdict(t: []const u8) !mini_sat.Verdict {
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = t;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(t);
+    try chk.initMarks();
+    const concl = chk.step(@intCast(chk.stepCount() - 1)).concl;
+    var ms = mini_sat.MiniSat.init(testing.allocator, &pool);
+    defer ms.deinit();
+    return ms.isTautology(concl);
+}
+
+test "SAT-1: (or p1..p15) — НЕ тавтология" {
+    const t = "(def-axiom (or p1 p2 p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 p14 p15))";
+    try testing.expectEqual(mini_sat.Verdict.not_tautology, try miniSatVerdict(t));
+}
+
+test "SAT-2: (or p1 (not p2) p3..p15) — НЕ тавтология" {
+    const t = "(def-axiom (or p1 (not p2) p3 p4 p5 p6 p7 p8 p9 p10 p11 p12 p13 p14 p15))";
+    try testing.expectEqual(mini_sat.Verdict.not_tautology, try miniSatVerdict(t));
+}
+
+test "SAT-3: (not (= a b)) (and a b) — НЕ тавтология (ветвь A=F,B=F)" {
+    const t = "(def-axiom (or (not (= a1 b2)) (and a1 b2)))";
+    try testing.expectEqual(mini_sat.Verdict.not_tautology, try miniSatVerdict(t));
+}
+
+test "SAT-4: (= x y) (or (= y z) (= x z)) — НЕ тавтология (iff над НЕбулевыми)" {
+    // ЗВУЧНОСТЬ: если бы eq кодировался как iff всегда, это стало бы «тавтологией».
+    const t = "(def-axiom (or (= x1 y2) (= y2 z3) (= x1 z3)))";
+    try testing.expectEqual(mini_sat.Verdict.not_tautology, try miniSatVerdict(t));
+}
+
+test "SAT-5: реальная форма sid=45 — ТАВТОЛОГИЯ" {
+    const t = "(def-axiom (or d1 " ++ X7 ++ " " ++ Y7 ++ " (= d1 (or " ++ X7 ++ " " ++ Y7 ++ "))))";
+    try testing.expectEqual(mini_sat.Verdict.tautology, try miniSatVerdict(t));
 }
