@@ -1430,9 +1430,13 @@ pub const DagCheck = struct {
         if (na.tag == .other and nb.tag == .other) {
             const aa = self.pool.argSlice(a);
             const ba = self.pool.argSlice(b);
-            if (aa.len >= 3 and aa.len == ba.len and aa[0] == ba[0]) {
+            if (aa.len >= 3 and ba.len >= 3 and aa[0] == ba[0]) {
                 const opn = self.pool.nameOf(aa[0]);
-                if (std.mem.eql(u8, opn, "+") or std.mem.eql(u8, opn, "*")) {
+                // bvadd/bvmul — АССОЦИАТИВНЫ и коммутативны (дамп sid=7119:
+                // L=bvadd(C0,C1,C2), R=bvadd(C0,bvadd(C1,C2))). ЗВУЧНО для BV
+                // фиксированной разрядности; за границей ширины — как у Z3.
+                if (std.mem.eql(u8, opn, "+") or std.mem.eql(u8, opn, "*") or
+                    std.mem.eql(u8, opn, "bvadd") or std.mem.eql(u8, opn, "bvmul")) {
                     var al = std.array_list.Managed(NodeId).init(self.alloc);
                     defer al.deinit();
                     var bl = std.array_list.Managed(NodeId).init(self.alloc);
