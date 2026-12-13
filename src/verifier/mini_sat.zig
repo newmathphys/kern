@@ -23,6 +23,8 @@ pub const MiniSat = struct {
     alloc: std.mem.Allocator,
     pool: *dag.DagPool,
     var_of: std.AutoHashMap(dag.NodeId, u32),
+    /// Уже закодированные узлы (МЕМОИЗАЦИЯ: без неё клаузы дублируются!).
+    done: std.AutoHashMap(dag.NodeId, void),
     nvars: usize = 0,
     lits: std.array_list.Managed(i32),
     bounds: std.array_list.Managed(usize),
@@ -33,12 +35,17 @@ pub const MiniSat = struct {
     max_conflicts: usize = 100_000,
     conflicts: usize = 0,
     over: bool = false,
+    /// Причина бюджета (для прибора): 0=нет, 1=vars, 2=clauses, 3=conflicts.
+    over_why: u8 = 0,
+    /// Сколько `eq` оставлено НЕПРОЗРАЧНЫМ (страховка звучности сработала).
+    opaque_eq: usize = 0,
 
     pub fn init(alloc: std.mem.Allocator, pool: *dag.DagPool) MiniSat {
         return .{
             .alloc = alloc,
             .pool = pool,
             .var_of = std.AutoHashMap(dag.NodeId, u32).init(alloc),
+            .done = std.AutoHashMap(dag.NodeId, void).init(alloc),
             .lits = std.array_list.Managed(i32).init(alloc),
             .bounds = std.array_list.Managed(usize).init(alloc),
             .assign = std.array_list.Managed(i8).init(alloc),
@@ -48,19 +55,21 @@ pub const MiniSat = struct {
 
     pub fn deinit(self: *MiniSat) void {
         self.var_of.deinit();
+        self.done.deinit();
         self.lits.deinit();
         self.bounds.deinit();
         self.assign.deinit();
         self.trail.deinit();
     }
 
-    fn clauseCount(self: *const MiniSat) usize {
+    pub fn clauseCount(self: *const MiniSat) usize {
         return self.bounds.items.len;
     }
 
     fn addClause(self: *MiniSat, cl: []const i32) !void {
         if (self.clauseCount() >= self.max_clauses) {
             self.over = true;
+            self.over_why = 2;
             return;
         }
         try self.lits.appendSlice(cl);
@@ -71,6 +80,7 @@ pub const MiniSat = struct {
         if (self.var_of.get(id)) |v| return v;
         if (self.nvars >= self.max_vars) {
             self.over = true;
+            self.over_why = 1;
             return null;
         }
         const v: u32 = @intCast(self.nvars);
@@ -102,6 +112,9 @@ pub const MiniSat = struct {
 
     /// Литерал узла + Цейтин-клаузы. null — бюджет.
     fn encode(self: *MiniSat, id: dag.NodeId) anyerror!?i32 {
+        // МЕМОИЗАЦИЯ: повторный вызов НЕ должен дублировать клаузы (иначе 28
+        // переменных дают >2048 клауз — измерено прибором SATV, why=2).
+        if (self.pool.node(id).tag != .not and self.done.contains(id)) return try self.litOf(id);
         if (self.isConst(id)) {
             const v = (try self.varFor(id)) orelse return null;
             const lit: i32 = @as(i32, @intCast(v)) + 1;
@@ -114,7 +127,11 @@ pub const MiniSat = struct {
         }
         const nd = self.pool.node(id);
         switch (nd.tag) {
-            .atom, .other => return try self.litOf(id),
+            .atom, .other => {
+                const l = try self.litOf(id);
+                try self.done.put(id, {});
+                return l;
+            },
             .not => {
                 const c = self.pool.argSlice(id);
                 if (c.len != 1) return null;
@@ -146,13 +163,19 @@ pub const MiniSat = struct {
                     try cl.append(if (nd.tag == .or_) l else -l);
                 }
                 try self.addClause(cl.items);
+                try self.done.put(id, {});
                 return vlit;
             },
             .eq => {
                 const c = self.pool.argSlice(id);
                 if (c.len != 2) return try self.litOf(id);
                 // ЗВУЧНОСТЬ: iff только при явном булевом узле с одной из сторон.
-                if (!self.isBoolNode(c[0]) and !self.isBoolNode(c[1])) return try self.litOf(id);
+                if (!self.isBoolNode(c[0]) and !self.isBoolNode(c[1])) {
+                    self.opaque_eq += 1;
+                    const l = try self.litOf(id);
+                    try self.done.put(id, {});
+                    return l;
+                }
                 const a = (try self.encode(c[0])) orelse return null;
                 const b = (try self.encode(c[1])) orelse return null;
                 const v = (try self.varFor(id)) orelse return null;
@@ -161,6 +184,7 @@ pub const MiniSat = struct {
                 try self.addClause(&.{ -vlit, a, -b });
                 try self.addClause(&.{ vlit, -a, -b });
                 try self.addClause(&.{ vlit, a, b });
+                try self.done.put(id, {});
                 return vlit;
             },
             else => return try self.litOf(id),
@@ -186,6 +210,7 @@ pub const MiniSat = struct {
     fn search(self: *MiniSat) anyerror!bool {
         if (self.conflicts >= self.max_conflicts) {
             self.over = true;
+            self.over_why = 3;
             return false;
         }
         switch (try self.propagate()) {

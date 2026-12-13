@@ -3534,6 +3534,17 @@ pub fn runProof(
                     }
                 }
             }
+            // ВЕРДИКТ mini_sat по каждому непроверенному def-axiom (KERN_SATV).
+            if (deep_ok and std.mem.eql(u8, st.rule, "def-axiom") and
+                @import("compat").envVar("KERN_SATV") != null)
+            {
+                var ms2 = mini_sat.MiniSat.init(chk.alloc, chk.pool);
+                defer ms2.deinit();
+                const vd = try ms2.isTautology(st.concl);
+                dbgPrint("\n     SATV sid={d} вердикт={s} why={d} opaque_eq={d} vars={d} clauses={d}", .{
+                    i, @tagName(vd), ms2.over_why, ms2.opaque_eq, ms2.nvars, ms2.clauseCount(),
+                });
+            }
             if (deep_ok and std.mem.eql(u8, st.rule, "def-axiom") and
                 @import("compat").envVar("KERN_DAGSIZE") != null)
             {
