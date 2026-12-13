@@ -1963,6 +1963,58 @@ pub const DagCheck = struct {
         return self.matchAC(al.items, ex.items, used, 0);
     }
 
+    /// РЕКУРСИВНОЕ сравнение с ПОДСТАНОВКОЙ посылок (дамп sid=7120): `checkMono`
+    /// умел только одноуровневую замену и не спускался внутрь `distinct`.
+    /// ЗВУЧНО: на каждом шаге либо тождество, либо ЗАМЕНА РАВНОГО (из посылок),
+    /// либо конгруэнция по тегу; AC-теги сравниваются как мультимножества.
+    fn monoCmp(self: *DagCheck, a: NodeId, b: NodeId, subst: *std.AutoHashMap(NodeId, NodeId), depth: u8) anyerror!bool {
+        if (depth == 0) return false;
+        if (a == b) return true;
+        if (subst.get(a)) |x| {
+            if (x == b) return true;
+            if (try self.monoCmp(x, b, subst, depth - 1)) return true;
+        }
+        if (subst.get(b)) |x| {
+            if (x == a) return true;
+            if (try self.monoCmp(a, x, subst, depth - 1)) return true;
+        }
+        const na = self.pool.node(a);
+        const nb = self.pool.node(b);
+        if (na.tag != nb.tag) return false;
+        if (na.tag.isAc()) {
+            var al = std.array_list.Managed(NodeId).init(self.alloc);
+            defer al.deinit();
+            var bl = std.array_list.Managed(NodeId).init(self.alloc);
+            defer bl.deinit();
+            try self.flattenACOpt(a, na.tag, &al, false);
+            try self.flattenACOpt(b, nb.tag, &bl, false);
+            if (al.items.len != bl.items.len) return false;
+            const used = try self.alloc.alloc(bool, bl.items.len);
+            defer self.alloc.free(used);
+            @memset(used, false);
+            return self.monoMatch(al.items, bl.items, used, subst, depth - 1, 0);
+        }
+        const xa = self.pool.argSlice(a);
+        const xb = self.pool.argSlice(b);
+        if (xa.len != xb.len or xa.len == 0) return false;
+        for (xa, xb) |u, v| {
+            if (!(try self.monoCmp(u, v, subst, depth - 1))) return false;
+        }
+        return true;
+    }
+
+    fn monoMatch(self: *DagCheck, al: []const NodeId, bl: []const NodeId, used: []bool, subst: *std.AutoHashMap(NodeId, NodeId), depth: u8, i: usize) anyerror!bool {
+        if (i >= al.len) return true;
+        for (bl, 0..) |b, j| {
+            if (used[j]) continue;
+            if (!(try self.monoCmp(al[i], b, subst, depth))) continue;
+            used[j] = true;
+            if (try self.monoMatch(al, bl, used, subst, depth, i + 1)) return true;
+            used[j] = false;
+        }
+        return false;
+    }
+
     fn checkMono(self: *DagCheck, sid: StepId) anyerror!Verdict {
         const st = self.steps.items[sid];
         const c = self.asEq(st.concl) orelse return .unverified;
@@ -2000,6 +2052,8 @@ pub const DagCheck = struct {
             try subst.put(e.r, e.l);
         }
 
+        // РЕКУРСИВНОЕ сравнение с подстановкой (дамп sid=7120).
+        if (try self.monoCmp(c.l, c.r, &subst, 16)) return .proven;
         var used = try self.alloc.alloc(bool, ra.len);
         defer self.alloc.free(used);
         @memset(used, false);
@@ -4982,4 +5036,16 @@ test "SAT-4: (= x y) (or (= y z) (= x z)) — НЕ тавтология (iff н�
 test "SAT-5: реальная форма sid=45 — ТАВТОЛОГИЯ" {
     const t = "(def-axiom (or d1 " ++ X7 ++ " " ++ Y7 ++ " (= d1 (or " ++ X7 ++ " " ++ Y7 ++ "))))";
     try testing.expectEqual(mini_sat.Verdict.tautology, try miniSatVerdict(t));
+}
+
+// ===== AC: bvsub НЕ входит (саботаж на будущие правки) =====
+
+test "AC-САБОТАЖ: bvsub НЕ ассоциативен — bvsub(a,bvsub(b,c)) != bvsub(a,b,c)" {
+    const t = "(rewrite (= (bvsub a1 (bvsub b2 c3)) (bvsub a1 b2 c3)))";
+    try testing.expectEqual(DagCheck.Verdict.unverified, try urVerdict(t));
+}
+
+test "AC-САБОТАЖ-2: bvadd ассоциативен — bvadd(a,bvadd(b,c)) = bvadd(a,b,c)" {
+    const t = "(rewrite (= (bvadd a1 (bvadd b2 c3)) (bvadd a1 b2 c3)))";
+    try testing.expectEqual(DagCheck.Verdict.proven, try urVerdict(t));
 }
