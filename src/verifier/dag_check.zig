@@ -2706,6 +2706,19 @@ pub const DagCheck = struct {
                                 discharged = true;
                             }
                         }
+                        if (@import("compat").envVar("KERN_H0") != null and b == 0 and !discharged) {
+                            dbgPrint("\n  [H0] lemma sid={d} concl=", .{i});
+                            self.dumpNode(self.steps.items[i].concl, 2);
+                            dbgPrint("\n  [H0] hyp#0 concl=", .{});
+                            self.dumpNode(h_node, 2);
+                            dbgPrint("\n  [H0] литералы C:", .{});
+                            for (lits.items) |L| {
+                                dbgPrint(" ", .{});
+                                self.dumpNode(L, 2);
+                            }
+                            dbgPrint("", .{});
+                            dbgPrint("\n", .{});
+                        }
                         if (discharged) masks[base + w] &= ~(@as(u64, 1) << bit);
                     }
                 }
