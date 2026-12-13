@@ -2719,12 +2719,59 @@ pub const DagCheck = struct {
                             dbgPrint("", .{});
                             dbgPrint("\n", .{});
                         }
+                        // СПЛЮЩИВАНИЕ or В ПУЛЕ (трасса hyp#0, lemma sid=50):
+                        // ¬H = or(l1…lk) лежит в C РАЗОБРАННЫМ на литералы, и
+                        // точного узла or(l1…lk) в C НЕТ. ЗВУЧНО: `or` — AC, поэтому
+                        // «все li присутствуют среди литералов C» равносильно
+                        // «¬H входит в C дизъюнктом».
+                        if (!discharged and hn.tag == .not) {
+                            const inneg = self.pool.argSlice(h_node)[0];
+                            if (self.pool.node(inneg).tag == .or_) {
+                                const need = self.pool.argSlice(inneg);
+                                var all = need.len > 0;
+                                for (need) |needn| {
+                                    var hit = false;
+                                    for (lits.items) |L| {
+                                        if (L == needn or try self.semEq(L, needn)) {
+                                            hit = true;
+                                            break;
+                                        }
+                                    }
+                                    if (!hit) {
+                                        all = false;
+                                        break;
+                                    }
+                                }
+                                if (all) discharged = true;
+                            }
+                        }
                         if (discharged) masks[base + w] &= ~(@as(u64, 1) << bit);
                     }
                 }
             }
         }
         const root = self.rootStep() orelse @as(StepId, @intCast(n - 1));
+        // ЦЕПОЧКА БИТА 0 (KERN_H0CHAIN): как гипотеза шага 0 доходит до корня.
+        if (@import("compat").envVar("KERN_H0CHAIN") != null) {
+            var cur: StepId = root;
+            var guard: usize = 0;
+            dbgPrint("  [CHAIN] root={d}:", .{root});
+            while (guard < 300) : (guard += 1) {
+                dbgPrint(" {d}:{s}", .{ cur, self.steps.items[cur].rule });
+                if (cur == 0) break;
+                var next: ?StepId = null;
+                for (self.premOf(cur)) |pr| {
+                    if ((masks[@as(usize, pr) * words] & 1) != 0) {
+                        next = pr;
+                        break;
+                    }
+                }
+                const nx = next orelse break;
+                cur = nx;
+            }
+            dbgPrint("", .{});
+            dbgPrint("\n", .{});
+        }
         const rb = @as(usize, root) * words;
         for (0..words) |w| {
             if (masks[rb + w] == 0) continue;
