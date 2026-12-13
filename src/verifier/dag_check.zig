@@ -2660,6 +2660,7 @@ pub const DagCheck = struct {
         const masks = try self.alloc.alloc(u64, n * words);
         defer self.alloc.free(masks);
         @memset(masks, 0);
+        var miss_first_done: bool = false;
         for (0..n) |i| {
             const base = i * words;
             for (self.premOf(@intCast(i))) |pr| {
@@ -2729,6 +2730,7 @@ pub const DagCheck = struct {
                             if (self.pool.node(inneg).tag == .or_) {
                                 const need = self.pool.argSlice(inneg);
                                 var all = need.len > 0;
+                                var miss: ?NodeId = null;
                                 for (need) |needn| {
                                     var hit = false;
                                     for (lits.items) |L| {
@@ -2739,10 +2741,28 @@ pub const DagCheck = struct {
                                     }
                                     if (!hit) {
                                         all = false;
+                                        miss = needn;
                                         break;
                                     }
                                 }
                                 if (all) discharged = true;
+                                // ПЕРВЫЙ ПРОМАХ (минимальный sid): какой литерал ¬H не найден.
+                                if (!all) {
+                                    if (!miss_first_done and @import("compat").envVar("KERN_MISS") != null) {
+                                        miss_first_done = true;
+                                        dbgPrint("\n  [H0-MISS] первая lemma sid={d} concl=", .{i});
+                                        self.dumpNode(self.steps.items[i].concl, 1);
+                                        dbgPrint("\n  [H0-MISS] need=", .{});
+                                        self.dumpNode(miss.?, 2);
+                                        dbgPrint("\n  [H0-MISS] литералы C:", .{});
+                                        for (lits.items) |L| {
+                                            dbgPrint(" ", .{});
+                                            self.dumpNode(L, 1);
+                                        }
+                                        dbgPrint("", .{});
+                                        dbgPrint("\n", .{});
+                                    }
+                                }
                             }
                         }
                         if (discharged) masks[base + w] &= ~(@as(u64, 1) << bit);
@@ -3861,6 +3881,48 @@ pub fn runProof(
 
 
 const testing = std.testing;
+
+test "ГИПОТЕЗЫ > 64: 70 разряженных -> dischargedRoot true (граница второго слова u64)" {
+    var buf = std.array_list.Managed(u8).init(testing.allocator);
+    defer buf.deinit();
+    try buf.appendSlice("(lemma ");
+    for (0..70) |i| {
+        var tmp: [96]u8 = undefined;
+        try buf.appendSlice(try std.fmt.bufPrint(&tmp, "(lemma (hypothesis p{d}) (or (not p{d}) p{d})) ", .{ i, i, i }));
+    }
+    try buf.appendSlice("(or p0 q1))");
+    var pool = DagPool.init(testing.allocator);
+    pool.text = buf.items;
+    defer pool.deinit();
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(buf.items);
+    try testing.expect(try chk.dischargedRoot());
+}
+
+test "ГИПОТЕЗЫ > 64: гипотеза #68 (второе слово) НЕ разряжена -> отказа" {
+    var buf = std.array_list.Managed(u8).init(testing.allocator);
+    defer buf.deinit();
+    try buf.appendSlice("(lemma ");
+    for (0..70) |i| {
+        if (i == 68) {
+            // САБОТАЖ: заключение НЕ содержит ¬H -> бит 68 (второе слово) остаётся открыт.
+            var tmp: [96]u8 = undefined;
+            try buf.appendSlice(try std.fmt.bufPrint(&tmp, "(lemma (hypothesis p{d}) (or q98 p68)) ", .{i}));
+        } else {
+            var tmp: [96]u8 = undefined;
+        try buf.appendSlice(try std.fmt.bufPrint(&tmp, "(lemma (hypothesis p{d}) (or (not p{d}) p{d})) ", .{ i, i, i }));
+        }
+    }
+    try buf.appendSlice("(or p0 q1))");
+    var pool = DagPool.init(testing.allocator);
+    pool.text = buf.items;
+    defer pool.deinit();
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(buf.items);
+    try testing.expect(!try chk.dischargedRoot());
+}
 
 test "STEP: @x резолвится в запись шага, посылка и заключение на месте" {
     const text = "(lemma (hypothesis p1) (or p1 q2))";
