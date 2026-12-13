@@ -3425,12 +3425,14 @@ pub fn runProof(
                 dbgPrint("", .{});
             }
             if (deep_ok and std.mem.eql(u8, st.rule, "monotonicity")) {
-                dbgPrint("   MONO concl=", .{});
-                chk.dumpNode(st.concl, 5);
+                // КОРНЕВОЙ или КАСКАДНЫЙ + правило непроверенной посылки.
+                var bad_rule: []const u8 = "";
                 for (chk.premOf(@intCast(i))) |pr| {
-                    dbgPrint(" | prem{d}=", .{pr});
-                    chk.dumpNode(chk.step(pr).concl, 5);
+                    if (!proven[pr]) bad_rule = chk.step(pr).rule;
                 }
+                dbgPrint("   MONO sid={d} root={s} src={s}\n", .{
+                    i, if (bad_rule.len == 0) "ДА" else "НЕТ", if (bad_rule.len == 0) "-" else bad_rule,
+                });
             }
             // th-lemma: показать заключение и посылки в развёртке
             if (deep_ok and std.mem.eql(u8, st.rule, "th-lemma")) {
