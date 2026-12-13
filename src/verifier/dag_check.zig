@@ -2639,98 +2639,97 @@ pub const DagCheck = struct {
     pub fn dischargedRoot(self: *DagCheck) !bool {
         const n = self.steps.items.len;
         if (n == 0) return false;
-        const masks = try self.alloc.alloc(u64, n);
-        defer self.alloc.free(masks);
-        var hyp_steps = try self.alloc.alloc(StepId, 64);
-        defer self.alloc.free(hyp_steps);
+        // ГИПОТЕЗЫ: до n штук (в a8 их 446 — старый u64-потолок 64 давал ЛОЖНЫЙ
+        // отказ «непогашенных гипотез 1», хотя маски были нулевые).
+        const hyp_arr = try self.alloc.alloc(StepId, n);
+        defer self.alloc.free(hyp_arr);
+        const hyp_ord = try self.alloc.alloc(u32, n);
+        defer self.alloc.free(hyp_ord);
+        @memset(hyp_ord, std.math.maxInt(u32));
         var hyp_count: usize = 0;
         for (0..n) |i| {
             if (std.mem.eql(u8, self.steps.items[i].rule, "hypothesis")) {
-                if (hyp_count >= 64) return false; // слишком много — не разряжаем
-                hyp_steps[hyp_count] = @intCast(i);
+                hyp_arr[hyp_count] = @intCast(i);
+                hyp_ord[i] = @intCast(hyp_count);
                 hyp_count += 1;
             }
         }
+        const words: usize = if (hyp_count == 0) 1 else (hyp_count + 63) / 64;
+        // ПЛОСКИЙ БУФЕР: n * words (для a8 ~15 000*7*8 = 840 КБ), без вложенных
+        // массивов — лучше по кэшу и без риска утечек.
+        const masks = try self.alloc.alloc(u64, n * words);
+        defer self.alloc.free(masks);
+        @memset(masks, 0);
         for (0..n) |i| {
-            var m: u64 = 0;
-            for (self.premOf(@intCast(i))) |pr| m |= masks[pr];
-            for (hyp_steps[0..hyp_count], 0..) |hs, b| {
-                if (hs == @as(StepId, @intCast(i))) m |= (@as(u64, 1) << @intCast(b));
+            const base = i * words;
+            for (self.premOf(@intCast(i))) |pr| {
+                const pb = @as(usize, pr) * words;
+                for (0..words) |w| masks[base + w] |= masks[pb + w];
             }
-            if (std.mem.eql(u8, self.steps.items[i].rule, "lemma") and m != 0) {
+            if (hyp_ord[i] != std.math.maxInt(u32)) {
+                const b = hyp_ord[i];
+                masks[base + (b / 64)] |= (@as(u64, 1) << @intCast(b % 64));
+            }
+            if (std.mem.eql(u8, self.steps.items[i].rule, "lemma")) {
                 var lits = std.array_list.Managed(NodeId).init(self.alloc);
                 defer lits.deinit();
                 try self.clauseLits(self.steps.items[i].concl, &lits);
-                var bits = m;
-                while (bits != 0) {
-                    const b: u6 = @intCast(@ctz(bits));
-                    bits &= bits - 1;
-                    const h = hyp_steps[b];
-                    // БАГ (найден дампом): здесь сравнивался StepId `h` с NodeId литерала
-                    // заключения. Разрядка обязана сравнивать УЗЕЛ заключения гипотезы
-                    // `self.steps.items[h].concl` с литералами, а не номер шага.
-                    const h_node = self.steps.items[h].concl;
-                    const hn = self.pool.node(h_node);
-                    var discharged = false;
-                    for (lits.items) |L| {
-                        const nd = self.pool.node(L);
-                        if (nd.tag == .not and self.pool.argSlice(L)[0] == h_node) {
-                            discharged = true;
-                            break;
-                        }
-                        if (hn.tag == .not and self.pool.argSlice(h_node)[0] == L) {
-                            discharged = true;
-                            break;
-                        }
-                    }
-                    // ЗАКЛЮЧЕНИЕ ЦЕЛИКОМ (не только его литералы). БАГ (найден дампом
-                    // QF_S): `clarify_clause` разворачивает `or` в литералы, поэтому при
-                    // выводе `C = not(H)`, где C само есть `or`, разрядка по литералам
-                    // НЕ находит ¬H — ни один литерал не равен `C`.
-                    // ЗВУЧНО: P ⊢ C, где P использует гипотезу H = ¬C, есть вывод C
-                    // от противного (классическая тавтология).
-                    if (!discharged) {
-                        const C = self.steps.items[i].concl;
-                        const cn = self.pool.node(C);
-                        if (cn.tag == .not and try self.semEq(self.pool.argSlice(C)[0], h_node)) {
-                            discharged = true;
-                        } else if (hn.tag == .not and try self.semEq(self.pool.argSlice(h_node)[0], C)) {
-                            discharged = true;
-                        }
-                    }
-                    if (discharged) m &= ~(@as(u64, 1) << b);
-                }
-            }
-            masks[i] = m;
-            if (@import("compat").envVar("KERN_HYPS") != null and m != 0) {
-                dbgPrint("  [HYPS] шаг {d} {s} mask=0x{x} premises=", .{
-                    i, self.steps.items[i].rule, m,
-                });
-                for (self.premOf(@intCast(i))) |pr| dbgPrint("{d},", .{pr});
-                if (std.mem.eql(u8, self.steps.items[i].rule, "lemma")) {
-                    var lits = std.array_list.Managed(NodeId).init(self.alloc);
-                    defer lits.deinit();
-                    try self.clauseLits(self.steps.items[i].concl, &lits);
-                    dbgPrint(" | concl_lits=", .{});
-                    for (lits.items) |L| {
-                        dbgPrint("{d}(", .{L});
-                        self.dumpNode(L, 1);
-                        dbgPrint(") ", .{});
-                    }
-                    var bits = m;
+                for (0..words) |w| {
+                    var bits = masks[base + w];
                     while (bits != 0) {
-                        const b: u6 = @intCast(@ctz(bits));
+                        const bit: u6 = @intCast(@ctz(bits));
                         bits &= bits - 1;
-                        dbgPrint(" | H={d} hconcl=", .{hyp_steps[b]});
-                        self.dumpNode(self.steps.items[hyp_steps[b]].concl, 1);
-                        dbgPrint(" (id={d})", .{self.steps.items[hyp_steps[b]].concl});
+                        const b: u32 = @intCast(w * 64 + @as(usize, bit));
+                        if (b >= hyp_count) continue;
+                        const h = hyp_arr[b];
+                        const h_node = self.steps.items[h].concl;
+                        const hn = self.pool.node(h_node);
+                        var discharged = false;
+                        for (lits.items) |L| {
+                            const nd = self.pool.node(L);
+                            if (nd.tag == .not and self.pool.argSlice(L)[0] == h_node) {
+                                discharged = true;
+                                break;
+                            }
+                            if (hn.tag == .not and self.pool.argSlice(h_node)[0] == L) {
+                                discharged = true;
+                                break;
+                            }
+                        }
+                        // ЗАКЛЮЧЕНИЕ ЦЕЛИКОМ: `C = not(H)`, где C само есть `or`.
+                        if (!discharged) {
+                            const C = self.steps.items[i].concl;
+                            const cn = self.pool.node(C);
+                            if (cn.tag == .not and try self.semEq(self.pool.argSlice(C)[0], h_node)) {
+                                discharged = true;
+                            } else if (hn.tag == .not and try self.semEq(self.pool.argSlice(h_node)[0], C)) {
+                                discharged = true;
+                            }
+                        }
+                        if (discharged) masks[base + w] &= ~(@as(u64, 1) << bit);
                     }
                 }
-                dbgPrint("\n", .{});
             }
         }
         const root = self.rootStep() orelse @as(StepId, @intCast(n - 1));
-        return masks[root] == 0;
+        const rb = @as(usize, root) * words;
+        for (0..words) |w| {
+            if (masks[rb + w] == 0) continue;
+            if (@import("compat").envVar("KERN_HYPS") != null) {
+                dbgPrint("  [HYPS-ROOT] root={d} word={d} bits=0x{x}", .{ root, w, masks[rb + w] });
+                var bits = masks[rb + w];
+                while (bits != 0) {
+                    const bit: u6 = @intCast(@ctz(bits));
+                    bits &= bits - 1;
+                    const b: u32 = @intCast(w * 64 + @as(usize, bit));
+                    if (b < hyp_count) dbgPrint(" <- hyp#{d} (шаг {d})", .{ b, hyp_arr[b] });
+                }
+                dbgPrint("", .{});
+                dbgPrint("\n", .{});
+            }
+            return false;
+        }
+        return true;
     }
 
     // ===== TH-LEMMA через Фурье—Моцкина =====
