@@ -127,6 +127,10 @@ pub const DagCheck = struct {
     defs: std.AutoHashMap(NodeId, NodeId),
     mark: []i8 = &.{},
     dirty: std.array_list.Managed(NodeId),
+    /// «ЗАСТРЯВШИЙ» iff для case-split: `(= A B)` с ОБЕИМИ неизвестными сторонами.
+    up_split_a: ?NodeId = null,
+    up_split_b: ?NodeId = null,
+    up_split_v: bool = false,
 
     // --- статистика разбора (для отчёта пункта 1) ---
     pub var unresolved_refs: usize = 0;
@@ -2098,6 +2102,15 @@ pub const DagCheck = struct {
     /// ЗВУЧНО: это точное распространение по булевой структуре; при конфликте
     /// ¬C невыполнимо, то есть C — тавтология. Бюджет даёт O(1) по времени.
     fn tautUP(self: *DagCheck, concl: NodeId) !bool {
+        return self.taupUPBranch(concl, null, false, null, false, 1);
+    }
+
+    /// UP + ОГРАНИЧЕННЫЙ CASE-SPLIT по «застрявшему» iff.
+    /// Каждая ветвь строит СВОЙ `val` (независимые копии) — иначе присваивания
+    /// первой ветви протекли бы во вторую и дали ложный конфликт.
+    /// ЗВУЧНО: ветви покрывают ВСЕ варианты значения `(= A B)`, и доказательство
+    /// принимается только если КАЖДАЯ даёт противоречие.
+    fn taupUPBranch(self: *DagCheck, concl: NodeId, pre_a: ?NodeId, pre_va: bool, pre_b: ?NodeId, pre_vb: bool, depth: u8) !bool {
         var lits = std.array_list.Managed(NodeId).init(self.alloc);
         defer lits.deinit();
         try self.clauseLits(concl, &lits);
@@ -2109,6 +2122,15 @@ pub const DagCheck = struct {
         for (lits.items) |l| {
             if (!(try self.setValUP(&val, &queue, l, false))) return true; // уже конфликт
         }
+        // предпосылки ветви (из case-split)
+        if (pre_a) |pa| {
+            if (!(try self.setValUP(&val, &queue, pa, pre_va))) return true;
+        }
+        if (pre_b) |pb| {
+            if (!(try self.setValUP(&val, &queue, pb, pre_vb))) return true;
+        }
+        self.up_split_a = null;
+        self.up_split_b = null;
         var head: usize = 0;
         var budget = up_budget;
         while (head < queue.items.len) {
@@ -2170,6 +2192,11 @@ pub const DagCheck = struct {
                     } else if (vb != null) {
                         const want = if (v) vb.? else !vb.?;
                         if (!(try self.setValUP(&val, &queue, ar[0], want))) return true;
+                    } else if (self.up_split_a == null) {
+                        // ОБЕ стороны неизвестны -> запоминаем для case-split
+                        self.up_split_a = ar[0];
+                        self.up_split_b = ar[1];
+                        self.up_split_v = v;
                     }
                 },
                 else => {},
@@ -2190,6 +2217,18 @@ pub const DagCheck = struct {
                 if (nd2.tag == .and_ and !v2 and ar.len > 0 and self.allChildrenAssigned(&val, ar, true)) return true;
             }
             if (!changed) break;
+        }
+        // CASE-SPLIT (1 уровень): застрявший iff с обеими неизвестными сторонами
+        if (depth > 0) {
+            if (self.up_split_a) |a| {
+                if (self.up_split_b) |b| {
+                    const want = self.up_split_v;
+                    // (= A B) = want: при want=T стороны РАВНЫ, при want=F — РАЗНЫЕ
+                    const b1 = try self.taupUPBranch(concl, a, true, b, want, depth - 1);
+                    const b2 = try self.taupUPBranch(concl, a, false, b, !want, depth - 1);
+                    return b1 and b2;
+                }
+            }
         }
         return false;
     }
@@ -4705,4 +4744,16 @@ test "UP-IFF-САБОТАЖ: X ∨ Y ∨ ¬d ∨ ¬(d = Z) при Z вне кл�
 test "UP-IFF-ПОЛОЖИТЕЛЬНЫЙ: d ∨ X ∨ Y ∨ (d = (X∨Y)) — тавтология" {
     const t = "(def-axiom (or d1 " ++ X7 ++ " " ++ Y7 ++ " (= d1 (or " ++ X7 ++ " " ++ Y7 ++ "))))";
     try testing.expectEqual(DagCheck.Verdict.proven, try defaxV(t));
+}
+
+// ===== tautUPSplit: case-split по застрявшему iff =====
+
+test "UP-SPLIT: ¬(A=B) ∨ (A∧B) ∨ (¬A∧¬B) — тавтология (нужны ОБЕ ветви)" {
+    const t = "(def-axiom (or (not (= a1 b2)) (and a1 b2) (and (not a1) (not b2))))";
+    try testing.expectEqual(DagCheck.Verdict.proven, try defaxV(t));
+}
+
+test "UP-SPLIT-САБОТАЖ: ¬(A=B) ∨ (A∧B) — НЕ тавтология (ветвь A=F,B=F)" {
+    const t = "(def-axiom (or (not (= a1 b2)) (and a1 b2)))";
+    try testing.expectEqual(DagCheck.Verdict.unverified, try defaxV(t));
 }
