@@ -169,13 +169,13 @@ Rule for tomorrow: no new languages/theories and no «improvements» before T1�
 
 ## Checkable facts (verified by `make docs-parity`)
 
-- core tests <!-- fact:core_tests -->471
+- core tests <!-- fact:core_tests -->605
 - next tests <!-- fact:next_tests -->53
 - catalog <!-- fact:catalog -->636
 - CHECK targets <!-- fact:check_targets -->227
 - can-fail cases <!-- fact:canfail_cases -->274
 - anchors <!-- fact:anchors -->227
-- registry targets <!-- fact:registry_targets -->318
+- registry targets <!-- fact:registry_targets -->319
 - META targets <!-- fact:meta_targets -->68
 - Lean theorems <!-- fact:lean_theorems -->147
 - QuixBugs SMT <!-- fact:quixbugs.smt -->6
