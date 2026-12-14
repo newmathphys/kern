@@ -154,6 +154,8 @@ CLASS = {
     "sim": "CHECK", "os-stress": "CHECK", "flood": "CHECK", "proof-check": "CHECK",
     "lia-diff": "CHECK",
     "proof-tamper": "CHECK",
+    # v2.9: контракт --json на собранном бинаре (CI/MCP) — это CHECK-цель.
+    "json-contract": "CHECK",
     # #558: мост Lean<->Zig проверяется ИСЧЕРПАНИЕМ конечного домена (40 входов);
     # невакуумность — `lean-zig-bridge-selftest` (подмена строки обязана ловиться).
     "lean-zig-bridge": "CHECK",

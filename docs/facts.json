@@ -3,7 +3,7 @@
  "core_tests": 605,
  "next_tests": 53,
  "catalog": 636,
- "check_targets": 227,
+ "check_targets": 228,
  "canfail_cases": 274,
  "mutation_sites": 1861,
  "mutation_files": 21,

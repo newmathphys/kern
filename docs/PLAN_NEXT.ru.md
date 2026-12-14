@@ -170,7 +170,7 @@ xray-overflow-check rc=0, xray-precision rc=0 (ловушки 0/1/1, buggy 5/5, 
 - тесты ядра <!-- fact:core_tests -->605
 - тесты next <!-- fact:next_tests -->53
 - каталог <!-- fact:catalog -->636
-- CHECK-цели <!-- fact:check_targets -->227
+- CHECK-цели <!-- fact:check_targets -->228
 - can-fail кейсы <!-- fact:canfail_cases -->274
 - анкоры <!-- fact:anchors -->227
 - цели реестра <!-- fact:registry_targets -->319
