@@ -1791,6 +1791,7 @@ pub const DagCheck = struct {
     // ---- ПОБИТОВОЕ ТОЖДЕСТВО (7091/7121): ВЕКТОР формул + МЕМОИЗАЦИЯ ----
     // Вектор[0] = МЛАДШИЙ бит. Голова `_ extract hi lo` — ЧЕТЫРЕ аргумента
     // [_ , extract , hi , lo] (как `(_ bvN W)` = [_ , bvN , W]).
+    var be_sid: StepId = std.math.maxInt(StepId);
     const BfNode = mini_sat.BfNode;
 
     const BfCtx = struct {
@@ -1800,6 +1801,7 @@ pub const DagCheck = struct {
         memo: std.AutoHashMap(NodeId, []u32),
         budget: usize = 4_000_000,
         opaq: usize = 0,
+        np: usize = 0,
     };
 
     fn bfAdd(c: *BfCtx, f: BfNode) !u32 {
@@ -1819,7 +1821,15 @@ pub const DagCheck = struct {
     fn bfVec(self: *DagCheck, id: NodeId, c: *BfCtx) anyerror!?[]u32 {
         if (c.memo.get(id)) |v| return v;
         const r = try self.bfVecRaw(id, c);
-        if (r) |v| try c.memo.put(id, v);
+        if (r) |v| {
+            try c.memo.put(id, v);
+        } else if (@import("compat").envVar("KERN_BN") != null and c.np < 10) {
+            c.np += 1;
+            const nd = self.pool.node(id);
+            const a0 = self.pool.argSlice(id);
+            dbgPrint("\n    [BN] sid={d} null id={d} тег={s} args={d} bw={?} имя0=", .{ be_sid, id, @tagName(nd.tag), a0.len, self.bwWidth(id) });
+            if (a0.len > 0 and self.pool.node(a0[0]).tag == .atom) dbgPrint("{s}", .{self.pool.nameOf(a0[0])}) else dbgPrint("(нет)", .{});
+        }
         return r;
     }
 
@@ -1847,6 +1857,8 @@ pub const DagCheck = struct {
                 if (a.len < 2) return null;
                 return self.bwWidth(a[0]);
             },
+            // БУЛЕВЫ УЗЛЫ: ширина 1 бит (для w=1 `eq` = булев iff).
+            .not, .or_, .and_, .eq => return 1,
             .other => {
                 const a = self.pool.argSlice(id);
                 // ГОЛОВА + ОПЕРАНД: other(head, x); голова `_ extract hi lo`.
@@ -1894,6 +1906,20 @@ pub const DagCheck = struct {
         }
     }
 
+    /// 1 БИТ В БУЛЕВОМ КОНТЕКСТЕ: `not`/`or_`/`and_`/`eq` дают Bool, поэтому
+    /// атом `k!...` (у которого ширины нет) здесь — 1-битная переменная.
+    /// ЗВУЧНО: типизация SMT — операнд булева оператора обязан быть Bool.
+    fn bfOne(self: *DagCheck, x: NodeId, c: *BfCtx) anyerror!?u32 {
+        if (self.bwWidth(x)) |w| {
+            if (w != 1) return null;
+            const v = (try self.bfVec(x, c)) orelse return null;
+            if (v.len != 1) return null;
+            return v[0];
+        }
+        if (self.pool.node(x).tag != .atom) return null;
+        return try bfVar(c, x, 0);
+    }
+
     fn bfVecRaw(self: *DagCheck, id: NodeId, c: *BfCtx) anyerror!?[]u32 {
         if (c.budget == 0) return null;
         c.budget -= 1;
@@ -1928,6 +1954,57 @@ pub const DagCheck = struct {
                     }
                     first = false;
                 }
+                return out;
+            },
+            .not => {
+                const a = self.pool.argSlice(id);
+                if (a.len != 1 or wu != 1) return null;
+                const v = (try self.bfOne(a[0], c)) orelse return null;
+                out[0] = try bfAdd(c, .{ .k = .bnot, .a = v });
+                return out;
+            },
+            .or_, .and_ => {
+                const args = self.pool.argSlice(id);
+                if (args.len < 2 or wu != 1) return null;
+                var acc: ?u32 = null;
+                for (args) |x| {
+                    const v = (try self.bfOne(x, c)) orelse return null;
+                    acc = if (acc) |q| try bfAdd(c, .{ .k = if (nd.tag == .and_) .band else .bor, .a = q, .b = v }) else v;
+                }
+                out[0] = acc orelse return null;
+                return out;
+            },
+            .eq => {
+                const a = self.pool.argSlice(id);
+                if (a.len != 2 or wu != 1) return null;
+                // СТРАХОВКА: ширины операндов ОБЯЗАНЫ быть известны и РАВНЫ.
+                // Иначе Int/Real/String-равенства честно уходят в отказ.
+                // Если `eq` в булевом контексте — обе стороны Bool (ширина 1).
+                {
+                    const oa = try self.bfOne(a[0], c);
+                    const ob = try self.bfOne(a[1], c);
+                    if (oa != null and ob != null) {
+                        const xo = try bfAdd(c, .{ .k = .bxor, .a = oa.?, .b = ob.? });
+                        out[0] = try bfAdd(c, .{ .k = .bnot, .a = xo });
+                        return out;
+                    }
+                }
+                const wa = self.bwWidth(a[0]);
+                const wb = self.bwWidth(a[1]);
+                if (@import("compat").envVar("KERN_BN") != null) dbgPrint("\n      [EQ] sid={d} wa={?} wb={?} A={s} B={s}", .{ be_sid, wa, wb, @tagName(self.pool.node(a[0]).tag), @tagName(self.pool.node(a[1]).tag) });
+                _ = (wa orelse return null);
+                _ = (wb orelse return null);
+                if (wa.? != wb.? or wa.? == 0) return null;
+                const va = (try self.bfVec(a[0], c)) orelse return null;
+                const vb = (try self.bfVec(a[1], c)) orelse return null;
+                if (va.len != vb.len or va.len == 0) return null;
+                var acc = try bfAdd(c, .{ .k = .tval });
+                for (va, 0..) |x, i| {
+                    const xo = try bfAdd(c, .{ .k = .bxor, .a = x, .b = vb[i] });
+                    const nx = try bfAdd(c, .{ .k = .bnot, .a = xo });
+                    acc = try bfAdd(c, .{ .k = .band, .a = acc, .b = nx });
+                }
+                out[0] = acc;
                 return out;
             },
             else => {},
@@ -2023,8 +2100,12 @@ pub const DagCheck = struct {
     }
 
     fn bitwiseEq(self: *DagCheck, l: NodeId, r: NodeId) anyerror!bool {
-        const wl = self.bwWidth(l) orelse return false;
-        const wr = self.bwWidth(r) orelse return false;
+        const dbg = @import("compat").envVar("KERN_BE") != null;
+        const wol = self.bwWidth(l);
+        const wor = self.bwWidth(r);
+        if (dbg) dbgPrint("\n  [BE] sid={d} wl={?} wr={?}", .{ be_sid, wol, wor });
+        const wl = wol orelse return false;
+        const wr = wor orelse return false;
         if (wl != wr or wl == 0) return false;
         var arena = std.heap.ArenaAllocator.init(self.alloc);
         defer arena.deinit();
@@ -2037,8 +2118,15 @@ pub const DagCheck = struct {
         defer c.fs.deinit();
         defer c.vars.deinit();
         defer c.memo.deinit();
-        const vl = (try self.bfVec(l, &c)) orelse return false;
-        const vr = (try self.bfVec(r, &c)) orelse return false;
+        const vl = (try self.bfVec(l, &c)) orelse {
+            if (dbg) dbgPrint("  [BE] sid={d} bfVec(L)=null", .{be_sid});
+            return false;
+        };
+        const vr = (try self.bfVec(r, &c)) orelse {
+            if (dbg) dbgPrint("  [BE] sid={d} bfVec(R)=null", .{be_sid});
+            return false;
+        };
+        if (dbg) dbgPrint("  [BE] sid={d} opaq={d} vars={d} nodes={d} w={d}", .{ be_sid, c.opaq, c.vars.count(), c.fs.items.len, vl.len });
         if (vl.len != vr.len) return false;
         if (@import("compat").envVar("KERN_BE") != null) dbgPrint("\\n  [BE] w={d} opaq={d} vars={d} nodes={d}", .{ vl.len, c.opaq, c.vars.count(), c.fs.items.len });
         // БИТОВО-ПАРАЛЛЕЛЬНЫЙ ПЕРЕБОР: 64 значения за проход по DAG.
@@ -2100,6 +2188,7 @@ pub const DagCheck = struct {
         // коммутативность `=`). Переписывания IEEE-754 — это ПЕРЕСТАНОВКА
         // операндов, и жадное сопоставление ниже её не ловит.
         if (try self.semEq(p.l, p.r)) return .proven;
+        be_sid = sid;
         if (try self.bitwiseEq(p.l, p.r)) return .proven;
         // Прямая схема: `(= x y) <-> not(or(not I1, not I2))` (одна сторона — равенство).
         {
