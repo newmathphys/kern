@@ -139,6 +139,12 @@ pub const DagCheck = struct {
     pub var ur_sub: usize = 0;
     pub var ur_rup: usize = 0;
     pub var max_depth: usize = 0;
+    /// НЕПРОВЕРЕННЫЕ ШАГИ для `--json` / `--explain`: sid, правило и тег
+    /// заключения. Лимит названный (512): больше — молча не пишем, счётчики
+    /// `sum.unverified` при этом остаются точными.
+    pub const Unproven = struct { sid: StepId, rule: []const u8, concl_tag: []const u8 };
+    pub var unproven_buf: [512]Unproven = undefined;
+    pub var unproven_n: usize = 0;
 
     fn substDefs(self: *DagCheck, node: NodeId, memo: *std.AutoHashMap(NodeId, NodeId)) anyerror!NodeId {
         if (self.defs.get(node)) |d| return d;
@@ -4033,7 +4039,19 @@ pub fn runProof(
     for (0..chk.stepCount()) |i| {
         const sid: StepId = @intCast(i);
         if (std.mem.eql(u8, chk.step(sid).rule, "intro-def")) {
-            if (proven[i]) sum.proven += 1 else sum.unverified += 1;
+            if (proven[i]) {
+            sum.proven += 1;
+        } else {
+            sum.unverified += 1;
+            if (DagCheck.unproven_n < DagCheck.unproven_buf.len) {
+                DagCheck.unproven_buf[DagCheck.unproven_n] = .{
+                    .sid = @intCast(i),
+                    .rule = chk.step(@intCast(i)).rule,
+                    .concl_tag = @tagName(chk.pool.node(chk.step(@intCast(i)).concl).tag),
+                };
+                DagCheck.unproven_n += 1;
+            }
+        }
             continue;
         }
         const has_asserts = asserted != null and std.mem.eql(u8, chk.step(sid).rule, "asserted");
@@ -4047,7 +4065,19 @@ pub fn runProof(
             try chk.verifyStep(sid);
         const is_hyp = std.mem.eql(u8, chk.step(sid).rule, "hypothesis");
         proven[i] = (v == .proven) or is_hyp; // гипотеза разряжается, а не доказывается
-        if (proven[i]) sum.proven += 1 else sum.unverified += 1;
+        if (proven[i]) {
+            sum.proven += 1;
+        } else {
+            sum.unverified += 1;
+            if (DagCheck.unproven_n < DagCheck.unproven_buf.len) {
+                DagCheck.unproven_buf[DagCheck.unproven_n] = .{
+                    .sid = @intCast(i),
+                    .rule = chk.step(@intCast(i)).rule,
+                    .concl_tag = @tagName(chk.pool.node(chk.step(@intCast(i)).concl).tag),
+                };
+                DagCheck.unproven_n += 1;
+            }
+        }
     }
     sum.unresolved = DagCheck.unresolved_refs;
     if (@import("compat").envVar("KERN_DEFAX_STATS") != null) {

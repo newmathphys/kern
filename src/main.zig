@@ -1074,6 +1074,14 @@ pub fn main(init: std.process.Init) !void {
         // пределы у одного и того же факта — тот же класс, что #370/#515.
         // 32 МБ = тот же предел, что у `prove`; это НАЗВАННЫЙ предел, а не
         // «сколько влезет»: больше — отказ с ошибкой чтения.
+        // МАШИННЫЙ ВЫВОД (#v2.9): `--json` -> в stdout ТОЛЬКО валидный JSON;
+        // диагностика остаётся в stderr. `--explain` -> список непроверенных шагов.
+        var want_json = false;
+        var want_explain = false;
+        for (args[4..]) |a| {
+            if (std.mem.eql(u8, a, "--json")) want_json = true;
+            if (std.mem.eql(u8, a, "--explain")) want_explain = true;
+        }
         const smt = try compat.readFileAlloc(alloc, args[2], 1 << 25);
         const proof = try compat.readFileAlloc(alloc, args[3], 1 << 25);
 
@@ -1151,7 +1159,10 @@ pub fn main(init: std.process.Init) !void {
             }
             if (failed != 0) std.debug.print("  [i] assert: найденных {d}, не разобрано {d}\n", .{ found, failed });
 
+            dag_check.DagCheck.unproven_n = 0;
+            var tm = compat.Timer.start();
             const sum = try dag_check.runProof(alloc, &pool, proof_text, &asserted);
+            const dt_ms = tm.read() / std.time.ns_per_ms;
             std.debug.print(
                 "  [DAG-ЧЕКЕР] шагов {d} | термов {d} | ДОКАЗАНО {d} | не проверено {d} | ссылок без цели {d} | ассерций {d}\n",
                 .{ sum.steps, sum.terms, sum.proven, sum.unverified, sum.unresolved, asserted.count() },
@@ -1164,7 +1175,35 @@ pub fn main(init: std.process.Init) !void {
             }
             // СТРОГО: подтверждено только если НЕ ОСТАЛОСЬ непроверенных шагов,
             // все @-ссылки разрешены и вывод заканчивается `false`.
-            if (sum.unverified == 0 and sum.unresolved == 0 and sum.open_hyps == 0 and sum.concludes_false) {
+            const ok = sum.unverified == 0 and sum.unresolved == 0 and sum.open_hyps == 0 and sum.concludes_false;
+            if (want_json) {
+                emitFmt("{{\"schema_version\":1,\"verdict\":\"{s}\",\"steps\":{d},\"proven\":{d}," ++
+                    "\"unverified\":{d},\"open_hyps\":{d},\"trusted\":0,\"holes\":0," ++
+                    "\"time_ms\":{d},\"unproven\":[", .{
+                    if (ok) "verified" else "unverified", sum.steps, sum.proven,
+                    sum.unverified, sum.open_hyps, dt_ms,
+                });
+                for (0..dag_check.DagCheck.unproven_n) |ui| {
+                    const u = dag_check.DagCheck.unproven_buf[ui];
+                    if (ui > 0) emit(",");
+                    emitFmt("{{\"sid\":{d},\"rule\":\"{s}\",\"why\":\"rule did not close the step (concl={s}); see KNOWN_LIMITATIONS.md\"}}", .{
+                        u.sid, u.rule, u.concl_tag,
+                    });
+                }
+                emit("]}\n");
+            }
+            if (want_explain and !want_json) {
+                if (dag_check.DagCheck.unproven_n == 0) {
+                    std.debug.print("  [EXPLAIN] непроверенных шагов нет\n", .{});
+                } else {
+                    std.debug.print("  [EXPLAIN] непроверенных {d}:\n", .{dag_check.DagCheck.unproven_n});
+                    for (0..dag_check.DagCheck.unproven_n) |ui| {
+                        const u = dag_check.DagCheck.unproven_buf[ui];
+                        std.debug.print("    шаг {d} · правило {s} · заключение {s}\n", .{ u.sid, u.rule, u.concl_tag });
+                    }
+                }
+            }
+            if (ok) {
                 std.debug.print("  [PROOF VERIFIED: dag] trusted 0 | holes 0\n", .{});
             } else {
                 std.debug.print(
