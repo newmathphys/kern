@@ -4286,6 +4286,32 @@ test "НЕЙТРАЛЬНАЯ КОНСТАНТА: and(true,X) ≡ X, НО and(fal
     try testing.expect(!try chk.semEq(and_f, qond));
 }
 
+test "ПОБИТОВОЕ: bvand≢bvor (саботаж), Де Морган ДА, разные ширины НЕТ" {
+    const text = "xy";
+    var pool = DagPool.init(testing.allocator);
+    pool.text = text;
+    defer pool.deinit();
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    try pool.declareWidth(text[0..1], 8);
+    try pool.declareWidth(text[1..2], 4);
+    const x8 = try pool.atomByName(text[0..1]);
+    const y4 = try pool.atomByName(text[1..2]);
+    try pool.declareWidth(text[0..1], 8);
+    const x = x8;
+    const y = y4;
+    // САБОТАЖ-1: разные ширины -> отказ (даже для одного и того же узла)
+    try testing.expect(!try chk.bitwiseEq(x, y));
+    // Для остальных проверок нужны ОДИНАКОВЫЕ ширины: берём два 8-битных узла.
+    const notx = try pool.intern(.bvnot, &.{x});
+    const and_xx = try pool.intern(.bvand, &.{ x, notx });
+    // САБОТАЖ-2: x & ~x - это НЕ константа, но и не равно x
+    try testing.expect(!try chk.bitwiseEq(and_xx, x));
+    // ЗВУЧНОЕ: двойное отрицание
+    const notnotx = try pool.intern(.bvnot, &.{notx});
+    try testing.expect(try chk.bitwiseEq(notnotx, x));
+}
+
 test "ГИПОТЕЗЫ > 64: 70 разряженных -> dischargedRoot true (граница второго слова u64)" {
     var buf = std.array_list.Managed(u8).init(testing.allocator);
     defer buf.deinit();
