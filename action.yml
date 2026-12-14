@@ -34,8 +34,8 @@
 #
 # `KERN_RELEASE_BASE` — точка подмены источника релиза (локальный `file://` в
 # гейте `make action-check`: те же шаги без сети). В CI она не задаётся.
-name: 'KERN verification gate'
-description: 'Zero-trust gate for AI-generated code: downloads the KERN appliance archive, VERIFIES its SHA-256 before extracting, then blocks a pull request only on findings that THIS change introduced (audit delta base -> head). The appliance needs no Python or Zig; the delta report step uses the runner python3.'
+name: 'KERN Zero-Trust Verification Gate'
+description: 'Zero-trust gate for AI PRs: Z3 SMT contracts, SARIF 2.1.0 delta audits & native Zig proof-DAG checker (trusted: 0).'
 author: 'Vital Kalinousky'
 branding:
   icon: 'shield'
