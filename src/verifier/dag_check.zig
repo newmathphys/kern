@@ -1307,8 +1307,6 @@ pub const DagCheck = struct {
         return self.matchAC(stripped.items, os.items, used, 0);
     }
 
-    var bw_first: bool = true;
-
     /// ТРАССА 7122: пара узлов шага, за которой следит `semEq` (KERN_SEQ=<sid>).
     pub var seq_watch_a: NodeId = std.math.maxInt(NodeId);
     pub var seq_watch_b: NodeId = std.math.maxInt(NodeId);
@@ -1790,26 +1788,54 @@ pub const DagCheck = struct {
         return false;
     }
 
-    /// ПРИБОР: локальный вывод ширины (KERN_W). Печатает ПЕРВЫЙ узел, ширину
-    /// которого вывести не удалось. ЗВУЧНОСТЬ НЕ ЗАТРАГИВАЕТСЯ (только чтение).
+    // ---- ПОБИТОВОЕ ТОЖДЕСТВО (7091/7121): ВЕКТОР формул + МЕМОИЗАЦИЯ ----
+    // Вектор[0] = МЛАДШИЙ бит. Голова `_ extract hi lo` — ЧЕТЫРЕ аргумента
+    // [_ , extract , hi , lo] (как `(_ bvN W)` = [_ , bvN , W]).
+    const BfNode = mini_sat.BfNode;
+
+    const BfCtx = struct {
+        fs: std.array_list.Managed(BfNode),
+        vars: std.AutoHashMap(u64, u32),
+        a: std.mem.Allocator,
+        memo: std.AutoHashMap(NodeId, []u32),
+        budget: usize = 4_000_000,
+        opaq: usize = 0,
+    };
+
+    fn bfAdd(c: *BfCtx, f: BfNode) !u32 {
+        try c.fs.append(f);
+        return @intCast(c.fs.items.len - 1);
+    }
+
+    fn bfVar(c: *BfCtx, id: NodeId, bit: usize) !u32 {
+        const key: u64 = (@as(u64, id) << 16) | @as(u64, @intCast(bit));
+        if (c.vars.get(key)) |v| return v;
+        const v: u32 = @intCast(c.vars.count());
+        try c.vars.put(key, v);
+        return bfAdd(c, .{ .k = .vvar, .a = v });
+    }
+
+    /// МЕМОИЗАЦИЯ: одинаковые подтермы кодируются РОВНО ОДИН РАЗ (DAG, не дерево).
+    fn bfVec(self: *DagCheck, id: NodeId, c: *BfCtx) anyerror!?[]u32 {
+        if (c.memo.get(id)) |v| return v;
+        const r = try self.bfVecRaw(id, c);
+        if (r) |v| try c.memo.put(id, v);
+        return r;
+    }
+
+    fn headArgs(self: *DagCheck, id: NodeId, name: []const u8, n: usize) ?[]const NodeId {
+        const nd = self.pool.node(id);
+        if (nd.tag != .other) return null;
+        const a = self.pool.argSlice(id);
+        if (a.len != n) return null;
+        if (!self.isAtomName(a[0], "_")) return null;
+        if (!self.isAtomName(a[1], name)) return null;
+        return a;
+    }
+
     fn bwWidth(self: *DagCheck, id: NodeId) ?u16 {
         if (self.pool.widthOf(id)) |w| return w;
         const nd = self.pool.node(id);
-        var why: []const u8 = "tag";
-        defer {
-            if (@import("compat").envVar("KERN_W") != null and bw_first) {
-                bw_first = false;
-                dbgPrint("\\n  [W-NULL] id={d} тег={s} args={d} причина={s}", .{ id, @tagName(nd.tag), self.pool.argSlice(id).len, why });
-                const a = self.pool.argSlice(id);
-                if (a.len > 0 and self.pool.node(a[0]).tag == .atom) {
-                    dbgPrint(" имя0={s}", .{self.pool.nameOf(a[0])});
-                }
-                dbgPrint("\\n    узел=", .{});
-                self.dumpNode(id, 2);
-                dbgPrint("", .{});
-                dbgPrint("\\n", .{});
-            }
-        }
         switch (nd.tag) {
             .bvnot => {
                 const a = self.pool.argSlice(id);
@@ -1823,6 +1849,29 @@ pub const DagCheck = struct {
             },
             .other => {
                 const a = self.pool.argSlice(id);
+                // ГОЛОВА + ОПЕРАНД: other(head, x); голова `_ extract hi lo`.
+                if (a.len == 2 and self.pool.node(a[0]).tag == .other) {
+                    if (self.headArgs(a[0], "extract", 4)) |h| {
+                        const hi = self.constValue(h[2]) orelse return null;
+                        const lo = self.constValue(h[3]) orelse return null;
+                        if (hi < lo or lo < 0 or hi > 65535) return null;
+                        return @intCast(hi - lo + 1);
+                    }
+                    if (self.headArgs(a[0], "zero_extend", 3)) |h| {
+                        const extra = self.constValue(h[2]) orelse return null;
+                        const w = self.bwWidth(a[1]) orelse return null;
+                        if (extra < 0 or @as(u32, w) + @as(u32, @intCast(extra)) > 65535) return null;
+                        return @intCast(@as(u32, w) + @as(u32, @intCast(extra)));
+                    }
+                }
+                if (a.len == 3 and self.isAtomName(a[0], "_")) {
+                    const nm = self.pool.nameOf(a[1]);
+                    if (std.mem.startsWith(u8, nm, "bv")) {
+                        const w = self.constValue(a[2]) orelse return null;
+                        if (w <= 0 or w > 65535) return null;
+                        return @intCast(w);
+                    }
+                }
                 if (a.len >= 2 and self.isAtomName(a[0], "concat")) {
                     var t: u32 = 0;
                     for (a[1..]) |x| {
@@ -1832,28 +1881,208 @@ pub const DagCheck = struct {
                     if (t == 0 or t > 65535) return null;
                     return @intCast(t);
                 }
-                if (a.len == 5 and self.isAtomName(a[0], "_") and self.isAtomName(a[1], "extract")) {
-                    const hi = self.constValue(a[2]) orelse return null;
-                    const lo = self.constValue(a[3]) orelse return null;
-                    if (hi < lo or lo < 0 or hi > 65535) return null;
-                    return @intCast(hi - lo + 1);
-                }
-                if (a.len == 4 and self.isAtomName(a[0], "_")) {
-                    const nm = self.pool.nameOf(a[1]);
-                    if (std.mem.startsWith(u8, nm, "bv")) {
-                        const w = self.constValue(a[2]) orelse return null;
-                        if (w <= 0 or w > 65535) return null;
-                        return @intCast(w);
-                    }
-                }
-                why = "other-имя";
                 return null;
             },
-            else => {
-                why = "не-BV-тег";
-                return null;
-            },
+            else => return null,
         }
+    }
+
+    fn bfConstBits(c: *BfCtx, val: u128, wu: usize, out: []u32) !void {
+        for (0..wu) |i| {
+            const bitval = if (i < 128) ((val >> @intCast(i)) & 1) else 0;
+            out[i] = try bfAdd(c, .{ .k = if (bitval == 1) .tval else .fval });
+        }
+    }
+
+    fn bfVecRaw(self: *DagCheck, id: NodeId, c: *BfCtx) anyerror!?[]u32 {
+        if (c.budget == 0) return null;
+        c.budget -= 1;
+        const w = self.bwWidth(id) orelse return null;
+        if (w == 0) return null;
+        const wu: usize = w;
+        const out = try c.a.alloc(u32, wu);
+        const nd = self.pool.node(id);
+        switch (nd.tag) {
+            .bvnot => {
+                const a = self.pool.argSlice(id);
+                if (a.len != 1) return null;
+                const v = (try self.bfVec(a[0], c)) orelse return null;
+                if (v.len != wu) return null;
+                for (0..wu) |i| out[i] = try bfAdd(c, .{ .k = .bnot, .a = v[i] });
+                return out;
+            },
+            .bvand, .bvor, .bvxor => {
+                const args = self.pool.argSlice(id);
+                if (args.len < 2) return null;
+                for (0..wu) |i| out[i] = 0;
+                var first = true;
+                for (args) |x| {
+                    const v = (try self.bfVec(x, c)) orelse return null;
+                    if (v.len != wu) return null;
+                    for (0..wu) |i| {
+                        out[i] = if (first) v[i] else try bfAdd(c, .{ .k = switch (nd.tag) {
+                            .bvand => .band,
+                            .bvor => .bor,
+                            else => .bxor,
+                        }, .a = out[i], .b = v[i] });
+                    }
+                    first = false;
+                }
+                return out;
+            },
+            else => {},
+        }
+        if (self.constValue(id)) |cv| {
+            try bfConstBits(c, @bitCast(@as(i128, cv)), wu, out);
+            return out;
+        }
+        if (nd.tag == .other) {
+            const a = self.pool.argSlice(id);
+            if (a.len == 3 and self.isAtomName(a[0], "_")) {
+                const nm = self.pool.nameOf(a[1]);
+                if (std.mem.startsWith(u8, nm, "bv")) {
+                    const val: u128 = std.fmt.parseInt(u128, nm[2..], 10) catch 0;
+                    try bfConstBits(c, val, wu, out);
+                    return out;
+                }
+            }
+            // ГОЛОВА + ОПЕРАНД: extract / zero_extend.
+            if (a.len == 2 and self.pool.node(a[0]).tag == .other) {
+                if (self.headArgs(a[0], "extract", 4)) |h| {
+                    const hi = self.constValue(h[2]) orelse return null;
+                    const lo = self.constValue(h[3]) orelse return null;
+                    if (hi < lo or lo < 0) return null;
+                    const v = (try self.bfVec(a[1], c)) orelse return null;
+                    const loi: usize = @intCast(lo);
+                    const hii: usize = @intCast(hi);
+                    if (hii >= v.len or (hii - loi + 1) != wu) return null;
+                    for (0..wu) |i| out[i] = v[loi + i];
+                    return out;
+                }
+                if (self.headArgs(a[0], "zero_extend", 3)) |h| {
+                    const extra = self.constValue(h[2]) orelse return null;
+                    if (extra < 0) return null;
+                    const v = (try self.bfVec(a[1], c)) orelse return null;
+                    const ex: usize = @intCast(extra);
+                    if (v.len + ex != wu) return null;
+                    for (0..wu) |i| {
+                        out[i] = if (i < v.len) v[i] else try bfAdd(c, .{ .k = .fval });
+                    }
+                    return out;
+                }
+            }
+            if (a.len >= 2 and self.isAtomName(a[0], "concat")) {
+                var total: usize = 0;
+                for (a[1..]) |x| total += @as(usize, self.bwWidth(x) orelse return null);
+                if (total != wu) return null;
+                var pos: usize = 0;
+                var j: usize = a.len;
+                while (j > 1) {
+                    j -= 1;
+                    const v = (try self.bfVec(a[j], c)) orelse return null;
+                    for (v, 0..) |f, t| out[pos + t] = f;
+                    pos += v.len;
+                }
+                return out;
+            }
+        }
+        if (nd.tag != .atom) c.opaq += 1;
+        for (0..wu) |i| out[i] = try bfVar(c, id, i);
+        return out;
+    }
+
+    fn bfCollect(self: *DagCheck, c: *BfCtx, idx: u32, out: *std.array_list.Managed(u32), seen: []bool) anyerror!void {
+        if (seen[idx]) return;
+        seen[idx] = true;
+        const f = c.fs.items[idx];
+        if (f.k == .vvar) {
+            for (out.items) |x| if (x == f.a) return;
+            try out.append(f.a);
+            return;
+        }
+        if (f.k == .bnot) try self.bfCollect(c, f.a, out, seen);
+        if (f.k == .band or f.k == .bor or f.k == .bxor) {
+            try self.bfCollect(c, f.a, out, seen);
+            try self.bfCollect(c, f.b, out, seen);
+        }
+    }
+
+    /// Один проход по DAG: каждый узел — ОДНА машинная инструкция над u64.
+    fn bfEvalAll(c: *BfCtx, vals: []const u64, ev: []u64) void {
+        for (c.fs.items, 0..) |f, idx| {
+            ev[idx] = switch (f.k) {
+                .tval => ~@as(u64, 0),
+                .fval => 0,
+                .vvar => vals[f.a],
+                .bnot => ~ev[f.a],
+                .band => ev[f.a] & ev[f.b],
+                .bor => ev[f.a] | ev[f.b],
+                .bxor => ev[f.a] ^ ev[f.b],
+            };
+        }
+    }
+
+    fn bitwiseEq(self: *DagCheck, l: NodeId, r: NodeId) anyerror!bool {
+        const wl = self.bwWidth(l) orelse return false;
+        const wr = self.bwWidth(r) orelse return false;
+        if (wl != wr or wl == 0) return false;
+        var arena = std.heap.ArenaAllocator.init(self.alloc);
+        defer arena.deinit();
+        var c = BfCtx{
+            .fs = std.array_list.Managed(BfNode).init(self.alloc),
+            .vars = std.AutoHashMap(u64, u32).init(self.alloc),
+            .a = arena.allocator(),
+            .memo = std.AutoHashMap(NodeId, []u32).init(self.alloc),
+        };
+        defer c.fs.deinit();
+        defer c.vars.deinit();
+        defer c.memo.deinit();
+        const vl = (try self.bfVec(l, &c)) orelse return false;
+        const vr = (try self.bfVec(r, &c)) orelse return false;
+        if (vl.len != vr.len) return false;
+        if (@import("compat").envVar("KERN_BE") != null) dbgPrint("\\n  [BE] w={d} opaq={d} vars={d} nodes={d}", .{ vl.len, c.opaq, c.vars.count(), c.fs.items.len });
+        // БИТОВО-ПАРАЛЛЕЛЬНЫЙ ПЕРЕБОР: 64 значения за проход по DAG.
+        const nv = c.vars.count();
+        const vals = try arena.allocator().alloc(u64, nv);
+        const ev = try arena.allocator().alloc(u64, c.fs.items.len);
+        const seen = try arena.allocator().alloc(bool, c.fs.items.len);
+        var varlist = std.array_list.Managed(u32).init(self.alloc);
+        defer varlist.deinit();
+        for (0..vl.len) |pos_idx| {
+            varlist.clearRetainingCapacity();
+            @memset(seen, false);
+            try self.bfCollect(&c, vl[pos_idx], &varlist, seen);
+            try self.bfCollect(&c, vr[pos_idx], &varlist, seen);
+            const k = varlist.items.len;
+            if (@import("compat").envVar("KERN_BE") != null) dbgPrint("\n  [BE] позиция={d}/{d} k={d}", .{ pos_idx, vl.len, k });
+            if (k > 24) return false;
+            const head = @min(k, 6);
+            const tail = k - head;
+            const rounds: u64 = @as(u64, 1) << @intCast(tail);
+            var rr: u64 = 0;
+            while (rr < rounds) : (rr += 1) {
+                @memset(vals, 0);
+                for (0..head) |jj| {
+                    const m: u64 = switch (jj) {
+                        0 => 0xAAAAAAAAAAAAAAAA,
+                        1 => 0xCCCCCCCCCCCCCCCC,
+                        2 => 0xF0F0F0F0F0F0F0F0,
+                        3 => 0xFF00FF00FF00FF00,
+                        4 => 0xFFFF0000FFFF0000,
+                        else => 0xFFFFFFFF00000000,
+                    };
+                    vals[varlist.items[jj]] = m;
+                }
+                for (head..k) |jj| {
+                    const bit = (rr >> @intCast(jj - head)) & 1;
+                    vals[varlist.items[jj]] = if (bit == 1) ~@as(u64, 0) else 0;
+                }
+                bfEvalAll(&c, vals, ev);
+                if (ev[vl[pos_idx]] != ev[vr[pos_idx]]) return false;
+            }
+            if (@import("compat").envVar("KERN_BE") != null) dbgPrint("\n  [BE] позиция={d}/{d} OK k={d} раундов={d}", .{ pos_idx, vl.len, k, rounds });
+        }
+        return true;
     }
 
     fn checkRewrite(self: *DagCheck, sid: StepId) anyerror!Verdict {
@@ -1871,14 +2100,7 @@ pub const DagCheck = struct {
         // коммутативность `=`). Переписывания IEEE-754 — это ПЕРЕСТАНОВКА
         // операндов, и жадное сопоставление ниже её не ловит.
         if (try self.semEq(p.l, p.r)) return .proven;
-        if (@import("compat").envVar("KERN_W")) |want| {
-            const w = std.fmt.parseInt(usize, want, 10) catch std.math.maxInt(usize);
-            if (w == sid) {
-                bw_first = true;
-                dbgPrint("\n  [W-SID] шаг {d}: ширины {?} / {?}", .{ sid, self.bwWidth(p.l), self.bwWidth(p.r) });
-                dbgPrint("", .{});
-            }
-        }
+        if (try self.bitwiseEq(p.l, p.r)) return .proven;
         // Прямая схема: `(= x y) <-> not(or(not I1, not I2))` (одна сторона — равенство).
         {
             const e1 = self.asEq(p.l);

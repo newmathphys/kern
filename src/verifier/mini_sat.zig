@@ -19,6 +19,10 @@ const dag = @import("dag_pool.zig");
 
 pub const Verdict = enum { tautology, not_tautology, over_budget };
 
+/// ЧУЖОЙ БУЛЕВ DAG (булева абстракция битвекторного тождества).
+pub const BfKind = enum { tval, fval, vvar, bnot, band, bor, bxor };
+pub const BfNode = struct { k: BfKind, a: u32 = 0, b: u32 = 0 };
+
 pub const MiniSat = struct {
     alloc: std.mem.Allocator,
     pool: *dag.DagPool,
@@ -191,6 +195,90 @@ pub const MiniSat = struct {
         }
     }
 
+
+    // ---- ЧУЖОЙ БУЛЕВ DAG: эквивалентность без DagPool (шаги 7091/7121) ----
+    /// ЭКВИВАЛЕНТНЫ ли два узла ЧУЖОГО булева DAG. Tseitin по индексам + DPLL.
+    /// Неравенство кодируется ДВУМЯ клаузами: `(a ∨ b)` и `(¬a ∨ ¬b)`.
+    /// UNSAT == эквивалентны. МЕМОИЗАЦИЯ `memo`: каждый индекс кодируется РОВНО
+    /// один раз (иначе общие подформулы забьют max_clauses).
+    pub fn equivForeign(self: *MiniSat, dagf: []const BfNode, ra: u32, rb: u32) !Verdict {
+        const memo = try self.alloc.alloc(i32, dagf.len);
+        defer self.alloc.free(memo);
+        @memset(memo, 0);
+        const la = (try self.encForeign(dagf, memo, ra)) orelse return .over_budget;
+        if (self.over) return .over_budget;
+        const lb = (try self.encForeign(dagf, memo, rb)) orelse return .over_budget;
+        if (self.over) return .over_budget;
+        try self.addClause(&.{ la, lb });
+        try self.addClause(&.{ -la, -lb });
+        if (self.over) return .over_budget;
+        const sat = try self.search();
+        if (self.over) return .over_budget;
+        return if (sat) .not_tautology else .tautology;
+    }
+
+    fn newVarF(self: *MiniSat) !?i32 {
+        if (self.nvars >= self.max_vars) {
+            self.over = true;
+            self.over_why = 1;
+            return null;
+        }
+        try self.assign.append(0);
+        self.nvars += 1;
+        return @intCast(self.nvars);
+    }
+
+    fn encForeign(self: *MiniSat, dagf: []const BfNode, memo: []i32, idx: u32) anyerror!?i32 {
+        const i: usize = @intCast(idx);
+        if (memo[i] != 0) return memo[i];
+        const nd = dagf[i];
+        const lit: i32 = switch (nd.k) {
+            .tval => blk: {
+                const v = (try self.newVarF()) orelse return null;
+                try self.addClause(&.{v});
+                break :blk v;
+            },
+            .fval => blk: {
+                const v = (try self.newVarF()) orelse return null;
+                try self.addClause(&.{ -v });
+                break :blk v;
+            },
+            .vvar => (try self.newVarF()) orelse return null,
+            .bnot => blk: {
+                const a = (try self.encForeign(dagf, memo, nd.a)) orelse return null;
+                break :blk -a;
+            },
+            .band, .bor, .bxor => blk: {
+                const a = (try self.encForeign(dagf, memo, nd.a)) orelse return null;
+                if (self.over) return null;
+                const b = (try self.encForeign(dagf, memo, nd.b)) orelse return null;
+                if (self.over) return null;
+                const z = (try self.newVarF()) orelse return null;
+                switch (nd.k) {
+                    .band => {
+                        try self.addClause(&.{ -z, a });
+                        try self.addClause(&.{ -z, b });
+                        try self.addClause(&.{ z, -a, -b });
+                    },
+                    .bor => {
+                        try self.addClause(&.{ z, -a });
+                        try self.addClause(&.{ z, -b });
+                        try self.addClause(&.{ -z, a, b });
+                    },
+                    else => {
+                        try self.addClause(&.{ -z, a, b });
+                        try self.addClause(&.{ -z, -a, -b });
+                        try self.addClause(&.{ z, -a, b });
+                        try self.addClause(&.{ z, a, -b });
+                    },
+                }
+                if (self.over) return null;
+                break :blk z;
+            },
+        };
+        memo[i] = lit;
+        return lit;
+    }
 
     /// ТАВТОЛОГИЯ ли `concl` (UNSAT у отрицания клаузы).
     pub fn isTautology(self: *MiniSat, concl: dag.NodeId) !Verdict {
