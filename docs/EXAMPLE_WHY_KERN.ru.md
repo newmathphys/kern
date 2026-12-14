@@ -154,7 +154,7 @@ KERN — не сканер. Он не найдёт баги в репозито�
 | Тесты next | <!-- fact:next_tests -->53 |
 | Каталог тестов | <!-- fact:catalog -->636 |
 | CHECK-целей | <!-- fact:check_targets -->228 |
-| can-fail кейсов | <!-- fact:canfail_cases -->274 |
+| can-fail кейсов | <!-- fact:canfail_cases -->275 |
 | Литеральных якорей | <!-- fact:anchors -->227 |
 | Целей в реестре | <!-- fact:registry_targets -->319 |
 | Теорем Lean | <!-- fact:lean_theorems -->147 |

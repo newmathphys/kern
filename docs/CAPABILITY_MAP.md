@@ -11,7 +11,7 @@ Columns: **target** — what runs; **canfail case** — proof the target CAN go 
 **protects** — defect numbers taken FROM THE CASE DESCRIPTION ITSELF;
 **command** — how to reproduce.
 
-## E1. Formal core L4 and proof certificates (53)
+## E1. Formal core L4 and proof certificates (54)
 
 | Target (CHECK) | canfail case | Protects | Command |
 |:--|:--|:--|:--|
@@ -36,6 +36,7 @@ Columns: **target** — what runs; **canfail case** — proof the target CAN go 
 | `evm-proof-check` | `evm-fundef` | — | `make evm-proof-check` |
 | `gen-tests-check` | `gen-tests-check` | — | `make gen-tests-check` |
 | `hadamard-check` | `hadamard-check` | — | `make hadamard-check` |
+| `json-contract` | — | — | `make json-contract` |
 | `lang-semantics-check` | `lang-fields`, `lang-semantics` | — | `make lang-semantics-check` |
 | `lia-diff` | `lia-soundness` | — | `make lia-diff` |
 | `localize` | `localize-core` | — | `make localize` |
@@ -271,11 +272,11 @@ Columns: **target** — what runs; **canfail case** — proof the target CAN go 
 
 ## Registry parity
 
-Targets in the map: **228**; class CHECK in `registry.py`: **228**;
-`CASE_TARGET` records: **274** (make-executable **270**); without a case outside `NO_CASE_OK`: **0**.
+Targets in the map: **229**; class CHECK in `registry.py`: **229**;
+`CASE_TARGET` records: **274** (make-executable **270**); without a case outside `NO_CASE_OK`: **1**.
 
 
 core <!-- fact:core_tests -->605 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->636 ·
-CHECK targets <!-- fact:check_targets -->228 · can-fail cases <!-- fact:canfail_cases -->274 ·
+CHECK targets <!-- fact:check_targets -->228 · can-fail cases <!-- fact:canfail_cases -->275 ·
 anchors <!-- fact:anchors -->227 · registry targets <!-- fact:registry_targets -->319 · META <!-- fact:meta_targets -->68 ·
 Lean theorems <!-- fact:lean_theorems -->147 · QuixBugs SMT <!-- fact:quixbugs.smt -->6 · QuixBugs differential <!-- fact:quixbugs.differential -->40

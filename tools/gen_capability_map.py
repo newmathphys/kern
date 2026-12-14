@@ -50,6 +50,8 @@ EPHELONS: list[tuple[str, str, tuple[str, ...]]] = [
      ("smtlib", "proof", "evidence-trust", "pcc", "audits", "translator-diff",
       "arith-", "lang-", "lia-", "real-cases", "localize", "cegis", "semantic-gap",
       "polyglot", "translation-val", "adversarial", "svcomp", "theory", "check-proof",
+      # v2.9: контракт машинного вывода (--json) и гейт подделок в CI.
+      "proof-tamper", "json-contract",
       # ОКНО №6: нативное ядро несовместности на ПРОИЗВОЛЬНОМ файле (L4).
       "unsat-core")),
     ("E2", "Решётка Белнапа B4 (L3) и KERN-Next",

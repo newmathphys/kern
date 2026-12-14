@@ -4615,6 +4615,19 @@ def case_proof_tamper():
     return "make proof-tamper"
 
 
+def case_json_contract():
+    """Контракт `--json` (v2.9). ЛОМАЕМ: вердикт всегда "verified" — ровно то,
+    против чего стоит анти-вакуумный тест. ИЗМЕРЕНО: с такой подделкой Т2
+    (подделка пруфа) получает `verdict: verified` и тест обязан покраснеть.
+    """
+    patch(
+        "src/main.zig",
+        '                    if (ok) "verified" else "unverified", sum.steps, sum.proven,',
+        '                    "verified", sum.steps, sum.proven,  // ЛОМАЕМ: вердикт всегда verified',
+    )
+    return "make json-contract"
+
+
 def case_lia_soundness():
     """Встроенный LIA-решатель (пункт 1 v2.5). ЛОМАЕМ: всегда «доказано».
 
@@ -5281,6 +5294,7 @@ CASES = [
     ("model-verify",  "Модель: ложный ассерт объявлен верным",    case_model_verify_spurious),
     ("lia-soundness",  "LIA: незвучивый решатель ловится гейтом",  case_lia_soundness),
     ("proof-tamper",   "ФАЗЗЕР: подделка вывода ловится чекером",  case_proof_tamper),
+    ("json-contract",  "КОНТРАКТ --json: машина не должна получить ложный вердикт", case_json_contract),
     ("tree-lock",      "ЗАМОК: гонка патчащих дерево запрещена",    case_tree_lock),
     ("binary-audit",   "АУДИТ: AVX2/NX/латентность измеряются",     case_binary_audit),
     ("bitrot-chaos",   "BIT-ROT: порча данных в .kimg ловится",      case_bitrot_chaos),

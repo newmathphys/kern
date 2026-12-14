@@ -1,8 +1,8 @@
 {
   "schema": "kern-trust-scorecard/1",
   "repo": "kern",
-  "commit": "0fc9144e",
-  "code_hash": "sha256:afed070a1d339e51ab52a6fa53516f21fdca937f3800ae787795a0c0795ffcfb",
+  "commit": "6bb543a0",
+  "code_hash": "sha256:c179799567f14582d60a6ef6a9e18f0c9a4b35196c79f4945dec76c607e14736",
   "score": 100,
   "grade": "A+",
   "breakdown": {
@@ -57,7 +57,7 @@
   "metrics": {
     "check_targets": 228,
     "check_covered": 227,
-    "canfail_cases": 274,
+    "canfail_cases": 275,
     "mutation": "100.0% (40/40) (канонический стратифицированный срез)",
     "qemu": "443 passed / 8 skipped / 0 failed"
   },

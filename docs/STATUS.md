@@ -17,7 +17,7 @@
 | EXTERNAL | 5 | third-party / cross-architecture |
 | META | <!-- fact:meta_targets -->68 | harness, generators, guards |
 
-Can-fail cases: **<!-- fact:canfail_cases -->274**, of which
+Can-fail cases: **<!-- fact:canfail_cases -->275**, of which
 **228/228** CHECK targets have a non-vacuous "can fail" proof.
 
 ## Measured facts
