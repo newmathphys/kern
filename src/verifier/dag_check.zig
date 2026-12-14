@@ -1979,8 +1979,13 @@ pub const DagCheck = struct {
                 if (a.len != 2 or wu != 1) return null;
                 // СТРАХОВКА: ширины операндов ОБЯЗАНЫ быть известны и РАВНЫ.
                 // Иначе Int/Real/String-равенства честно уходят в отказ.
-                // Если `eq` в булевом контексте — обе стороны Bool (ширина 1).
-                {
+                // БУЛЕВ ПУТЬ ТОЛЬКО ПРИ ЯВНОЙ ШИРИНЕ 1 ХОТЯ БЫ У ОДНОЙ СТОРОНЫ.
+                // ИНАЧЕ `eq(atom, atom)` с ДВУМЯ null-ширинами может быть Int/Real/
+                // String, и `(= x y) ∨ (= y z) ∨ (= x z)` стало бы ЛОЖНОЙ тавтологией.
+                const wa0 = self.bwWidth(a[0]);
+                const wb0 = self.bwWidth(a[1]);
+                const bool_ctx = (wa0 != null and wa0.? == 1) or (wb0 != null and wb0.? == 1);
+                if (bool_ctx) {
                     const oa = try self.bfOne(a[0], c);
                     const ob = try self.bfOne(a[1], c);
                     if (oa != null and ob != null) {
@@ -4373,6 +4378,25 @@ test "НЕЙТРАЛЬНАЯ КОНСТАНТА: and(true,X) ≡ X, НО and(fal
     try testing.expect(try chk.semEq(and_t, pond));
     // САБОТАЖ: and(false, X) НЕ равно X
     try testing.expect(!try chk.semEq(and_f, qond));
+}
+
+test "ЗВУЧНОСТЬ: eq(atom,atom) с ДВУМЯ null-ширинами -> ОТКАЗ (не Int-тавтология)" {
+    const text = "abc";
+    var pool = DagPool.init(testing.allocator);
+    pool.text = text;
+    defer pool.deinit();
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    const a = try pool.atomByName(text[0..1]);
+    const b = try pool.atomByName(text[1..2]);
+    const c = try pool.atomByName(text[2..3]);
+    // (= a b) ∨ (= b c) ∨ (= a c)  — НЕ тавтология над Int/Real/String.
+    const e1 = try pool.intern(.eq, &.{ a, b });
+    const e2 = try pool.intern(.eq, &.{ b, c });
+    const e3 = try pool.intern(.eq, &.{ a, c });
+    const disj = try pool.intern(.or_, &.{ e1, e2, e3 });
+    // Ширины атомов НЕИЗВЕСТНЫ -> кодировщик обязан отказать (fail-closed).
+    try testing.expect(!try chk.bitwiseEq(disj, disj));
 }
 
 test "ПОБИТОВОЕ: bvand≢bvor (саботаж), Де Морган ДА, разные ширины НЕТ" {
