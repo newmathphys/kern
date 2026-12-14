@@ -1307,6 +1307,8 @@ pub const DagCheck = struct {
         return self.matchAC(stripped.items, os.items, used, 0);
     }
 
+    var bw_first: bool = true;
+
     /// ТРАССА 7122: пара узлов шага, за которой следит `semEq` (KERN_SEQ=<sid>).
     pub var seq_watch_a: NodeId = std.math.maxInt(NodeId);
     pub var seq_watch_b: NodeId = std.math.maxInt(NodeId);
@@ -1788,6 +1790,72 @@ pub const DagCheck = struct {
         return false;
     }
 
+    /// ПРИБОР: локальный вывод ширины (KERN_W). Печатает ПЕРВЫЙ узел, ширину
+    /// которого вывести не удалось. ЗВУЧНОСТЬ НЕ ЗАТРАГИВАЕТСЯ (только чтение).
+    fn bwWidth(self: *DagCheck, id: NodeId) ?u16 {
+        if (self.pool.widthOf(id)) |w| return w;
+        const nd = self.pool.node(id);
+        var why: []const u8 = "tag";
+        defer {
+            if (@import("compat").envVar("KERN_W") != null and bw_first) {
+                bw_first = false;
+                dbgPrint("\\n  [W-NULL] id={d} тег={s} args={d} причина={s}", .{ id, @tagName(nd.tag), self.pool.argSlice(id).len, why });
+                const a = self.pool.argSlice(id);
+                if (a.len > 0 and self.pool.node(a[0]).tag == .atom) {
+                    dbgPrint(" имя0={s}", .{self.pool.nameOf(a[0])});
+                }
+                dbgPrint("\\n    узел=", .{});
+                self.dumpNode(id, 2);
+                dbgPrint("", .{});
+                dbgPrint("\\n", .{});
+            }
+        }
+        switch (nd.tag) {
+            .bvnot => {
+                const a = self.pool.argSlice(id);
+                if (a.len != 1) return null;
+                return self.bwWidth(a[0]);
+            },
+            .bvand, .bvor, .bvxor => {
+                const a = self.pool.argSlice(id);
+                if (a.len < 2) return null;
+                return self.bwWidth(a[0]);
+            },
+            .other => {
+                const a = self.pool.argSlice(id);
+                if (a.len >= 2 and self.isAtomName(a[0], "concat")) {
+                    var t: u32 = 0;
+                    for (a[1..]) |x| {
+                        const w = self.bwWidth(x) orelse return null;
+                        t += w;
+                    }
+                    if (t == 0 or t > 65535) return null;
+                    return @intCast(t);
+                }
+                if (a.len == 5 and self.isAtomName(a[0], "_") and self.isAtomName(a[1], "extract")) {
+                    const hi = self.constValue(a[2]) orelse return null;
+                    const lo = self.constValue(a[3]) orelse return null;
+                    if (hi < lo or lo < 0 or hi > 65535) return null;
+                    return @intCast(hi - lo + 1);
+                }
+                if (a.len == 4 and self.isAtomName(a[0], "_")) {
+                    const nm = self.pool.nameOf(a[1]);
+                    if (std.mem.startsWith(u8, nm, "bv")) {
+                        const w = self.constValue(a[2]) orelse return null;
+                        if (w <= 0 or w > 65535) return null;
+                        return @intCast(w);
+                    }
+                }
+                why = "other-имя";
+                return null;
+            },
+            else => {
+                why = "не-BV-тег";
+                return null;
+            },
+        }
+    }
+
     fn checkRewrite(self: *DagCheck, sid: StepId) anyerror!Verdict {
         const concl = self.steps.items[sid].concl;
         const p = self.asEq(concl) orelse return .unverified;
@@ -1803,6 +1871,14 @@ pub const DagCheck = struct {
         // коммутативность `=`). Переписывания IEEE-754 — это ПЕРЕСТАНОВКА
         // операндов, и жадное сопоставление ниже её не ловит.
         if (try self.semEq(p.l, p.r)) return .proven;
+        if (@import("compat").envVar("KERN_W")) |want| {
+            const w = std.fmt.parseInt(usize, want, 10) catch std.math.maxInt(usize);
+            if (w == sid) {
+                bw_first = true;
+                dbgPrint("\n  [W-SID] шаг {d}: ширины {?} / {?}", .{ sid, self.bwWidth(p.l), self.bwWidth(p.r) });
+                dbgPrint("", .{});
+            }
+        }
         // Прямая схема: `(= x y) <-> not(or(not I1, not I2))` (одна сторона — равенство).
         {
             const e1 = self.asEq(p.l);
