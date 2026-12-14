@@ -2542,6 +2542,16 @@ pub const DagCheck = struct {
             // посылка `A = ¬B` даёт `¬A = B`. ЗВУЧНО: ¬¬ — закон классической логики.
             if (try self.monoNegPremise(e.l, e.r, c.l, c.r)) return .proven;
             if (try self.monoNegPremise(e.r, e.l, c.l, c.r)) return .proven;
+            // ИНЪЕКТИВНОСТЬ `not` (шаг 6215): из `¬X = ¬Y` следует `X = Y`.
+            // ЗВУЧНО: отрицание инъективно (¬X = ¬Y => X = Y).
+            if (self.pool.node(e.l).tag == .not and self.pool.node(e.r).tag == .not) {
+                const xl = self.pool.argSlice(e.l);
+                const xr = self.pool.argSlice(e.r);
+                if (xl.len == 1 and xr.len == 1) {
+                    if ((try self.semEq(xl[0], c.l)) and (try self.semEq(xr[0], c.r))) return .proven;
+                    if ((try self.semEq(xl[0], c.r)) and (try self.semEq(xr[0], c.l))) return .proven;
+                }
+            }
         }
         const ln = self.pool.node(c.l);
         const rn = self.pool.node(c.r);
@@ -2561,7 +2571,12 @@ pub const DagCheck = struct {
         }
 
         // РЕКУРСИВНОЕ сравнение с подстановкой (дамп sid=7120).
-        if (try self.monoCmp(c.l, c.r, &subst, 16)) return .proven;
+        // ГЛУБИНА: 16 может не хватать на больших деревьях (шаг 6215).
+        const md: u8 = if (@import("compat").envVar("KERN_MONO_DEPTH")) |v|
+            (std.fmt.parseInt(u8, v, 10) catch 16)
+        else
+            16;
+        if (try self.monoCmp(c.l, c.r, &subst, md)) return .proven;
         var used = try self.alloc.alloc(bool, ra.len);
         defer self.alloc.free(used);
         @memset(used, false);
