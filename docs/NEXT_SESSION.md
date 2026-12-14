@@ -5,6 +5,8 @@
 > файл без суффикса `.ru`/`.en` должен быть одноязычным).
 > Ниже — только актуальная русская часть.
 
+> **Facts (EN/RU, synced by `make sync`):** core <!-- fact:core_tests -->471 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->636 · CHECK <!-- fact:check_targets -->227 · cases <!-- fact:canfail_cases -->274 · anchors <!-- fact:anchors -->227 · registry <!-- fact:registry_targets -->318 · META <!-- fact:meta_targets -->68 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff
+
 ### MEASURED 2026-12-08: `add_three.4_bit` reached `trusted: 0` — and the can-fail case went VACUOUS (#751)
 
 The success of #743–#750 has a price, and the harness charged it honestly. `CAN-FAIL`
