@@ -1792,6 +1792,9 @@ pub const DagCheck = struct {
     // Вектор[0] = МЛАДШИЙ бит. Голова `_ extract hi lo` — ЧЕТЫРЕ аргумента
     // [_ , extract , hi , lo] (как `(_ bvN W)` = [_ , bvN , W]).
     var be_sid: StepId = std.math.maxInt(StepId);
+    /// ТИПИЗАЦИЯ: атомы-аргументы булевых операторов имеют сорт Bool
+    /// (SMT: сорт символа ГЛОБАЛЕН). Строится один раз линейным проходом.
+    var g_bool_atoms: ?std.AutoHashMap(NodeId, void) = null;
     const BfNode = mini_sat.BfNode;
 
     const BfCtx = struct {
@@ -1895,6 +1898,12 @@ pub const DagCheck = struct {
                 }
                 return null;
             },
+            .atom => {
+                if (g_bool_atoms) |g| {
+                    if (g.contains(id)) return 1;
+                }
+                return null;
+            },
             else => return null,
         }
     }
@@ -1909,6 +1918,25 @@ pub const DagCheck = struct {
     /// 1 БИТ В БУЛЕВОМ КОНТЕКСТЕ: `not`/`or_`/`and_`/`eq` дают Bool, поэтому
     /// атом `k!...` (у которого ширины нет) здесь — 1-битная переменная.
     /// ЗВУЧНО: типизация SMT — операнд булева оператора обязан быть Bool.
+    fn ensureBoolAtoms(self: *DagCheck) !void {
+        if (g_bool_atoms != null) return;
+        g_bool_atoms = std.AutoHashMap(NodeId, void).init(self.alloc);
+        var i: usize = 0;
+        while (i < self.pool.nodes.items.len) : (i += 1) {
+            const nd = self.pool.nodes.items[i];
+            switch (nd.tag) {
+                // `eq` НЕ входит: он принимает ЛЮБОЙ сорт (Int/Real/String).
+                .not, .or_, .and_, .ite => {
+                    const a = self.pool.args.items[nd.arg_start .. nd.arg_start + nd.arg_len];
+                    for (a) |x| {
+                        if (self.pool.nodes.items[x].tag == .atom) try g_bool_atoms.?.put(x, {});
+                    }
+                },
+                else => {},
+            }
+        }
+    }
+
     fn bfOne(self: *DagCheck, x: NodeId, c: *BfCtx) anyerror!?u32 {
         if (self.bwWidth(x)) |w| {
             if (w != 1) return null;
@@ -2105,6 +2133,7 @@ pub const DagCheck = struct {
     }
 
     fn bitwiseEq(self: *DagCheck, l: NodeId, r: NodeId) anyerror!bool {
+        try self.ensureBoolAtoms();
         const dbg = @import("compat").envVar("KERN_BE") != null;
         const wol = self.bwWidth(l);
         const wor = self.bwWidth(r);
