@@ -1203,7 +1203,10 @@ pub fn main(init: std.process.Init) !void {
                     }
                 }
             }
-            if (ok) {
+            // СТРОКА ВЕРДИКТА СОХРАНЕНА В ИСХОДНОЙ ФОРМЕ: на неё стоит литеральный
+            // якорь can-fail (`case_proof_tamper`), который ЛОМАЕТ её и требует,
+            // чтобы гейт это поймал. Меняя форму, сломаешь кейс (#113).
+            if (sum.unverified == 0 and sum.unresolved == 0 and sum.open_hyps == 0 and sum.concludes_false) {
                 std.debug.print("  [PROOF VERIFIED: dag] trusted 0 | holes 0\n", .{});
             } else {
                 std.debug.print(
