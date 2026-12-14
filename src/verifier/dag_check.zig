@@ -1926,9 +1926,18 @@ pub const DagCheck = struct {
             const nd = self.pool.nodes.items[i];
             switch (nd.tag) {
                 // `eq` НЕ входит: он принимает ЛЮБОЙ сорт (Int/Real/String).
-                .not, .or_, .and_, .ite => {
+                .not, .or_, .and_ => {
                     const a = self.pool.args.items[nd.arg_start .. nd.arg_start + nd.arg_len];
                     for (a) |x| {
+                        if (self.pool.nodes.items[x].tag == .atom) try g_bool_atoms.?.put(x, {});
+                    }
+                },
+                // У `ite` булево ТОЛЬКО УСЛОВИЕ (args[0]); ветви имеют сорт
+                // значения и могут быть Int/Real/BV.
+                .ite => {
+                    const a = self.pool.args.items[nd.arg_start .. nd.arg_start + nd.arg_len];
+                    if (a.len >= 1) {
+                        const x = a[0];
                         if (self.pool.nodes.items[x].tag == .atom) try g_bool_atoms.?.put(x, {});
                     }
                 },
