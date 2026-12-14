@@ -1307,7 +1307,24 @@ pub const DagCheck = struct {
         return self.matchAC(stripped.items, os.items, used, 0);
     }
 
+    /// ТРАССА 7122: пара узлов шага, за которой следит `semEq` (KERN_SEQ=<sid>).
+    pub var seq_watch_a: NodeId = std.math.maxInt(NodeId);
+    pub var seq_watch_b: NodeId = std.math.maxInt(NodeId);
+    pub var seq_prints: usize = 0;
+
+    fn seqHit(a: NodeId, b: NodeId) bool {
+        if (@import("compat").envVar("KERN_SEQ") == null) return false;
+        if (seq_prints >= 24) return false;
+        if (a == seq_watch_a and b == seq_watch_b) return true;
+        if (a == seq_watch_b and b == seq_watch_a) return true;
+        return false;
+    }
+
     fn semEq(self: *DagCheck, a: NodeId, b: NodeId) anyerror!bool {
+        if (seqHit(a, b)) {
+            seq_prints += 1;
+            dbgPrint("\n  [SEQ-IN] {d}: a={d}:{s} b={d}:{s}", .{ seq_prints, a, @tagName(self.pool.node(a).tag), b, @tagName(self.pool.node(b).tag) });
+        }
         if (a == b) return true;
         // Константные строки равны по БАЙТАМ (`"../"` == str.++ из seq.unit).
         if (self.eqConstStrD(a, b)) return true;
@@ -1388,6 +1405,10 @@ pub const DagCheck = struct {
                 }
             }
         }
+        if (try self.neutralConst(a, b)) return true;
+        if (try self.neutralConst(b, a)) return true;
+        if (try self.distinctNegEq(a, b)) return true;
+        if (try self.distinctNegEq(b, a)) return true;
         // BV-ЗАКОНЫ (a8): двойное отрицание и де Морган для битвекторов.
         // АССОЦИАТИВНОСТЬ `concat` (не коммутативна: порядок сохраняется).
         if (try self.seqAssoc(a, b)) return true;
@@ -1533,6 +1554,7 @@ pub const DagCheck = struct {
             }
             if (all) return true;
         }
+        if (seqHit(a, b)) dbgPrint(" <- ФИНАЛ-false", .{});
         return false;
     }
 
@@ -1718,9 +1740,65 @@ pub const DagCheck = struct {
 
     /// REWRITE: `(= lhs rhs)`. Сначала O(1) сравнение NodeId (AC уже сделана пулом),
     /// затем свёртка булевых констант. Битовые тождества ЧЕСТНО не проверяются.
+    /// НЕЙТРАЛЬНАЯ КОНСТАНТА: `and_(true, X) ≡ X`, `or_(false, X) ≡ X`.
+    /// ЗВУЧНО: нейтральный элемент; `and_(false, X) ≡ X` НЕВЕРНО.
+    fn neutralConst(self: *DagCheck, spine: NodeId, target: NodeId) anyerror!bool {
+        const nd = self.pool.node(spine);
+        const neutral: []const u8 = switch (nd.tag) {
+            .and_ => "true",
+            .or_ => "false",
+            else => return false,
+        };
+        const args = self.pool.argSlice(spine);
+        if (args.len < 2) return false;
+        var rest: ?NodeId = null;
+        var found = false;
+        for (args) |x| {
+            if (self.isAtomName(x, neutral)) {
+                found = true;
+                continue;
+            }
+            if (rest != null) return false;
+            rest = x;
+        }
+        if (!found) return false;
+        const r = rest orelse return false;
+        return self.semEq(r, target);
+    }
+
+    /// `distinct(a, b) ≡ ¬(a = b)`; СТРОГО 2 операнда (узел `.other` хранит имя
+    /// оператора в args[0], значит длина 3 = оператор + 2 операнда).
+    fn distinctNegEq(self: *DagCheck, d: NodeId, neg: NodeId) anyerror!bool {
+        const nd = self.pool.node(d);
+        if (nd.tag != .other) return false;
+        // ИМЯ ОПЕРАТОРА — это args[0] (атом): `nameOf` для `.other` пуст
+        // (найдено прибором: `[DN] имя= args=3`).
+        const da = self.pool.argSlice(d);
+        if (da.len != 3) return false; // оператор + РОВНО 2 операнда
+        if (!self.isAtomName(da[0], "distinct")) return false;
+        const nn = self.pool.node(neg);
+        if (nn.tag != .not) return false;
+        const neg_args = self.pool.argSlice(neg);
+        if (neg_args.len != 1) return false;
+        const e = self.asEq(neg_args[0]) orelse return false;
+        const a = da[1];
+        const b = da[2];
+        if ((try self.semEq(a, e.l)) and (try self.semEq(b, e.r))) return true;
+        if ((try self.semEq(a, e.r)) and (try self.semEq(b, e.l))) return true;
+        return false;
+    }
+
     fn checkRewrite(self: *DagCheck, sid: StepId) anyerror!Verdict {
         const concl = self.steps.items[sid].concl;
         const p = self.asEq(concl) orelse return .unverified;
+        if (@import("compat").envVar("KERN_SEQ")) |want| {
+            const w = std.fmt.parseInt(usize, want, 10) catch std.math.maxInt(usize);
+            if (w == sid) {
+                seq_watch_a = p.l;
+                seq_watch_b = p.r;
+                dbgPrint("\n  [SEQ-PAIR] шаг {d}: a={d}:{s} b={d}:{s}", .{ sid, p.l, @tagName(self.pool.node(p.l).tag), p.r, @tagName(self.pool.node(p.r).tag) });
+            }
+        }
         // ПРЯМАЯ СЕМАНТИЧЕСКАЯ ЭКВИВАЛЕНТНОСТЬ (включая AC-законы `and`/`or` и
         // коммутативность `=`). Переписывания IEEE-754 — это ПЕРЕСТАНОВКА
         // операндов, и жадное сопоставление ниже её не ловит.
@@ -3881,6 +3959,34 @@ pub fn runProof(
 
 
 const testing = std.testing;
+
+test "НЕЙТРАЛЬНАЯ КОНСТАНТА: and(true,X) ≡ X, НО and(false,X) ≢ X (саботаж)" {
+    const text = "(lemma (hypothesis p1) (or (and true p1) (and false p1)))";
+    var pool = DagPool.init(testing.allocator);
+    pool.text = text;
+    defer pool.deinit();
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(text);
+    const concl = chk.step(1).concl;
+    const kids = pool.argSlice(concl);
+    try testing.expectEqual(@as(usize, 2), kids.len);
+    const and_t = kids[0];
+    const and_f = kids[1];
+    // Пул СОРТИРУЕТ AC-аргументы: ищем операнд по «не константа», а не по индексу.
+    var pond: NodeId = 0;
+    for (pool.argSlice(and_t)) |x| {
+        if (!chk.isAtomName(x, "true")) pond = x;
+    }
+    var qond: NodeId = 0;
+    for (pool.argSlice(and_f)) |x| {
+        if (!chk.isAtomName(x, "false")) qond = x;
+    }
+    // ЗВУЧНО: and(true, X) = X
+    try testing.expect(try chk.semEq(and_t, pond));
+    // САБОТАЖ: and(false, X) НЕ равно X
+    try testing.expect(!try chk.semEq(and_f, qond));
+}
 
 test "ГИПОТЕЗЫ > 64: 70 разряженных -> dischargedRoot true (граница второго слова u64)" {
     var buf = std.array_list.Managed(u8).init(testing.allocator);
