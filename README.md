@@ -159,7 +159,7 @@ KERN заблокировал 5/5
 > · 3 blocked by CI (TheAlgorithms/C) · 2 closed by their authors as intended (typst, gleam)
 > · the rest are open issues with no answer yet.
 
-> | `mnhrdt/iio` | [#24](https://github.com/mnhrdt/iio/pull/24) | PR open - author agreed to merge |
+| `mnhrdt/iio` | [#24](https://github.com/mnhrdt/iio/pull/24) | PR open - author agreed to merge |
 
 >
 > **Every capability, its one command, its external oracle and its honest boundary:** [docs/CAPABILITY_MATRIX.md](docs/CAPABILITY_MATRIX.md) · [RU](docs/CAPABILITY_MATRIX.ru.md)
@@ -477,6 +477,32 @@ consider `high = INT_MIN, low = INT_MAX`. An upstream report therefore requires 
 that reproduces through a **public call on a normal input**, never a raw `--xray` line.
 Walkthrough with live output: `docs/АНАТОМИЯ_ДОКАЗАТЕЛЬСТВА.md` (RU walkthrough).
 
+### v2.9 — the DAG proof checker: 4 MB instead of 4.1 GB
+
+`kernc check-proof` no longer walks Z3's proof as a tree: it is a DAG checker keyed by
+`NodeId`, so every shared subterm is interned once. Measured on `QF_BV/add_three.8_bit`
+(14 999 steps, 4 790 terms):
+
+| | before | v2.9 |
+|:--|--:|--:|
+| memory | **4.1 GB (OOM)** | **4 MB** |
+| time | — | **~1.5 s** |
+| steps proved | — | **14 997 / 14 999** (`trusted: 0`, `holes: 0`) |
+| `unit-resolution` / `def-axiom` unproved | 241 / 379 | **0 / 0** |
+| open hypotheses | 1 (u64 mask cap) | **0** (446 hypotheses) |
+| adversarial gate | — | **40 forgeries → 0 accepted** |
+
+Machine-readable output for CI and MCP agents — `rc=0` only when the proof is verified:
+
+```bash
+kernc check-proof contract.smt2 proof.txt --json
+# {"schema_version":1,"verdict":"verified","steps":51,"proven":51,"unverified":0,
+#  "open_hyps":0,"trusted":0,"holes":0,"time_ms":0,"unproven":[]}
+```
+
+The two steps that remain unproved on that file are a *completeness* debt, not a soundness
+hole: an unproved step is reported as unproved (see `--explain`), never as verified.
+
 ### Evidence on real production code (`make audits`)
 
 Functions transcribed from six projects across three languages (Zig, Rust, C), checked by the
@@ -499,7 +525,7 @@ method, scope and the generated output: [`audits/`](audits/README.md),
 | same, guard removed (`a + rhs`) | control | QF_LIA | **REFUTED** — i32 overflow at `a = 2147483647, rhs = 1` |
 | `rust-lang/rust` (`midpoint`, Hacker's Delight) | `((a ^ b) >> 1) + (a & b)` equals the true mean | QF_BV 32 | **SKIP — honest refusal** (see below) |
 | same, shift by 2 instead of 1 | control | QF_BV 32 | **REFUTED** — `a = #x7fd5723f, b = #x28f8ee8b` |
-| `musl` `src/stdlib/abs.c` (`abs`) | `a < 0 ? -a : a` is never negative | QF_LIA | **SKIP — honest refusal** |
+| `musl` `src/stdlib/abs.c` (`abs`) | `a < 0 ? -a : a` is never negative | QF_LIA | **PROVEN** — 51 steps, `trusted: 0`, `holes: 0` |
 | same, negative branch removed (`return a`) | control | QF_LIA | **REFUTED** — `a = -2147483647` |
 | `zlib` `zutil.c` (`zcalloc`) | `items * size` in 32-bit unsigned | QF_BV 32 | **REFUTED** — the product wraps: `items = #x8e0ff0f1, size = #x5ffeffef` |
 
@@ -551,7 +577,7 @@ the release, verifies the published SHA-256, and prints `PILOT RECEIPT: PASS (8/
 **Run it on YOUR code (archive only — no repository, no Zig, no Python needed):**
 
 ```bash
-VER=v2.8.30   # set the release tag
+VER=v2.9.0   # set the release tag
 base=https://github.com/newmathphys/kern/releases/download/$VER
 curl -4 -fsSLO $base/kerna-dist-$VER.tar.gz && curl -4 -fsSLO $base/SHA256SUMS
 grep kerna-dist-$VER SHA256SUMS | sha256sum -c -     # must print: OK
@@ -1036,7 +1062,7 @@ No toolchain needed. Release `v2.8.1` ships a statically linked `x86_64-linux-mu
 binary, so `kernc` runs on any x86-64 Linux without Zig:
 
 ```bash
-base=https://github.com/newmathphys/kern/releases/download/v2.8.30
+base=https://github.com/newmathphys/kern/releases/download/v2.9.0
 curl -fsSLO "$base/kernc-x86_64-linux-musl"
 curl -fsSLO "$base/SHA256SUMS"
 sha256sum -c SHA256SUMS          # verify BEFORE running
@@ -1053,7 +1079,7 @@ chmod +x kernc-x86_64-linux-musl && ./kernc-x86_64-linux-musl --version
 Or use it as a step in your own workflow:
 
 ```yaml
-- uses: newmathphys/kern@v2.8.30
+- uses: newmathphys/kern@v2.9.0
   with:
     args: verify --image project.kimg
 ```

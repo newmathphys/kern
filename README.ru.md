@@ -773,7 +773,7 @@ make verify-attestation          # или: python3 tools/verify_attestation.py -
 **Запустить на СВОЁМ коде (только архив — без репозитория, без Zig, без Python):**
 
 ```bash
-VER=v2.8.30   # подставьте нужный тег
+VER=v2.9.0   # подставьте нужный тег
 base=https://github.com/newmathphys/kern/releases/download/$VER
 curl -4 -fsSLO $base/kerna-dist-$VER.tar.gz && curl -4 -fsSLO $base/SHA256SUMS
 grep kerna-dist-$VER SHA256SUMS | sha256sum -c -     # должно быть: OK
@@ -872,6 +872,33 @@ snapshot → packet/report`, с инкрементальным кэшем.
 выполнены** (см. `docs/KERN_FIXES_v1_3.md`, раздел «KERN-Next»).
 
 ---
+
+### v2.9 — DAG-чекер доказательств: 4 МБ вместо 4,1 ГБ
+
+`kernc check-proof` больше не обходит доказательство Z3 как дерево: это DAG-чекер по
+`NodeId`, поэтому каждый общий подтерм интернируется один раз. Замер на
+`QF_BV/add_three.8_bit` (14 999 шагов, 4 790 термов):
+
+| | было | v2.9 |
+|:--|--:|--:|
+| память | **4,1 ГБ (OOM)** | **4 МБ** |
+| время | — | **~1,5 с** |
+| доказано шагов | — | **14 997 / 14 999** (`trusted: 0`, `holes: 0`) |
+| недоказанных `unit-resolution` / `def-axiom` | 241 / 379 | **0 / 0** |
+| непогашенных гипотез | 1 (потолок u64-маски) | **0** (446 гипотез) |
+| адверсариальный гейт | — | **40 подделок → 0 принято** |
+
+Машинный вывод для CI и MCP-агентов — `rc=0` только при подтверждённом доказательстве:
+
+```bash
+kernc check-proof contract.smt2 proof.txt --json
+# {"schema_version":1,"verdict":"verified","steps":51,"proven":51,"unverified":0,
+#  "open_hyps":0,"trusted":0,"holes":0,"time_ms":0,"unproven":[]}
+```
+
+Два шага, остающихся недоказанными на этом файле, — долг по **полноте**, а не дыра в
+звучности: недоказанный шаг объявляется недоказанным (см. `--explain`), но никогда —
+подтверждённым.
 
 ## 7. Ограничения (честно)
 
