@@ -31,7 +31,7 @@ make verify-attestation          # или: python3 tools/verify_attestation.py -
 > относятся к той ревизии и НЕ являются текущими. Актуальные значения (получены
 > прогонами): ядро **<!-- fact:core_tests -->471 / <!-- fact:core_tests -->471** (без `z3` в `PATH` — <!-- fact:cross_arch_passed -->443 passed + <!-- fact:cross_arch_skipped -->8 skipped),
 > KERN-Next **<!-- fact:next_tests -->53 / <!-- fact:next_tests -->53**, can-fail **<!-- fact:check_targets -->227 / <!-- fact:check_targets -->227 CHECK** (<!-- fact:canfail_cases -->274 не-вакуумных кейсов, 0 ошибок),
-> реестр **<!-- fact:registry_targets -->318 цели**, мутации **100.0 %** (1345/1345), Lean 4 **8 файлов / <!-- fact:lean_theorems -->147 теорем /
+> реестр **<!-- fact:registry_targets -->319 цели**, мутации **100.0 %** (1345/1345), Lean 4 **8 файлов / <!-- fact:lean_theorems -->147 теорем /
 > 0 sorry**, каталог тестов **<!-- fact:catalog -->636**. Также с тех пор закрыто: `hash_algo` по умолчанию
 > — **BLAKE3** (дефект #66), `deflate` (кодек `0x02`) **реализован**, аттестат подписан
 > **Ed25519**. См. `README.md`, `docs/METRICS.md` §1/§75 и §1–§8 ниже (они актуальны).
