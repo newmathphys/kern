@@ -43,7 +43,7 @@
   }
  },
  "facts": {
-  "version": "v2.8.30",
+  "version": "v2.9.0",
   "core_tests": 471,
   "next_tests": 53,
   "catalog": 572,
