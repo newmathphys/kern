@@ -77,6 +77,6 @@ for QF_BV a `[PROOF PARTIAL]` with a named count of trusted steps.
 
 core <!-- fact:core_tests -->605 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->636 ·
 CHECK targets <!-- fact:check_targets -->228 · can-fail cases <!-- fact:canfail_cases -->275 ·
-anchors <!-- fact:anchors -->227 · registry targets <!-- fact:registry_targets -->319 ·
+anchors <!-- fact:anchors -->228 · registry targets <!-- fact:registry_targets -->319 ·
 META <!-- fact:meta_targets -->68 · Lean theorems <!-- fact:lean_theorems -->147 ·
 QuixBugs SMT <!-- fact:quixbugs.smt -->6 · QuixBugs differential <!-- fact:quixbugs.differential -->40

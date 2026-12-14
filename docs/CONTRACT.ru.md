@@ -1,6 +1,6 @@
 # KERN — контракт проекта (СГЕНЕРИРОВАНО, не редактировать)
 
-Сгенерировано `tools/gen_contract.py` в 2026-12-14T17:20:18Z из источников, перечисленных ниже. Каждое число и каждое имя
+Сгенерировано `tools/gen_contract.py` в 2026-12-14T17:33:13Z из источников, перечисленных ниже. Каждое число и каждое имя
 здесь прочитаны из репозитория; вручную не написано ничего. Правите источники — запускаете
 `make contract`; CI запускает `make contract-check`, который падает на расхождении.
 
@@ -28,11 +28,11 @@
 | `next_tests` | 53 |
 | `catalog` | 636 |
 | `check_targets` | 228 |
-| `canfail_cases` | 274 |
+| `canfail_cases` | 275 |
 | `mutation_sites` | 1861 |
 | `registry_targets` | 319 |
 | `cross_arch_passed` | 443 |
-| `anchors` | 227 |
+| `anchors` | 228 |
 
 ## 3. Где кончается доверие (названные границы из `KNOWN_LIMITATIONS.md`)
 
@@ -97,8 +97,8 @@
 
 | Источник | sha256 |
 |---|---|
-| `docs/facts.json` | `33835cf65121935b` |
-| `docs/CAPABILITY_STATUS.md` | `326428a7fb9ba9e5` |
+| `docs/facts.json` | `f57de0c5b02b4055` |
+| `docs/CAPABILITY_STATUS.md` | `e15f0f5618b0c3b4` |
 | `formal/certification/KNOWN_LIMITATIONS.md` | `9f08347bdab41dfd` |
 | `docs/evidence/` | `—` |
 | `src/` | `—` |

@@ -172,7 +172,7 @@ xray-overflow-check rc=0, xray-precision rc=0 (ловушки 0/1/1, buggy 5/5, 
 - каталог <!-- fact:catalog -->636
 - CHECK-цели <!-- fact:check_targets -->228
 - can-fail кейсы <!-- fact:canfail_cases -->275
-- анкоры <!-- fact:anchors -->227
+- анкоры <!-- fact:anchors -->228
 - цели реестра <!-- fact:registry_targets -->319
 - META-цели <!-- fact:meta_targets -->68
 - теоремы Lean <!-- fact:lean_theorems -->147

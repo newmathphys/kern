@@ -558,6 +558,7 @@ CASE_TARGET = {
     "proof-check": "proof-check",
     "lia-soundness": "lia-diff",
     "proof-tamper": "proof-tamper",
+    "json-contract": "json-contract",
     "tree-lock": "tree-lock",
     "binary-audit": "binary-audit",
     "bitrot-chaos": "bitrot-chaos",

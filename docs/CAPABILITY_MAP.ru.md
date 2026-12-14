@@ -35,7 +35,7 @@
 | `evm-proof-check` | `evm-fundef` | — | `make evm-proof-check` |
 | `gen-tests-check` | `gen-tests-check` | — | `make gen-tests-check` |
 | `hadamard-check` | `hadamard-check` | — | `make hadamard-check` |
-| `json-contract` | — | — | `make json-contract` |
+| `json-contract` | `json-contract` | — | `make json-contract` |
 | `lang-semantics-check` | `lang-fields`, `lang-semantics` | — | `make lang-semantics-check` |
 | `lia-diff` | `lia-soundness` | — | `make lia-diff` |
 | `localize` | `localize-core` | — | `make localize` |
@@ -272,10 +272,10 @@
 ## Паритет с реестром
 
 Целей в карте: **229**; класс CHECK в `registry.py`: **229**;
-записей `CASE_TARGET`: **274** (make-исполнимых **270**); без кейса вне `NO_CASE_OK`: **1**.
+записей `CASE_TARGET`: **275** (make-исполнимых **271**); без кейса вне `NO_CASE_OK`: **0**.
 
 
 ядро <!-- fact:core_tests -->605 · next <!-- fact:next_tests -->53 · каталог <!-- fact:catalog -->636 ·
 CHECK-цели <!-- fact:check_targets -->228 · can-fail кейсы <!-- fact:canfail_cases -->275 ·
-якоря <!-- fact:anchors -->227 · цели реестра <!-- fact:registry_targets -->319 · META <!-- fact:meta_targets -->68 ·
+якоря <!-- fact:anchors -->228 · цели реестра <!-- fact:registry_targets -->319 · META <!-- fact:meta_targets -->68 ·
 теоремы Lean <!-- fact:lean_theorems -->147 · QuixBugs SMT <!-- fact:quixbugs.smt -->6 · QuixBugs differential <!-- fact:quixbugs.differential -->40
