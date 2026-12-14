@@ -525,7 +525,7 @@ method, scope and the generated output: [`audits/`](audits/README.md),
 | same, guard removed (`a + rhs`) | control | QF_LIA | **REFUTED** — i32 overflow at `a = 2147483647, rhs = 1` |
 | `rust-lang/rust` (`midpoint`, Hacker's Delight) | `((a ^ b) >> 1) + (a & b)` equals the true mean | QF_BV 32 | **SKIP — honest refusal** (see below) |
 | same, shift by 2 instead of 1 | control | QF_BV 32 | **REFUTED** — `a = #x7fd5723f, b = #x28f8ee8b` |
-| `musl` `src/stdlib/abs.c` (`abs`) | `a < 0 ? -a : a` is never negative | QF_LIA | **PROVEN** — 51 steps, `trusted: 0`, `holes: 0` |
+| `musl` `src/stdlib/abs.c` (`abs`) | `a < 0 ? -a : a` is never negative | QF_LIA | **PROVEN** — 51 steps, `trusted: 0`, `holes: 0` (DAG engine via `kernc check-proof`; the legacy `kernc prove` path in this table's own `make audits` run reports `[PROOF PARTIAL] trusted 1` — the same property, stricter checker) |
 | same, negative branch removed (`return a`) | control | QF_LIA | **REFUTED** — `a = -2147483647` |
 | `zlib` `zutil.c` (`zcalloc`) | `items * size` in 32-bit unsigned | QF_BV 32 | **REFUTED** — the product wraps: `items = #x8e0ff0f1, size = #x5ffeffef` |
 
