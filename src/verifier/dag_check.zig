@@ -4452,6 +4452,48 @@ test "ЗВУЧНОСТЬ: eq(atom,atom) с ДВУМЯ null-ширинами -> �
     try testing.expect(!try chk.bitwiseEq(disj, disj));
 }
 
+test "КОДИРОВЩИК: concat/extract по known answer (биты не перепутаны)" {
+    const text = "concat _ extract x8 y8 15 8 7 0";
+    var pool = DagPool.init(testing.allocator);
+    pool.text = text;
+    defer pool.deinit();
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    try pool.declareWidth(text[17..19], 8); // x8
+    try pool.declareWidth(text[20..22], 8); // y8
+    const op_c = try pool.atomByName(text[0..6]);
+    const a_us = try pool.atomByName(text[7..8]);
+    const a_ex = try pool.atomByName(text[9..16]);
+    const x8 = try pool.atomByName(text[17..19]);
+    const y8 = try pool.atomByName(text[20..22]);
+    const c15 = try pool.atomByName(text[23..25]);
+    const c8 = try pool.atomByName(text[26..27]);
+    const c7 = try pool.atomByName(text[28..29]);
+    const c0 = try pool.atomByName(text[30..31]);
+    // concat(x8, y8): x8 — СТАРШИЕ биты, y8 — МЛАДШИЕ.
+    const cxy = try pool.intern(.other, &.{ op_c, x8, y8 });
+    try testing.expectEqual(@as(?u16, 16), pool.widthOf(cxy));
+    const hd_hi = try pool.intern(.other, &.{ a_us, a_ex, c15, c8 });
+    const hd_lo = try pool.intern(.other, &.{ a_us, a_ex, c7, c0 });
+    const ext_hi = try pool.intern(.other, &.{ hd_hi, cxy });
+    const ext_lo = try pool.intern(.other, &.{ hd_lo, cxy });
+    _ = &chk;
+    // KNOWN ANSWER: старший байт concat — это x8, младший — y8.
+    if (chk.bwWidth(ext_hi)) |w| try testing.expectEqual(@as(u16, 8), w);
+    // KNOWN ANSWER: старший байт concat — x8, младший — y8.
+    try testing.expect(try chk.bitwiseEq(ext_hi, x8));
+    try testing.expect(try chk.bitwiseEq(ext_lo, y8));
+    // САБОТАЖ: старший байт — НЕ y8.
+    try testing.expect(!try chk.bitwiseEq(ext_hi, y8));
+    // EQ над BV: (= x x) и (= y y) ОБА всегда истинны -> эквивалентны;
+    // (= x y) — нет.
+    const e_xx = try pool.intern(.eq, &.{ x8, x8 });
+    const e_yy = try pool.intern(.eq, &.{ y8, y8 });
+    const e_xy = try pool.intern(.eq, &.{ x8, y8 });
+    try testing.expect(try chk.bitwiseEq(e_xx, e_yy));
+    try testing.expect(!try chk.bitwiseEq(e_xy, e_xx));
+}
+
 test "ПОБИТОВОЕ: bvand≢bvor (саботаж), Де Морган ДА, разные ширины НЕТ" {
     const text = "xy";
     var pool = DagPool.init(testing.allocator);
