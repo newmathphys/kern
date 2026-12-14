@@ -458,6 +458,12 @@ lia-diff: build
 proof-tamper: build
 	@"$(PYTHON)" tools/proof_tamper_check.py
 
+# КОНТРАКТ `--json` (v2.9): точка интеграции для CI/MCP. Проверяется на
+# СОБРАННОМ бинаре: (1) abs -> rc=0, валидный JSON, unproven=[];
+# (2) подделка -> rc!=0, verdict=unverified, unproven непустой с sid/rule/why.
+json-contract: build
+	@"$(PYTHON)" tools/json_contract_check.py
+
 # ДЕФЕКТ #126: единый замок для всего, что патчит дерево. Доказываем, что
 # второй экземпляр получает rc=2 и НЕ ТРОГАЕТ НИ ОДНОГО ФАЙЛА.
 tree-lock:

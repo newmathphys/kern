@@ -187,6 +187,13 @@ stage "test (ядро, полный)" bash -c 'out=$(zig test --dep compat -Mroo
 # --- 4. KERN-Next -----------------------------------------------------------
 stage "test-next" zig build test-next
 
+# v2.9: ЗАМОК ЗВУЧНОСТИ И КОНТРАКТА. Оба прогоняются на СОБРАННОМ бинаре.
+# proof-tamper: 40 подделок реального вывода Z3 -> ни одна не проходит (40 -> 0).
+stage "подделки доказательств (40 -> 0)" make proof-tamper
+# json-contract: --json пригоден для машин (валидный JSON, schema_version,
+# rc, unproven с sid/rule/why) — и на зелёном пути, и на подделке.
+stage "контракт --json (CI/MCP)" make json-contract
+
 # --- 4a2. НАТИВНАЯ 4-ЗНАЧНАЯ ЛОГИКА B4 В CLI (33-я стадия, окно №2) --------
 # ЗАЧЕМ СТАДИЯ. `kernc belnap` выводит ТОЛЬКО нативные функции ядра
 # (`src/core/eq2.zig`: joinK/meetK/andT/orT/notB), а ожидания считает
