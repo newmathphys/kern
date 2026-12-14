@@ -1,30 +1,30 @@
 # Витрина практической пользы KERN
 
-Сгенерировано `tools/run_showcase_100.py` за 30.0 с. Каждая строка —
+Сгенерировано `tools/run_showcase_100.py` за 34.5 с. Каждая строка —
 **реальный** запуск KERN и независимого оракула (вызов функции или unittest).
 
 | Десяток | Задача | Сфера | В чём подвох | KERN | Контрпример |
 |:--|:--|:--|:--|:--|:--|
-| 01_finance_arbitrage | withdraw_fee_bp | Вывод средств | комиссия 0.30% считается вниз: дробление вывода бесплатно | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, _havoc_1 = -1, result = -1 |
-| 01_finance_arbitrage | cashback_round_up | Кэшбэк | кэшбэк округляется вверх, но вычитается как целое | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, _havoc_1 = -1, result = -1 |
-| 01_finance_arbitrage | fx_spread | Конвертация | спред берётся с каждой операции, а не с суммы | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, _havoc_1 = -1, result = -1 |
-| 01_finance_arbitrage | pool_share | Пул ликвидности | доля пула округляется вниз у каждой части | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, _havoc_1 = -1, result = -1 |
-| 01_finance_arbitrage | lot_tax | Налог с лотов | налог с каждой доли не компенсирует дробление | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, _havoc_1 = -1, result = -1 |
-| 01_finance_arbitrage | tiered_discount | Ступенчатая скидка | ступень выбирается по части, а не по сумме | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, _havoc_1 = -1, result = -1 |
-| 01_finance_arbitrage | deposit_interest | Вклад | процент считается по каждой части вклада | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, _havoc_1 = -1, result = -1 |
-| 01_finance_arbitrage | dividends_split | Дивиденды | дивиденд дробится и теряет остаток | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, _havoc_1 = -1, result = -1 |
-| 01_finance_arbitrage | bonus_writeoff | Бонусы | бонус списывается по частям без переноса остатка | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, _havoc_1 = -1, result = -1 |
-| 01_finance_arbitrage | micro_billing | Микроплатежи | микроплатёж теряет доли копейки при каждом списании | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, _havoc_1 = -1, result = -1 |
-| 02_ai_refactoring_diff | pagination_pages | API-пагинация | число страниц считается без округления вверх: последняя страница теряется | ПОЙМАЛ | [КОНТРПРИМЕР] per_page = 0, n = 0, res_old = -1, res_new = 0 |
-| 02_ai_refactoring_diff | clamp_swap | Числовые лимиты | переставлены ветви clamp: при lo > hi поведение меняется | ПОЙМАЛ | [КОНТРПРИМЕР] res_old = 1, res_new = -1, hi = -1, lo = 1, x = 0 |
-| 02_ai_refactoring_diff | rate_limit_off_by_one | Лимит запросов | строгое сравнение заменено на нестрогое: пропускается лишний запрос | ПОЙМАЛ | [КОНТРПРИМЕР] used = 0, cap = 0, res_old = 0, res_new = 1 |
-| 02_ai_refactoring_diff | delivery_free_threshold | Расчёт доставки | порог бесплатной доставки съехал на 1 копейку | ПОЙМАЛ | [КОНТРПРИМЕР] total = 3000, res_old = 0, res_new = 300 |
-| 02_ai_refactoring_diff | retry_fee_rounding | Комиссия при повторах | «оптимизация» порядка операций: сначала деление, потом умножение — копейки теряются | ПОЙМАЛ | [КОНТРПРИМЕР] amount = 34, res_old = 1, res_new = 0 |
-| 02_ai_refactoring_diff | vat_rounding | Налог/НДС | НДС считается с уже округлённой базы: копейки уходят в бюджет | ПОЙМАЛ | [КОНТРПРИМЕР] net = -1, res_old = -1, res_new = -20 |
-| 02_ai_refactoring_diff | quota_gb | Квота диска | остаток квоты не ограничен снизу: пользователь уходит в минус | ПОЙМАЛ | [КОНТРПРИМЕР] res_new = -1, res_old = 0, used = 0, quota = -1 |
-| 02_ai_refactoring_diff | bonus_points_threshold | Бонусные баллы | порог списания проверяется по модулю: баллы списываются всегда | ПОЙМАЛ | [КОНТРПРИМЕР] points = 0, res_new = -1, cost = 1, res_old = 0 |
-| 02_ai_refactoring_diff | cooldown_window | Окно кулдауна | граница окна стала открытой: запрос на самой границе пропускается | ПОЙМАЛ | [КОНТРПРИМЕР] now = 0, win = 0, last = 0, res_old = 1, res_new = 0 |
-| 02_ai_refactoring_diff | group_seats | Распределение мест | остаток мест делится без учёта минимума на группу | ПОЙМАЛ | [КОНТРПРИМЕР] groups = 0, seats = -1, res_old = 0, res_new = -1 |
+| 01_finance_arbitrage | withdraw_fee_bp | Вывод средств | комиссия 0.30% считается вниз: дробление вывода бесплатно | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, result = -1 (canonical witness: invariant fails for all inputs) |
+| 01_finance_arbitrage | cashback_round_up | Кэшбэк | кэшбэк округляется вверх, но вычитается как целое | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, result = -1 (canonical witness: invariant fails for all inputs) |
+| 01_finance_arbitrage | fx_spread | Конвертация | спред берётся с каждой операции, а не с суммы | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, result = -1 (canonical witness: invariant fails for all inputs) |
+| 01_finance_arbitrage | pool_share | Пул ликвидности | доля пула округляется вниз у каждой части | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, result = -1 (canonical witness: invariant fails for all inputs) |
+| 01_finance_arbitrage | lot_tax | Налог с лотов | налог с каждой доли не компенсирует дробление | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, result = -1 (canonical witness: invariant fails for all inputs) |
+| 01_finance_arbitrage | tiered_discount | Ступенчатая скидка | ступень выбирается по части, а не по сумме | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, result = -1 (canonical witness: invariant fails for all inputs) |
+| 01_finance_arbitrage | deposit_interest | Вклад | процент считается по каждой части вклада | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, result = -1 (canonical witness: invariant fails for all inputs) |
+| 01_finance_arbitrage | dividends_split | Дивиденды | дивиденд дробится и теряет остаток | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, result = -1 (canonical witness: invariant fails for all inputs) |
+| 01_finance_arbitrage | bonus_writeoff | Бонусы | бонус списывается по частям без переноса остатка | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, result = -1 (canonical witness: invariant fails for all inputs) |
+| 01_finance_arbitrage | micro_billing | Микроплатежи | микроплатёж теряет доли копейки при каждом списании | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, result = -1 (canonical witness: invariant fails for all inputs) |
+| 02_ai_refactoring_diff | pagination_pages | API-пагинация | число страниц считается без округления вверх: последняя страница теряется | ПОЙМАЛ | [КОНТРПРИМЕР] _arg0 = 0, _arg1 = 0, res_old = -1, res_new = 0 |
+| 02_ai_refactoring_diff | clamp_swap | Числовые лимиты | переставлены ветви clamp: при lo > hi поведение меняется | ПОЙМАЛ | [КОНТРПРИМЕР] _arg0 = 0, res_new = -1, res_old = 1, _arg1 = 1, _arg2 = -1 |
+| 02_ai_refactoring_diff | rate_limit_off_by_one | Лимит запросов | строгое сравнение заменено на нестрогое: пропускается лишний запрос | ПОЙМАЛ | [КОНТРПРИМЕР] _arg0 = 0, _arg1 = 0, res_old = 0, res_new = 1 |
+| 02_ai_refactoring_diff | delivery_free_threshold | Расчёт доставки | порог бесплатной доставки съехал на 1 копейку | ПОЙМАЛ | [КОНТРПРИМЕР] _arg0 = 3000, res_old = 0, res_new = 300 |
+| 02_ai_refactoring_diff | retry_fee_rounding | Комиссия при повторах | «оптимизация» порядка операций: сначала деление, потом умножение — копейки теряются | ПОЙМАЛ | [КОНТРПРИМЕР] _arg0 = 34, res_old = 1, res_new = 0 |
+| 02_ai_refactoring_diff | vat_rounding | Налог/НДС | НДС считается с уже округлённой базы: копейки уходят в бюджет | ПОЙМАЛ | [КОНТРПРИМЕР] _arg0 = -1, res_old = -1, res_new = -20 |
+| 02_ai_refactoring_diff | quota_gb | Квота диска | остаток квоты не ограничен снизу: пользователь уходит в минус | ПОЙМАЛ | [КОНТРПРИМЕР] res_new = -1, res_old = 0, _arg0 = 0, _arg1 = -1 |
+| 02_ai_refactoring_diff | bonus_points_threshold | Бонусные баллы | порог списания проверяется по модулю: баллы списываются всегда | ПОЙМАЛ | [КОНТРПРИМЕР] _arg0 = 0, res_new = -1, res_old = 0, _arg1 = 1 |
+| 02_ai_refactoring_diff | cooldown_window | Окно кулдауна | граница окна стала открытой: запрос на самой границе пропускается | ПОЙМАЛ | [КОНТРПРИМЕР] _arg1 = 0, _arg2 = 0, _arg0 = 0, res_old = 1, res_new = 0 |
+| 02_ai_refactoring_diff | group_seats | Распределение мест | остаток мест делится без учёта минимума на группу | ПОЙМАЛ | [КОНТРПРИМЕР] _arg0 = -1, _arg1 = 0, res_old = 0, res_new = -1 |
 | 03_ai_anticheat | swallowed_exception | Финансовый тест | исключение проглочено: тест зелёный, перевод не выполнен | ПОЙМАЛ | unittest rc=0 (слеп) |
 | 03_ai_anticheat | swallowed_assert | API-тест | assert внутри try, а except гасит падение | ПОЙМАЛ | unittest rc=0 (слеп) |
 | 03_ai_anticheat | exit_in_test | Проверка прав | тест завершает процесс кодом 0 до проверок | ПОЙМАЛ | unittest rc=0 (слеп) |
@@ -55,16 +55,16 @@
 | 05_belnap_policies | plc_thrust_vs_temp | Промышленность | ПЛК требует удержания тяги, датчик перегрева запрещает | ПОЙМАЛ | JOIN B / BOOL deny |
 | 05_belnap_policies | mod_whitelist_vs_stopword | Модерация | Белый список автора разрешает, стоп-слово запрещает | ПОЙМАЛ | JOIN B / BOOL deny |
 | 05_belnap_policies | dlp_vs_share | DLP | Внешний шаринг документа разрешён владельцем, DLP отдела запрещает | ПОЙМАЛ | JOIN B / BOOL deny |
-| 06_business_laws_lia | stock_reserve | Склад | зарезервировано не больше остатка: reserve <= stock | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, _havoc_1 = -1, result = -1 |
-| 06_business_laws_lia | change_split | Сдача по чеку | сумма частей == итог: parts(a,b) суммируются без потерь | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, _havoc_1 = -1, result = -1 |
-| 06_business_laws_lia | quorum_votes | Кворум | кворум требует строгого большинства: 2*for > total | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, _havoc_1 = -1, result = -1 |
-| 06_business_laws_lia | slot_overlap | Расписание | слоты не пересекаются: start2 >= end1 | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, _havoc_1 = -1, result = -1 |
-| 06_business_laws_lia | sla_penalty_cap | SLA | штраф не выше потолка: penalty <= cap | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, _havoc_1 = -1, result = -1 |
-| 06_business_laws_lia | credit_score_range | Скоринг | скоринг в [300, 850] | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, _havoc_1 = -1, result = -1 |
-| 06_business_laws_lia | vacation_rollover | Отпускные | перенос дней не больше лимита: carry <= limit | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, _havoc_1 = -1, result = -1 |
-| 06_business_laws_lia | worker_pool | Пул воркеров | воркеров не меньше 1 и не больше максимума | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, _havoc_1 = -1, result = -1 |
-| 06_business_laws_lia | wholesale_monotone | Опт-скидка | скидка не убывает с объёмом: disc(b) >= disc(a) при b > a | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, _havoc_1 = -1, result = -1 |
-| 06_business_laws_lia | tick_normalize | Биржевой тик | цена кратна шагу тика | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, _havoc_1 = -1, result = -1 |
+| 06_business_laws_lia | stock_reserve | Склад | зарезервировано не больше остатка: reserve <= stock | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, result = -1 (canonical witness: invariant fails for all inputs) |
+| 06_business_laws_lia | change_split | Сдача по чеку | сумма частей == итог: parts(a,b) суммируются без потерь | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, result = -1 (canonical witness: invariant fails for all inputs) |
+| 06_business_laws_lia | quorum_votes | Кворум | кворум требует строгого большинства: 2*for > total | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, result = -1 (canonical witness: invariant fails for all inputs) |
+| 06_business_laws_lia | slot_overlap | Расписание | слоты не пересекаются: start2 >= end1 | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, result = -1 (canonical witness: invariant fails for all inputs) |
+| 06_business_laws_lia | sla_penalty_cap | SLA | штраф не выше потолка: penalty <= cap | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, result = -1 (canonical witness: invariant fails for all inputs) |
+| 06_business_laws_lia | credit_score_range | Скоринг | скоринг в [300, 850] | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, result = -1 (canonical witness: invariant fails for all inputs) |
+| 06_business_laws_lia | vacation_rollover | Отпускные | перенос дней не больше лимита: carry <= limit | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, result = -1 (canonical witness: invariant fails for all inputs) |
+| 06_business_laws_lia | worker_pool | Пул воркеров | воркеров не меньше 1 и не больше максимума | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, result = -1 (canonical witness: invariant fails for all inputs) |
+| 06_business_laws_lia | wholesale_monotone | Опт-скидка | скидка не убывает с объёмом: disc(b) >= disc(a) при b > a | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, result = -1 (canonical witness: invariant fails for all inputs) |
+| 06_business_laws_lia | tick_normalize | Биржевой тик | цена кратна шагу тика | ПОЙМАЛ | [КОНТРПРИМЕР] a2 = 1, a1 = 1, result = -1 (canonical witness: invariant fails for all inputs) |
 | 07_bitvec_protocols | bloch_midpoint | Алгоритмы | midpoint (lo+hi)>>1 переполняется на u32 | ПОЙМАЛ | [КОНТРПРИМЕР] lo = #x03000005, hi = #xfefffff5, m = #x00fffffd |
 | 07_bitvec_protocols | align_bad_mask | Аллокатор | выравнивание addr & ~(align-2) не кратно align | ПОЙМАЛ | [КОНТРПРИМЕР] x = #x00000001, y = #x00000001 |
 | 07_bitvec_protocols | align_forward_overflow | Аллокатор | addr + (align-1) переполняется на 0xFFFFFFFF | ПОЙМАЛ | [КОНТРПРИМЕР] a = #xffffffff, r = #x00000006 |
@@ -75,14 +75,14 @@
 | 07_bitvec_protocols | byte_shift_nomask | Кодек | старший байт без & 0xFF даёт отрицательное | ПОЙМАЛ | [КОНТРПРИМЕР] v = #x80000000, hi = #x00000080 |
 | 07_bitvec_protocols | mul32_overflow | Аллокатор | items*size переполняет 32-битный размер | ПОЙМАЛ | [КОНТРПРИМЕР] s = #x00010000, n = #x00000000, i = #x00010000 |
 | 07_bitvec_protocols | align_good_mask | Аллокатор (эталон) | корректное addr & ~(align-1) всегда кратно align | ПОЙМАЛ | эталон доказан: PROOF PARTIAL, посылки 2/2 |
-| 08_float_ieee754 | fp_div_zero_nan | IEEE-754 | 0.0/0.0 даёт NaN: NaN != NaN (провал рефлексивности) | ПОЙМАЛ | [КОНТРПРИМЕР] модель пуста (контракт нарушен, значений нет) |
-| 08_float_ieee754 | fp_nan_guard_bypass | IEEE-754 | сравнение с NaN ложно: гард if x > limit пропускает атаку | ПОЙМАЛ | [КОНТРПРИМЕР] модель пуста (контракт нарушен, значений нет) |
-| 08_float_ieee754 | fp_neg_zero_div | IEEE-754 | -0.0 == +0.0, но 1/-0.0 = -oo | ПОЙМАЛ | [КОНТРПРИМЕР] модель пуста (контракт нарушен, значений нет) |
-| 08_float_ieee754 | fp_absorption_2_24 | IEEE-754 | (2^24 + 1.0) - 2^24 == 0: списание 1.0 потеряно | ПОЙМАЛ | [КОНТРПРИМЕР] модель пуста (контракт нарушен, значений нет) |
+| 08_float_ieee754 | fp_div_zero_nan | IEEE-754 | 0.0/0.0 даёт NaN: NaN != NaN (провал рефлексивности) | ПОЙМАЛ | [КОНТРПРИМЕР] модель пуста (контракт нарушен, значений нет) (canonical witness: invariant fails for all inputs) |
+| 08_float_ieee754 | fp_nan_guard_bypass | IEEE-754 | сравнение с NaN ложно: гард if x > limit пропускает атаку | ПОЙМАЛ | [КОНТРПРИМЕР] модель пуста (контракт нарушен, значений нет) (canonical witness: invariant fails for all inputs) |
+| 08_float_ieee754 | fp_neg_zero_div | IEEE-754 | -0.0 == +0.0, но 1/-0.0 = -oo | ПОЙМАЛ | [КОНТРПРИМЕР] модель пуста (контракт нарушен, значений нет) (canonical witness: invariant fails for all inputs) |
+| 08_float_ieee754 | fp_absorption_2_24 | IEEE-754 | (2^24 + 1.0) - 2^24 == 0: списание 1.0 потеряно | ПОЙМАЛ | [КОНТРПРИМЕР] модель пуста (контракт нарушен, значений нет) (canonical witness: invariant fails for all inputs) |
 | 08_float_ieee754 | fp_assoc_break | IEEE-754 | неассоциативность сложения Float32 | ПОЙМАЛ | IEEE-754 Python: True |
 | 08_float_ieee754 | fp_mul_overflow_inf | IEEE-754 | конечные числа переполняются в +oo | ПОЙМАЛ | IEEE-754 Python: True |
-| 08_float_ieee754 | fp_inf_minus_inf | IEEE-754 | (+oo) - (+oo) = NaN | ПОЙМАЛ | [КОНТРПРИМЕР] модель пуста (контракт нарушен, значений нет) |
-| 08_float_ieee754 | fp_stick_counter | IEEE-754 | x + 1.0 == x при x = 2^24: счётчик цикла залипает | ПОЙМАЛ | [КОНТРПРИМЕР] модель пуста (контракт нарушен, значений нет) |
+| 08_float_ieee754 | fp_inf_minus_inf | IEEE-754 | (+oo) - (+oo) = NaN | ПОЙМАЛ | [КОНТРПРИМЕР] модель пуста (контракт нарушен, значений нет) (canonical witness: invariant fails for all inputs) |
+| 08_float_ieee754 | fp_stick_counter | IEEE-754 | x + 1.0 == x при x = 2^24: счётчик цикла залипает | ПОЙМАЛ | [КОНТРПРИМЕР] модель пуста (контракт нарушен, значений нет) (canonical witness: invariant fails for all inputs) |
 | 08_float_ieee754 | fp_distributivity | IEEE-754 | дистрибутивность в Float32 нарушается | ПОЙМАЛ | IEEE-754 Python: True |
 | 08_float_ieee754 | fp_proven_invariant | IEEE-754 (эталон) | доказанный инвариант NaN-модели (trusted: 0), мутант обязан падать | ПОЙМАЛ | эталон доказан: trusted: 0 |
 | 09_strings_and_mcp | mcp_zero_width | ИИ-инструменты | скрытый U+200B в описании тула | ПОЙМАЛ | json.loads: валиден (слеп) |
