@@ -17,7 +17,7 @@ parts do not add up to the whole.
 | Claim | Where you can check it |
 |---|---|
 | The answer has exactly three forms: **proven / counterexample / unknown** | [`CONTRACT.md`](CONTRACT.md) §1 — verdict strings counted **in the code** (23/9/64/17) |
-| Every goal is guarded by a case that can fail | [`evidence/index.json`](evidence/index.json) — 227 of 227 CHECK goals have a can-fail case, `unguarded 0`, gated by `--strict` |
+| Every goal is guarded by a case that can fail | [`evidence/index.json`](evidence/index.json) — 228 of 228 CHECK goals have a can-fail case, `unguarded 0`, gated by `--strict` |
 | The boundaries are named, not hidden | [`CONTRACT.md`](CONTRACT.md) §3 — five limits taken from `KNOWN_LIMITATIONS.md` |
 
 ## 3. How to reproduce — pick the time you have
@@ -27,7 +27,7 @@ parts do not add up to the whole.
 | 1 min | `python3 tools/hero_path.py` | find → physical reproduction → SARIF → merge blocked, four verdicts |
 | 5 min | [`FIRST_RUN.md`](FIRST_RUN.md) | the release appliance on **your** folder, six-line report |
 | 10 min | `./tools/ci.sh --fast` | 111 stages, `ВСЁ ЗЕЛЁНОЕ`, rc=0 |
-| 10 s | `make evidence-index-check` | 313 goals, 227 guarded, 0 unguarded |
+| 10 s | `make evidence-index-check` | 319 goals, 228 guarded, 0 unguarded |
 
 ## 4. How to see it fail — three refusals you can trigger
 

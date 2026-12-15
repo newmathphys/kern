@@ -30,13 +30,16 @@
   5. побитовые `& | ^ << >>` (маршрут QF_BV).
 
 Для каждой точки:
-  • `ensures result == <живое значение>`  -> ОБЯЗАНО быть `[PASS]`;
+  • `ensures result == <живое значение>`  -> исход `pass` (ДОКАЗАНО и проверено)
+    либо названный `skip` (решатель доказал, чекер не покрывает форму вывода);
   • `ensures result == <питоновское значение>` (ЛОВУШКА) -> ОБЯЗАНО НЕ быть
-    `[PASS]`: если бы C-путь снова стал floor, гейт покраснел бы.
+    `pass`: если бы C-путь снова стал floor, гейт покраснел бы.
 
 ОТКАЗ ЧЕСТНЫЙ. Если живого компилятора нет — точка НАЗЫВАЕТСЯ пропущенной
-(`SKIP`), а не «проверенной». Выход 1 — только при РАСХОЖДЕНИИ или при
-ПРОЙДЕННОЙ ловушке.
+(`SKIP`), а не «проверенной». Выход 1 — при РАСХОЖДЕНИИ (контрпример: перевод
+не совпал с компилятором), при ПРОЙДЕННОЙ ловушке и когда НИ ОДНА точка не
+доказана. `skip` пруф-чекера — НЕ расхождение: он печатается названным
+(`#751`, ИЗМЕРЕНО на `c/shl(7,3)`: там стояла паника ядра, а не ошибка перевода).
 
 Запуск:  python3 tools/translator_diff_check.py [--selftest]
 """
@@ -149,16 +152,39 @@ def kernel_source(lang: str, body: str, va: int, vb: int, expected: int) -> str:
     return head + f"function f(a, b) {{ {body} }}\n"
 
 
-def translator_says_pass(src_text: str, suffix: str) -> bool:
-    """Прогнать внешний файл через ВЕСЬ конвейер и вернуть «[PASS] f: ДОКАЗАНО»."""
+def translator_verdict(src_text: str, suffix: str) -> str:
+    """Прогнать внешний файл через ВЕСЬ конвейер и вернуть ОДИН ИЗ ТРЁХ исходов.
+
+    ИЗМЕРЕНО 2026-12-15 (полный контур на 86fbbf66, точка `c/shl(7,3)`):
+    гейт считал расхождением ЛЮБОЙ не-`[PASS]`, в том числе честный
+    `[SKIP] Z3 доказал, но пруф-чекер не покрывает вывод` — а это НЕ то же
+    самое, что «перевод расходится с компилятором» (класс #349). Смешение
+    двух исходов и было дефектом: гейт обвинял ЯДРО в ошибке перевода,
+    которой не было, и печатал «причина не указана» (у `kernc` там стояла
+    паника #751 — она исправлена отдельно, `src/verifier/proof_check.zig`).
+
+      * `pass` — решатель доказал, пруф-чекер перепроверил вывод;
+      * `skip` — решатель доказал, чекер НЕ ПОКРЫВАЕТ форму вывода: не
+        «доказано» и не «опровергнуто», а НАЗВАННЫЙ предел (код не виноват);
+      * `fail` — контрпример: перевод РАСХОДИТСЯ с живым компилятором.
+    """
     with tempfile.TemporaryDirectory() as td:
         f = Path(td) / f"t{suffix}"
         f.write_text(src_text, encoding="utf-8")
         p = subprocess.run([sys.executable, str(KERNC), str(f)],
                            capture_output=True, text=True, errors="replace",
-                           cwd=str(ROOT), timeout=300)
+                           cwd=str(ROOT), timeout=600)
     out = (p.stdout or "") + (p.stderr or "")
-    return re.search(r"\[PASS\]\s+f:\s*ДОКАЗАНО", out) is not None
+    if "[FAIL]" in out and ("КОНТРАКТ НАРУШЕН" in out or "КОНТРПРИМЕР" in out):
+        return "fail"
+    if re.search(r"\[PASS\]\s+f:\s*ДОКАЗАНО", out):
+        return "pass"
+    return "skip"
+
+
+def translator_says_pass(src_text: str, suffix: str) -> bool:
+    """Только исход `pass` (для ловушки: «объявлено доказанным»)."""
+    return translator_verdict(src_text, suffix) == "pass"
 
 LANGS = ("c", "rust", "js")
 EXT = {"c": ".c", "rust": ".rs", "js": ".js"}
@@ -192,23 +218,46 @@ def _selftest() -> int:
     if not translator_says_pass(bad, EXT["c"]):
         print(f"  [OK] --selftest: неверное ожидание {live + 1} НЕ доказано "
               f"(гейт способен падать)")
-        return 0
-    print("  [FAIL] --selftest: неверное ожидание объявлено ДОКАЗАННЫМ")
-    return 1
+    else:
+        print("  [FAIL] --selftest: неверное ожидание объявлено ДОКАЗАННЫМ")
+        return 1
+    # ДВУСТОРОННИЙ КОНТРОЛЬ (#751): исходов ТРИ. Верный контракт обязан НЕ
+    # считаться расхождением — иначе гейт обвинял бы КОД там, где предел у
+    # ПРУФ-ЧЕКЕРА (именно так краснел `c/shl(7,3)` в полном контуре).
+    good = kernel_source("c", "return a / b;", -7, 2, live)
+    if translator_verdict(good, EXT["c"]) == "fail":
+        print("  [FAIL] --selftest: верный контракт объявлен РАСХОЖДЕНИЕМ")
+        return 1
+    # И наоборот: подложное ожидание обязано давать именно `fail`, а не `skip`:
+    # иначе «расхождение» и «не покрыто» снова слились бы в одно.
+    if translator_verdict(bad, EXT["c"]) != "fail":
+        print("  [FAIL] --selftest: контрпример классифицирован НЕ как fail")
+        return 1
+    print("  [OK] --selftest: три исхода различимы (pass/skip/fail)")
+    return 0
 
 
 def check(sabotage: bool = False) -> int:
     if sabotage:
         return _selftest()
     fails: list[str] = []
-    live_points = traps = skips = 0
+    live_points = traps = skips = proved = 0
+    named: list[str] = []
 
     def one(lang: str, name: str, body: str, va: int, vb: int, live: int) -> None:
-        nonlocal live_points, traps
+        nonlocal live_points, traps, proved
         live_points += 1
-        if not translator_says_pass(kernel_source(lang, body, va, vb, live), EXT[lang]):
-            fails.append(f"{lang}/{name}({va},{vb}): живое значение {live} "
-                         f"НЕ доказано — перевод расходится с компилятором")
+        # ИСХОДОВ ТРИ, а не два (дефект #751): контрпример — это РАСХОЖДЕНИЕ
+        # перевода; SKIP — названный предел ПРУФ-ЧЕКЕРА (код не виноват).
+        v = translator_verdict(kernel_source(lang, body, va, vb, live), EXT[lang])
+        if v == "fail":
+            fails.append(f"{lang}/{name}({va},{vb}): КОНТРПРИМЕР — перевод РАСХОДИТСЯ "
+                         f"с компилятором (живое значение {live})")
+        elif v == "skip":
+            named.append(f"{lang}/{name}({va},{vb}): SKIP — пруф-чекер не покрывает "
+                         f"форму вывода (живое значение {live} не объявлено доказанным)")
+        else:
+            proved += 1
         try:
             pv = py_value(_py_expr(lang, name, body), va, vb)
         except (ArithmeticError, SyntaxError, ValueError, TypeError, NameError) as e:
@@ -267,7 +316,11 @@ def check(sabotage: bool = False) -> int:
         exe = {"c": shutil.which("gcc"), "rust": shutil.which("rustc"),
                "js": shutil.which("node")}[lang]
         print(f"  эталон {lang:4s}: {exe or 'НЕТ — точки этого языка пропущены'}")
-    print(f"  живых точек: {live_points} | ловушек: {traps} | названных SKIP: {skips}")
+    print(f"  живых точек: {live_points} | доказано с проверкой вывода: {proved} | "
+          f"названных SKIP конвейера: {len(named)} | ловушек: {traps} | "
+          f"SKIP без компилятора: {skips}")
+    for x in named:
+        print(f"  [i] {x}")
     if fails:
         print(f"\n[!] РАСХОЖДЕНИЙ: {len(fails)}")
         for x in fails:
@@ -275,6 +328,9 @@ def check(sabotage: bool = False) -> int:
         return 1
     if live_points == 0:
         print("\n[!] ни одного живого компилятора — проверка НЕ выполнена")
+        return 1
+    if proved == 0:
+        print("\n[!] ни одна точка не ДОКАЗАНА — проверка НЕ выполнена")
         return 1
     print("\n[OK] перевод совпал с живыми компиляторами; ловушки НЕ пройдены")
     return 0

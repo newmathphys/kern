@@ -2129,8 +2129,20 @@ fn evalBv(ev: *BitEval, t: Sexp, mask: u32) ?BvVal {
     if (bitNameEq(h, "concat") and t.items.len == 3) {
         const a = evalBv(ev, t.items[1], mask) orelse return null;
         const b = evalBv(ev, t.items[2], mask) orelse return null;
-        const w: u5 = a.w + b.w;
-        if (w > 32) return null;
+        // ДЕФЕКТ #751 (нашёл полный контур 2026-12-15 на `a << 1`):
+        // `const w: u5 = a.w + b.w;` ПЕРЕПОЛНЯЛО u5 (32+32=64 > 31) — паника
+        // `integer overflow` в `proof_check.zig:2132`, то есть `kernc prove`
+        // УМИРАЛ на законном SMT с `concat`. Проверка `w > 32` стояла ПОСЛЕ
+        // суммы и потому не могла спасти: узкое приведение уже случилось.
+        // Правило проекта: предел обязан быть НАЗВАННЫМ отказом (`null` ->
+        // «не покрыто»), а не паникой. Складываем в широком типе, проверяем,
+        // только потом сужаем.
+        const wsum: u32 = @as(u32, a.w) + @as(u32, b.w);
+        // ВАЖНО: `w` имеет тип `u5` (0..31), поэтому ширина 32 в этой модели
+        // НЕПРЕДСТАВИМА — это предел, и он обязан быть НАЗВАННЫМ отказом
+        // (`null` -> шаг остаётся доверенным, «не покрыто»), а не паникой.
+        if (wsum >= 32) return null;
+        const w: u5 = @intCast(wsum);
         return .{ .w = w, .v = ((a.v & maskFor(a.w)) << @intCast(b.w)) | (b.v & maskFor(b.w)) };
     }
     return null;
@@ -8779,6 +8791,33 @@ test "#745: узкий BitVec — верные тождества приняты
     try std.testing.expect(!bvEqTautology(try parseSexp(a, "((_ extract 0 0) (mkbv k!160 k!170 k!180 k!190))"), try parseSexp(a, "(mkbv k!170)"), a));
     // (6) ШИРИНА не совпала — не «равно» и не «не равно», а ОТКАЗ.
     try std.testing.expect(!bvEqTautology(try parseSexp(a, "(mkbv k!160 k!170)"), try parseSexp(a, "(mkbv k!160)"), a));
+}
+
+// ДВУСТОРОННИЙ КОНТРОЛЬ к #751: `concat` обязан СЧИТАТЬ ширину в ШИРОКОМ типе.
+// ИЗМЕРЕНО 2026-12-15 (полный контур на `a << 1`): `const w: u5 = a.w + b.w`
+// ПАНИКОВАЛО (`integer overflow`) на 32+32, то есть `kernc prove` умирал на
+// ЗАКОННОМ SMT (Z3 раскрывает `bvshl` через `concat`), а гейт
+// `translator-diff-check` видел только «SKIP без причины». Теперь предел —
+// НАЗВАННЫЙ отказ (`null` -> «не покрыто»), а 16+16 по-прежнему считается.
+test "#751: concat — ширина без переполнения (32+32 отказ, 16+16 посчитано)" {
+    var arena_state = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena_state.deinit();
+    const a = arena_state.allocator();
+    var atoms = std.array_list.Managed(Sexp).init(a);
+    var ev = BitEval{ .atoms = &atoms };
+    // (1) 32+32 = 64 > 32: ОТКАЗ, а не паника (до #751 здесь падал процесс).
+    try std.testing.expect(evalBv(&ev, try parseSexp(a, "(concat (_ bv7 32) (_ bv3 32))"), 0) == null);
+    // (2) 16+16 = 32: ширина 32 НЕПРЕДСТАВИМА в `u5` (0..31) — тоже названный
+    //     отказ. Граница обязана быть отказом, а не паникой приведения.
+    try std.testing.expect(evalBv(&ev, try parseSexp(a, "(concat (_ bv7 16) (_ bv3 16))"), 0) == null);
+    // (3) 15+16 = 31: представимо — считается ПРАВИЛЬНО (левый операнд старший).
+    const v = evalBv(&ev, try parseSexp(a, "(concat (_ bv7 15) (_ bv3 16))"), 0) orelse unreachable;
+    try std.testing.expectEqual(@as(u5, 31), v.w);
+    try std.testing.expectEqual(@as(u32, (7 << 16) | 3), v.v);
+    // (4) КОНТРОЛЬ НЕВАКУУМНОСТИ: обратный порядок операндов даёт ДРУГОЕ
+    //     значение — тест способен отличить подмену.
+    const w = evalBv(&ev, try parseSexp(a, "(concat (_ bv3 16) (_ bv7 15))"), 0) orelse unreachable;
+    try std.testing.expect(w.v != v.v);
 }
 
 // ДВУСТОРОННИЙ КОНТРОЛЬ к #750: бит-слайсинг обязан принимать верные тождества

@@ -1,6 +1,6 @@
 {
  "schema": "kern.evidence-index/1",
- "generated_at": "2026-12-08T18:11:22Z",
+ "generated_at": "2026-12-15T11:21:51Z",
  "generator": "tools/gen_evidence_index.py",
  "sources": {
   "registry": "tools/registry.py",
@@ -9,14 +9,14 @@
   "evidence_dir": "docs/evidence/"
  },
  "counts": {
-  "targets": 318,
-  "check_targets": 227,
-  "guarded": 227,
+  "targets": 319,
+  "check_targets": 228,
+  "guarded": 228,
   "unguarded": 0,
   "with_evidence": 80,
   "evidence_files": 153,
-  "canfail_cases": 274,
-  "cases_linked": 269,
+  "canfail_cases": 275,
+  "cases_linked": 270,
   "stale_class_entries": 1
  },
  "unguarded_targets": [],
@@ -1914,6 +1914,19 @@
    ],
    "evidence": [],
    "status": "not_a_check"
+  },
+  {
+   "target": "json-contract",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "json-contract"
+   ],
+   "witness": [
+    "json-contract"
+   ],
+   "evidence": [],
+   "status": "guarded"
   },
   {
    "target": "junit",

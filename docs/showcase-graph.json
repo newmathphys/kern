@@ -19,18 +19,18 @@
   "#area/core": 10,
   "#area/next": 16,
   "#area/runtime": 1,
-  "#area/verifier": 19,
+  "#area/verifier": 24,
   "#has-contract": 5,
   "#hub": 1,
-  "#internal-only": 36,
-  "#lang/zig": 91,
-  "#large": 11,
-  "#leaf": 42,
-  "#no-contract": 86,
-  "#public-api": 55,
-  "#small": 80,
-  "#tested": 59,
-  "#untested": 32
+  "#internal-only": 38,
+  "#lang/zig": 96,
+  "#large": 12,
+  "#leaf": 45,
+  "#no-contract": 91,
+  "#public-api": 58,
+  "#small": 84,
+  "#tested": 63,
+  "#untested": 33
  },
  "nodes": [
   {
@@ -541,7 +541,7 @@
   },
   {
    "id": "main.zig",
-   "loc": 1953,
+   "loc": 2170,
    "pub_fn": 2,
    "tests": 0,
    "kern_annotations": 3,
@@ -960,7 +960,7 @@
   },
   {
    "id": "test_root.zig",
-   "loc": 58,
+   "loc": 62,
    "pub_fn": 0,
    "tests": 0,
    "kern_annotations": 0,
@@ -1274,6 +1274,55 @@
    ]
   },
   {
+   "id": "verifier/dag_check.zig",
+   "loc": 5840,
+   "pub_fn": 2,
+   "tests": 115,
+   "kern_annotations": 0,
+   "imports_out": 1,
+   "claims": [
+    "#lang/zig",
+    "#area/verifier",
+    "#no-contract",
+    "#tested",
+    "#large",
+    "#public-api"
+   ]
+  },
+  {
+   "id": "verifier/dag_lower.zig",
+   "loc": 407,
+   "pub_fn": 2,
+   "tests": 5,
+   "kern_annotations": 0,
+   "imports_out": 1,
+   "claims": [
+    "#lang/zig",
+    "#area/verifier",
+    "#no-contract",
+    "#tested",
+    "#small",
+    "#public-api"
+   ]
+  },
+  {
+   "id": "verifier/dag_pool.zig",
+   "loc": 480,
+   "pub_fn": 0,
+   "tests": 8,
+   "kern_annotations": 0,
+   "imports_out": 0,
+   "claims": [
+    "#lang/zig",
+    "#area/verifier",
+    "#no-contract",
+    "#tested",
+    "#leaf",
+    "#small",
+    "#internal-only"
+   ]
+  },
+  {
    "id": "verifier/dtmc.zig",
    "loc": 145,
    "pub_fn": 0,
@@ -1285,6 +1334,40 @@
     "#area/verifier",
     "#no-contract",
     "#tested",
+    "#leaf",
+    "#small",
+    "#internal-only"
+   ]
+  },
+  {
+   "id": "verifier/fm_solver.zig",
+   "loc": 242,
+   "pub_fn": 1,
+   "tests": 4,
+   "kern_annotations": 0,
+   "imports_out": 0,
+   "claims": [
+    "#lang/zig",
+    "#area/verifier",
+    "#no-contract",
+    "#tested",
+    "#leaf",
+    "#small",
+    "#public-api"
+   ]
+  },
+  {
+   "id": "verifier/mini_sat.zig",
+   "loc": 375,
+   "pub_fn": 0,
+   "tests": 0,
+   "kern_annotations": 0,
+   "imports_out": 0,
+   "claims": [
+    "#lang/zig",
+    "#area/verifier",
+    "#no-contract",
+    "#untested",
     "#leaf",
     "#small",
     "#internal-only"
@@ -1358,9 +1441,9 @@
   },
   {
    "id": "verifier/proof_check.zig",
-   "loc": 7790,
+   "loc": 8839,
    "pub_fn": 12,
-   "tests": 105,
+   "tests": 108,
    "kern_annotations": 19,
    "imports_out": 1,
    "claims": [
@@ -1812,6 +1895,16 @@
   {
    "source": "verifier/admission_gate.zig",
    "target": "next/state_axes.zig",
+   "kind": "import"
+  },
+  {
+   "source": "verifier/dag_check.zig",
+   "target": "compat.zig",
+   "kind": "import"
+  },
+  {
+   "source": "verifier/dag_lower.zig",
+   "target": "compat.zig",
    "kind": "import"
   },
   {

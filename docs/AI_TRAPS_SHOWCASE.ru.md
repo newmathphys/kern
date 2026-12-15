@@ -58,7 +58,7 @@ python3 tools/ai_traps_check.py --selftest
 ## Факты реестра, с которыми эта страница согласована
 
 <!-- fact:core_tests -->605 тестов ядра · <!-- fact:next_tests -->53 тестов next ·
-<!-- fact:catalog -->636 каталог · <!-- fact:check_targets -->228 CHECK ·
+<!-- fact:catalog -->637 каталог · <!-- fact:check_targets -->228 CHECK ·
 <!-- fact:canfail_cases -->275 кейса can-fail · <!-- fact:anchors -->228 якорей ·
 <!-- fact:registry_targets -->319 целей реестра ·
 <!-- fact:meta_targets -->68 мета · <!-- fact:lean_theorems -->147 теоремы Lean ·

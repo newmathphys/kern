@@ -1,6 +1,6 @@
 {
  "schema": "kern.compatibility/1",
- "generated_at": "2026-12-08T18:11:22Z",
+ "generated_at": "2026-12-15T11:17:24Z",
  "generator": "tools/env_snapshot.py",
  "have": {
   "z3": true,
@@ -47,10 +47,10 @@
  },
  "facts_measured_here": {
   "version": "v2.9.0",
-  "core_tests": 471,
-  "check_targets": 227,
-  "canfail_cases": 274,
-  "registry_targets": 318
+  "core_tests": 605,
+  "check_targets": 228,
+  "canfail_cases": 275,
+  "registry_targets": 319
  },
  "skips_this_environment_can_produce": [
   "audit_delta / SARIF",

@@ -28,9 +28,9 @@
 ## Measured facts (this repository, current tree)
 
 - Core Zig tests: **605** (`597 passed + 8 skipped`, 0 failed); KERN-Next: **53**;
-  full catalog: **636**.
+  full catalog: **637**.
 - Lean 4: **147 theorems in 8 files, 0 errors, 0 sorry**.
-- Mutation score on the Zig kernel: **1861 / 1861 killed (100.0 %)** across
+- Mutation score on the Zig kernel: **1862 / 1862 killed (100.0 %)** across
   **21 files**, no sampling, zero survivors.
 - Can-fail harness: **228 CHECK targets, 275 non-vacuous cases, 0 vacuous**.
 - Cross-architecture: **443 passed / 8 skipped / 0 failed** on x86_64, ARM64 and

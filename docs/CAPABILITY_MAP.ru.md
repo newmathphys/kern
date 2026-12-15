@@ -275,7 +275,7 @@
 записей `CASE_TARGET`: **275** (make-исполнимых **271**); без кейса вне `NO_CASE_OK`: **0**.
 
 
-ядро <!-- fact:core_tests -->605 · next <!-- fact:next_tests -->53 · каталог <!-- fact:catalog -->636 ·
+ядро <!-- fact:core_tests -->605 · next <!-- fact:next_tests -->53 · каталог <!-- fact:catalog -->637 ·
 CHECK-цели <!-- fact:check_targets -->228 · can-fail кейсы <!-- fact:canfail_cases -->275 ·
 якоря <!-- fact:anchors -->228 · цели реестра <!-- fact:registry_targets -->319 · META <!-- fact:meta_targets -->68 ·
 теоремы Lean <!-- fact:lean_theorems -->147 · QuixBugs SMT <!-- fact:quixbugs.smt -->6 · QuixBugs differential <!-- fact:quixbugs.differential -->40

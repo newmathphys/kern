@@ -28,7 +28,7 @@ into production. KERN stands between the agent and the repository and answers no
 | Metric | Value | How it was measured |
 |:--|:--|:--|
 | The fast contour | **34 stages, 0 failures**, ~218 s | `./tools/ci.sh --fast` |
-| Can-Fail discipline | **274 cases**, each proving a check is ABLE to fail | `python3 tools/canfail.py` |
+| Can-Fail discipline | **275 cases**, each proving a check is ABLE to fail | `python3 tools/canfail.py` |
 | Proved laws over its own functions | 4 laws, 0 violations | `make tools-laws-check` |
 | Lean 4 | **147 theorems, 0 `sorry`** | `./formal/check.sh` |
 | The release | **v2.8.25** published, Ed25519 attestation, assets + `SHA256SUMS` | `make verify-attestation` |
