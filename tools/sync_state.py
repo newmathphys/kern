@@ -43,10 +43,32 @@ SURFACES = (
     "docs/ROADMAP.md",
     "docs/ROADMAP.en.md",
     "docs/kern-architecture.svg",
+    # ОКНО №6: эти документы содержат якоря фактов, но не были в SURFACES,
+    # поэтому `sync --check` честно падал «якоря вне SURFACES». Файл с якорем
+    # обязан быть среди тех, кого `make sync` переписывает (#246/#311).
+    "docs/CAPABILITY_MAP.md",
+    "docs/CAPABILITY_MAP.ru.md",
+    "docs/LIMITS.md",
+    "docs/LIMITS.ru.md",
+    # ДЕФЕКТ #691 (нашёл полный контур): «313 целей» в PROOF.ru.md устарело,
+    # потому что ЯКОРЯ не было вовсе, а `make sync` переписывает только файлы
+    # из SURFACES. Урок #246 гласит: якорь вне SURFACES опаснее отсутствия
+    # якоря — здесь был третий случай: число БЕЗ якоря, то есть дрейф молча.
+    "docs/PROOF.ru.md",
+    "docs/PLAN_NEXT.md",
+    "docs/PLAN_NEXT.ru.md",
+    "docs/PLAN_takt24.md",
+    "docs/PLAN_takt24.ru.md",
     "docs/TESTING_AND_SPEED_GUIDE.md",
     "docs/TESTING_AND_SPEED_GUIDE.en.md",
     "docs/PROJECT_SPECIFICATION.md",
     "docs/README.md",
+    # ДЕФЕКТ #658 (2026-12-04): английское зеркало карты документации скопировало
+    # якоря фактов вместе с текстом, но в SURFACES его не было — `sync --check`
+    # честно упал «якоря в файлах вне SURFACES: docs/README.en.md». Тот же урок,
+    # что #311/#320/#354/#246: файл с якорем обязан быть среди тех, кого
+    # `make sync` переписывает, иначе его числа расходятся молча.
+    "docs/README.en.md",
     "docs/RELEASE_NOTES_v2.5.1.md",
     "docs/RELEASE_NOTES_v2.5.1.en.md",
     # ДЕФЕКТ #311: путеводители генерируются с якорями, но в SURFACES их не
@@ -69,6 +91,9 @@ SURFACES = (
     # Заметки релиза v2.7.2 несут якоря фактов (реестр/высший номер дефекта),
     # значит обязаны быть среди тех, кого `make sync` обновляет.
     "docs/RELEASE_NOTES_v2.7.2.md",
+    # ДЕФЕКТ #658 (2026-12-04): английское зеркало тех же заметок унаследовало
+    # якорь вместе с переводом — по тому же правилу обязано быть в списке.
+    "docs/RELEASE_NOTES_v2.7.2.en.md",
     # ЭТАП 4А: полигон ИИ-ловушек несёт те же якоря фактов.
     "docs/AI_TRAPS_SHOWCASE.md",
     "docs/AI_TRAPS_SHOWCASE.ru.md",
@@ -266,6 +291,11 @@ def anchor_orphans() -> list[str]:
         for f in ROOT.rglob(pat):
             if any(part in (".venv", ".git", "zig-cache", "zig-out", "node_modules")
                    for part in f.parts):
+                continue
+            # ОКНО №6: `dist-release/` — ГЕНЕРИРУЕМЫЕ архивы релиза (gitignored),
+            # а не источник утверждений: в чистом клоне каталога нет, и проверка
+            # объявляла «сирот» только на машине, где архив уже распакован.
+            if f.relative_to(ROOT).as_posix().startswith("dist-release/"):
                 continue
             try:
                 text = f.read_text(encoding="utf-8", errors="replace")

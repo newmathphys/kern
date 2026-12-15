@@ -10,44 +10,44 @@
 
 | Class | Count | Meaning |
 | --- | --- | --- |
-| Targets, total | <!-- fact:registry_targets -->273 | every goal this repository claims to verify |
-| CHECK | <!-- fact:check_targets -->201 | must be able to fail |
-| MEASURE | 2 | cannot fail — therefore not a proof |
-| BUILD | <!-- fact:build_targets -->13 | L0 only: it compiles |
-| EXTERNAL | 3 | third-party / cross-architecture |
-| META | <!-- fact:meta_targets -->54 | harness, generators, guards |
+| Targets, total | <!-- fact:registry_targets -->319 | every goal this repository claims to verify |
+| CHECK | <!-- fact:check_targets -->228 | must be able to fail |
+| MEASURE | 4 | cannot fail — therefore not a proof |
+| BUILD | <!-- fact:build_targets -->14 | L0 only: it compiles |
+| EXTERNAL | 5 | third-party / cross-architecture |
+| META | <!-- fact:meta_targets -->68 | harness, generators, guards |
 
-Can-fail cases: **<!-- fact:canfail_cases -->246**, of which
-**201/201** CHECK targets have a non-vacuous "can fail" proof.
+Can-fail cases: **<!-- fact:canfail_cases -->275**, of which
+**228/228** CHECK targets have a non-vacuous "can fail" proof.
 
 ## Measured facts
 
 | Fact | Value |
 | --- | --- |
-| Core Zig tests | <!-- fact:core_tests -->460 (452 passed + 8 skipped, 0 failed) |
+| Core Zig tests | <!-- fact:core_tests -->606 (598 passed + 8 skipped, 0 failed) |
 | KERN-Next tests | <!-- fact:next_tests -->53 |
-| Full test catalog | <!-- fact:catalog -->491 |
+| Full test catalog | <!-- fact:catalog -->637 |
 | Lean 4 | <!-- fact:lean_theorems -->147 theorems in 8 files, 0 sorry |
-| Mutations killed | <!-- fact:mutation_sites -->1597 / 1597 across 21 files |
+| Mutations killed | <!-- fact:mutation_sites -->1862 / 1862 across 21 files |
 | Cross-architecture | <!-- fact:cross_arch_passed -->443 passed / <!-- fact:cross_arch_skipped -->8 skipped / 0 failed |
 | QuixBugs | <!-- fact:quixbugs.smt -->6/40 formal SMT · <!-- fact:quixbugs.differential -->40/40 live differential (29 value + 10 crash + 1 hang) · <!-- fact:quixbugs.explored -->0 EXPLORED |
-| Literal anchors | <!-- fact:anchors -->205 |
-| Version | `v2.8.2` |
+| Literal anchors | <!-- fact:anchors -->228 |
+| Version | `v2.9.0` |
 
 ## Defect journal
 
-Numbered entries: **409**.
+Numbered entries: **553**.
 
 | Explicit status | Count |
 | --- | --- |
-| Fixed | 254 |
-| Fix submitted upstream (our patch in someone else's repo) | 1 |
-| Real defect found by KERN in a third-party repo | 1 |
+| Fixed | 344 |
+| Fix submitted upstream (our patch in someone else's repo) | 2 |
+| Real defect found by KERN in a third-party repo | 3 |
 | Documented limitation (we live with it; it is not a defect) | 0 |
 | Decision: considered and not adopted | 1 |
-| Rows in the earlier journal format (category column, no status) | 151 |
+| Rows in the earlier journal format (category column, no status) | 203 |
 
-**Open technical defects: 1** — #476
+**Open technical defects: 0**
 
 > The journal spans two table generations: earlier rows carry a *category*
 > (`gate`, `kernel`, ...) and no status at all, later rows carry an explicit
@@ -55,7 +55,7 @@ Numbered entries: **409**.
 > only when its status **starts with** `ОТКРЫТ`. Earlier rows are never
 > re-interpreted: assigning them a status would invent data.
 
-Highest defect number in the journal: **<!-- fact:max_defect -->495**.
+Highest defect number in the journal: **<!-- fact:max_defect -->688**.
 Every entry names its cause and its fix; entries are never deleted.
 
 ## External state

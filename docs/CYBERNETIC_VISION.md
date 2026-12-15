@@ -1,6 +1,6 @@
 # KERN: кибернетический контур с машинным свидетельством
 
-> **Факты (EN/RU, синхронизируются `make sync`):** core <!-- fact:core_tests -->460 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->491 · CHECK <!-- fact:check_targets -->201 · cases <!-- fact:canfail_cases -->246 · anchors <!-- fact:anchors -->205 · registry <!-- fact:registry_targets -->273 · META <!-- fact:meta_targets -->54 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff.
+> **Факты (EN/RU, синхронизируются `make sync`):** core <!-- fact:core_tests -->606 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->637 · CHECK <!-- fact:check_targets -->228 · cases <!-- fact:canfail_cases -->275 · anchors <!-- fact:anchors -->228 · registry <!-- fact:registry_targets -->319 · META <!-- fact:meta_targets -->68 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff.
 
 > Документ описывает **только то, что есть в коде**. Каждое утверждение
 > сопровождается файлом, который можно открыть, и числом, которое можно
@@ -56,7 +56,7 @@
   отвергаются (`make proof-tamper`);
 * **эволюционный фаззер** портит вывод и проверяет, что ни одна испорченная
   особь не принята (`make evo-fuzz-check`) — именно он нашёл дефект #155;
-* 460 теста ядра, 199 CHECK-целей can-fail с доказательством «может упасть».
+* 606 тестов ядра, 228 CHECK-целей can-fail с доказательством «может упасть».
 
 ## 4. Белнап B₄: честная обработка противоречия
 
@@ -87,7 +87,9 @@
 
 * `--html` — автономный «Explorable Proof Canvas»: ползунки входов,
   пересчёт ветвей, квадрат B₄, паспорт функции (0 внешних CDN);
-* `docs/kernc.wasm` — **реальное ядро** (85 КБ, 5 экспортов) прямо в браузере,
+* `docs/kernc.wasm` — **реальное ядро** (121 486 Б = 7 экспортов: `belnap_join`,
+  `belnap_allow`, `lia_unsat2`, `verify_proof`, `admission_valid`, `input_ptr`,
+  `input_cap`) прямо в браузере,
   без сервера: `JOIN_K`, проверка Хэмминга, Фурье–Моцкин и `verifyProof`.
 
 ## 6. Суверенность и воспроизводимость

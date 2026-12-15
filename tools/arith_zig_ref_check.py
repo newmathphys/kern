@@ -111,8 +111,12 @@ def check(sabotage_naive: bool = False) -> int:
             # стражем ci.sh, и литерал давал ложный провал «следы харнесса».)
             f_expr = t_expr = f"(div {a} {b})"
         else:
-            f_expr = kc._floor_div_smt(a, b)
-            t_expr = kc._trunc_div_smt(a, b)
+            # `_rows()` отдаёт INT (индексы и знаки), а адаптеры ждут SMT-ЛИТЕРАЛЫ
+            # (строки: `.lstrip('-').isdigit()`). ИЗМЕРЕНО в CI 2026-12-01:
+            # AttributeError: 'int' object has no attribute 'lstrip' — гейт падал
+            # не на расхождении адаптеров, а на типе аргумента.
+            f_expr = kc._floor_div_smt(str(a), str(b))
+            t_expr = kc._trunc_div_smt(str(a), str(b))
         todo.append((a, b, t, fl, f_expr, t_expr))
     # ПАКЕТ: 1640 пар -> ОДИН процесс z3 (по процессу на терм — это минуты).
     flat: list[str] = []

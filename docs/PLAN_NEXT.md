@@ -1,7 +1,9 @@
 # PLAN FOR TOMORROW — prove that KERN works
 
-State when written: `HEAD == origin/main == f23f7713` (attests `#497`), clean tree,
-`ci-fast rc=0`, `known_fp = 0`, `#495` closed, release archive built and verified as a client.
+State at the end of 2026-11-07: `HEAD == origin/main == 86fef8ee`, clean tree, attestation verified
+with the external key, **`KERN CI` green** (job `verify` success, step CAN-FAIL success,
+`ВАКУУМНЫХ 0` — both blind cases `#514` closed), open technical defects **0**, release `v2.8.2`
+published by `release.yml` (the tag is 3 commits behind `HEAD` — see T1 below).
 
 ## The principle of this tact
 
@@ -42,7 +44,7 @@ The `#495` fix restricted the inc/dec detector to straight-line paths. Its cost 
    `if (x==10) return; x++;` -> **0**, `cmark_autolink.c` -> **0**.
 4. Acceptance met: the number in `docs/LIMITS` (RU+EN) is measured, not promised.
 
-## P1. Proof on unfamiliar code — MEASURED, TARGET NOT MET (0.375)
+## P1. Proof on unfamiliar code — MEASURED: 0.375 → **1.00** (target met on TWO slices)
 
 BLIND RUN on three repositories that were never in the cache
 (`docs/evidence/blind_p1_2026-11-07.log`): curl `155f6f76` (lib/), redis `5b69ba2c` (src/),
@@ -55,6 +57,15 @@ tigerbeetle `68958eb7` (src/); deterministic selection = first 25 files by name 
 | redis/src | 25 | 552 | 7 | 3 | 4 | 0.43 |
 | tigerbeetle/src | 22 | 187 | 2 (1 duplicated) | 0 | 1 | 0.00 |
 | **total** | | | **9** | **3** | **5** | **0.375** |
+
+AFTER the fixes (same SHAs, same selection rule) — precision **1.00**:
+`#500`/`#501` closed roots A and B, `#502` closed the duplicate; re-measure gave redis **4 TP / 0 FP**,
+tigerbeetle **0**, curl **0**. The EXTENDED slice (60 files per corpus, 177 files, **2160 functions**)
+gave **8 findings, 8 TP, 0 FP**. All 8 are «UB in the signature domain» (`LONG_MIN`/`INT_MIN`) — no
+caller in the tree passes such values; they are NOT renamed into «bugs». The extended slice also
+exposed and closed four more roots: `#501b` (unknown macro type), `#503` (`switch` not modelled),
+`#504` (BV form ignored local types), plus the dedupe. Named boundary: precision 1.00 is measured on
+**the slice**, not on the whole corpus — see T4.
 
 EVERY finding is triaged line-by-line in the log. Three roots are NAMED (no fix applied yet):
 A) a STRUCT FIELD is modelled as a constant (`s->flags`, `fe->mask`, `batch.status`) although it is
@@ -102,14 +113,29 @@ xray-precision rc=0 (traps 0/1/1, buggy 5/5, known_fp 0, external base 4).
    27 MB archive.
 3. `examples/ci/kern-gate.yml` is the copy-paste workflow; its inputs are checked against
    `action.yml` (a wrong input turns the gate red).
-4. Publication is prepared in `.github/workflows/release.yml` (archive + `SHA256SUMS` for BOTH
-   assets + `action-check` BEFORE publishing). Publishing itself needs `gh` and credentials that
-   this machine does not have; the exact command is:
-   ```
-   gh release create v2.8.1 --title "KERN v2.8.1" --notes-file docs/RELEASE_NOTES_v2.8.1.md \
-     kernc-x86_64-linux-musl SHA256SUMS dist-release/kerna-dist-v2.8.1.tar.gz \
-     kern.intoto.jsonl kern.intoto.sig
-   ```
+4. **PUBLISHED** (no `gh` needed): `release.yml` runs on the `v*` tag on GitHub's servers, rebuilds
+   the archive, runs `action-check REAL=1` and publishes 5 assets. Measured on `v2.8.2`:
+   `kerna-dist-v2.8.2.tar.gz` 25 211 700 B, `sha256sum -c` → «ЦЕЛ», internal sums → «ЦЕЛ»,
+   `./kerna --doctor` → OK, `./kerna --delta` on a divergent pair → `DIVERGED` with a counterexample
+   (`#513` closed: `kernc` is now `-Dcpu=baseline`, so it no longer dies with SIGILL on a CPU
+   without AVX-512). Release notes are no longer silently substituted: a missing
+   `docs/RELEASE_NOTES_<tag>.md` makes the job fail (`#507`).
+   **Open housekeeping:** the tag `v2.8.2` points at `6b13fa7a` while `HEAD` is `86fef8ee`
+   (the 3 extra commits are gate/test only — `#514` — and do not enter the binary). T1 below.
+
+## Tomorrow (local plan, 2026-11-08) — in this order
+
+| # | Task | Done when (measurement) |
+|:--|:--|:--|
+| ~~**T1**~~ ✅ | Tag moved to the sealed commit (`d5262868`), `release.yml` republished; will be moved again after `#515` (the CLI message is inside `kernc`, so it must be in the archive too) | `git rev-parse 'v2.8.2^{commit}'` = `HEAD`; asset `sha256sum -c` «ЦЕЛ» |
+| ~~**T2**~~ ✅ | QF_S: `#515` — the refusal now NAMES the rule. Boundary chosen deliberately: strings are NOT modelled, the boundary is written into `LIMITS` (§2) with the exact dump `((_ th-lemma seq) @x78 … false)` | `make proof-tamper` rc=0 (`ПРИНЯТО 0`), reason = `ДОВЕРЕННЫХ 1 | первое правило: th-lemma (структурно)`; LIMITS carries the dump |
+| ~~**T3**~~ ✅ | `--live` in the appliance done as `#516`: the message now names what actually runs (Z3 layer only) and what is a named skip; plus `#517` (a missing/invalid path is a refusal, not «no divergence»). Written into `README-RUN.txt` + `LIMITS` §6 | packaged archive: real pair → `DIVERGED`; `/nope_base` → `rc=2` «путь НЕ СУЩЕСТВУЕТ»; file instead of dir → `rc=2`; `audit-delta --selftest` 12/12 |
+| ~~**T4**~~ ✅ | P1 on the WHOLE corpus (942 files, 2004 functions checked) — **FULL corpus is CLEAN: 35 findings, 0 proven FP → precision 1.00** (`#529` closed the last two, `T4c`). Progress: curl 4→1, redis 43→35, tigerbeetle 9→1. Nine roots closed (`#520`–`#527`), each with an 8–12 line repro and a two-sided control | numbers + per-line triage in `docs/evidence/blind_p1_2026-11-07.log`. Remaining FP named as **T4c**: redis `memtest.c` ×2 (BV64 path: models disagree) and one Python test file (symbolic list length) |
+| ~~**T5**~~ ✅ | `--delta` on a REAL PR: redis `0e618fa` «Fix NULL deref in `usUntilEarliestTimer`». Found and fixed `#518` (a truthful `[UNKNOWN]` was reported as a tool error) | both directions → `rc=0` and the line «НЕ РЕШЕНО (Belnap N) … это НЕ „поведение то же“»; boundary named: a NULL deref is outside `CRASH PATH` (division by zero), so the gate does not block — and does not pretend otherwise. Receipt in `docs/evidence/field_trials_v2.8.2.log` |
+| **T6** (идёт) | One FULL local `python3 tools/canfail.py` to completion (~2 h on this machine; today it was verified by CI) | `ИТОГ: … ВАКУМНЫХ 0 … ГРЯЗНЫХ 0` with the log committed |
+| **T7** | The actual DoD: give the 27 MB archive to ONE external person with the receipt file | their numbers = ours, or the divergence is filed as a defect |
+
+Rule for tomorrow: no new languages/theories and no «improvements» before T1–T2 are closed.
 
 ## P2. Core debt (only with a budget and a measurement)
 
@@ -134,23 +160,23 @@ xray-precision rc=0 (traps 0/1/1, buggy 5/5, known_fp 0, external base 4).
    A BARE clone (no solver) reddens 5 gates WITH A NAMED CAUSE — and that run is what exposed `#499`;
 - [x] `svcomp`: the recall cost of `#495` **MEASURED** — 37 tasks / 0 false alarms / 0 missed;
   TPR 1.00 FPR 0.00, and the rule NARROWED (`#498c`) so an unrelated `if` no longer hides the pattern;
-- [ ] three unfamiliar corpora: precision published, every FP triaged;
-- [ ] release published (the artifact is built and gated locally; needs `gh` + credentials);
+- [x] three unfamiliar corpora: precision published, every FP triaged — **MEASURED**: `curl/lib` 377 + `redis/src` 227 + `tigerbeetle/src` 338 = **942 files / 2004 functions**, **35 findings, 0 proven FP → precision = 35/35 = 1.00** (`docs/evidence/blind_p1_2026-11-07.log`); plus DeepSeek CUDA/C++ **357 files, 0 FP** (`field_trials_v2.8.2.log`);
+- [x] release published — `Release #46` **success** on `64b602e9`, assets verified: external `sha256sum -c` ЦЕЛ, `zmm = 0`, Ed25519 with the external key, and `make external-accept` on the DOWNLOADS archive **rc=0** (`docs/evidence/external_accept_v2.8.2.log`);
 - [x] `action.yml` works from the release archive and is proved by execution (`make action-check`),
   with `examples/ci/kern-gate.yml` checked against it;
-- [ ] `LIMITS` (RU+EN) synchronised with the gates — its guard green;
-- [ ] clean tree, `HEAD == origin/main`, attestation verified with the external key.
+- [x] `LIMITS` (RU+EN) synchronised with the gates — `xray-precision` prints «числа точности синхронны с гейтом (known_fp 0, внешняя база 4)» for BOTH files;
+- [x] clean tree, `HEAD == origin/main`, attestation verified with the external key — `HEAD == origin/main == 75c91860`, `dirty = 0`, «АТТЕСТАТ ПРОВЕРЕН (внешним ключом)».
 
 ## Checkable facts (verified by `make docs-parity`)
 
-- core tests <!-- fact:core_tests -->460
+- core tests <!-- fact:core_tests -->606
 - next tests <!-- fact:next_tests -->53
-- catalog <!-- fact:catalog -->491
-- CHECK targets <!-- fact:check_targets -->199
-- can-fail cases <!-- fact:canfail_cases -->244
-- anchors <!-- fact:anchors -->203
-- registry targets <!-- fact:registry_targets -->271
-- META targets <!-- fact:meta_targets -->54
+- catalog <!-- fact:catalog -->637
+- CHECK targets <!-- fact:check_targets -->228
+- can-fail cases <!-- fact:canfail_cases -->275
+- anchors <!-- fact:anchors -->228
+- registry targets <!-- fact:registry_targets -->319
+- META targets <!-- fact:meta_targets -->68
 - Lean theorems <!-- fact:lean_theorems -->147
 - QuixBugs SMT <!-- fact:quixbugs.smt -->6
 - QuixBugs differential <!-- fact:quixbugs.differential -->40

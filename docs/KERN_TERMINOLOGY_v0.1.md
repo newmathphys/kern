@@ -1,5 +1,7 @@
 # KERN Terminology Standard v0.1
 
+> English version: [`KERN_TERMINOLOGY_v0.1.en.md`](KERN_TERMINOLOGY_v0.1.en.md).
+
 > ⚠️ **HISTORICAL (v0.1).** Нормативная терминология раннего этапа. Фраза
 > «компилятор ещё не реализован» относится к тому времени; KERN реализован
 > (v2.5.1). Документ сохранён как история терминологии.

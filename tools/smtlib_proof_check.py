@@ -64,7 +64,15 @@ import urllib.request
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
-KERNC = ROOT / "zig-out" / "bin" / "kernc"
+# ДЕФЕКТ #753 (найден при разборе вакуумного can-fail кейса): путь к решателю был
+# ЖЁСТКО привязан к артефакту сборки `zig-out/bin/kernc`. Из-за этого ПРАВИЛА
+# ворот (`#371` и соседние) нельзя было проверить на заведомо лживом выводе —
+# только полной сборкой и живым банком. Живой банк дорог: 61 с и пик RSS 4992 МБ
+# на 8-битном файле (ИЗМЕРЕНО `tools/rss_probe.py`; атрибуция OOM 10.6 ГБ из
+# дефекта #752 остаётся ОТКРЫТОЙ — в режиме `prove` он не воспроизводится).
+# Теперь источник вывода называется переменной, и проверка правил занимает секунды.
+KERNC = (Path(os.environ["KERN_KERNC"]) if os.environ.get("KERN_KERNC")
+         else ROOT / "zig-out" / "bin" / "kernc")
 CACHE = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "kern" / "smtlib4"
 
 # Лимит задан ЯВНО: дефолтные 700 мс дают таймаут на официальных файлах

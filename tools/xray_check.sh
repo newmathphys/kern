@@ -114,6 +114,116 @@ C4=$(timeout 300 python3 tools/kern_contracts.py --xray "$TMPC/ovf_ok.c" 2>&1) |
 if echo "$C4" | grep -q 'OVERFLOW PATH. dup_ok'; then echo "[!] C: ЛОЖНОЕ обвинение malloc под if (len > 1000) return"; exit 1; fi
 echo "[OK] C-like B2: BOUNDS/OVERFLOW обвиняют без гарда и МОЛЧАТ с гардом (4/4)"
 
+# ДЕФЕКТ #501b: stdint + C INTEGER PROMOTION + unsigned WRAP.
+# Единый предикат пробоя (index_expr < 0 в Int-модели), но ТРИ диагноза:
+#   A знаковые (int64_t)      -> «индекс может быть отрицательным»;
+#   B узкие беззнаковые в C   -> «ЧЕРЕЗ INTEGER PROMOTION (C11 §6.3.1.1)»;
+#   C широкие беззнаковые и все беззнаковые Rust/Zig -> «unsigned underflow/wrap».
+# Двусторонность: без гарда `i - 1` ОБВИНЯЕТСЯ, под `if (i < 1)` — МОЛЧИТ.
+cat > "$TMPC/st_int64.c" <<'CEOF'
+int get_a(int64_t *b, int64_t i)
+{
+    return (int)b[i - 1];
+}
+CEOF
+cat > "$TMPC/st_u8.c" <<'CEOF'
+int get_b(uint8_t *b, uint8_t i)
+{
+    return b[i - 1];
+}
+int get_b_ok(uint8_t *b, uint8_t i)
+{
+    if (i < 1) { return 0; }
+    return b[i - 1];
+}
+CEOF
+cat > "$TMPC/st_size.c" <<'CEOF'
+int get_c(size_t *b, size_t i)
+{
+    return (int)b[i - 1];
+}
+int get_c_ok(size_t *b, size_t i)
+{
+    if (i < 1) { return 0; }
+    return (int)b[i - 1];
+}
+CEOF
+cat > "$TMPC/st_u8.rs" <<'CEOF'
+fn get_r(b: &[u8], i: u8) -> u8
+{
+    b[i - 1]
+}
+CEOF
+S1=$(timeout 300 python3 tools/kern_contracts.py --xray "$TMPC/st_int64.c" 2>&1) || true
+echo "$S1" | grep -q 'BOUNDS PATH. get_a' || { echo "[!] #501b A: int64_t b[i-1] без гарда НЕ обвинён (тип снова «НЕИЗВЕСТЕН»)"; exit 1; }
+if echo "$S1" | grep -q 'НЕИЗВЕСТЕН'; then echo "[!] #501b A: int64_t всё ещё уходит в скип «тип НЕИЗВЕСТЕН»"; exit 1; fi
+S2=$(timeout 300 python3 tools/kern_contracts.py --xray "$TMPC/st_u8.c" 2>&1) || true
+echo "$S2" | grep -q 'INTEGER PROMOTION' || { echo "[!] #501b B: uint8_t i-1 не назван INTEGER PROMOTION (C11 §6.3.1.1)"; exit 1; }
+if echo "$S2" | grep -q 'BOUNDS PATH. get_b_ok'; then echo "[!] #501b B: ЛОЖНОЕ обвинение uint8_t под if (i < 1) return"; exit 1; fi
+S3=$(timeout 300 python3 tools/kern_contracts.py --xray "$TMPC/st_size.c" 2>&1) || true
+echo "$S3" | grep -q 'wrap-around' || { echo "[!] #501b C: size_t i-1 не назван unsigned underflow/wrap-around"; exit 1; }
+if echo "$S3" | grep -q 'BOUNDS PATH. get_c_ok'; then echo "[!] #501b C: ЛОЖНОЕ обвинение size_t под if (i < 1) return"; exit 1; fi
+S4=$(timeout 300 python3 tools/kern_contracts.py --xray "$TMPC/st_u8.rs" 2>&1) || true
+if echo "$S4" | grep -q 'INTEGER PROMOTION'; then echo "[!] #501b: u8 в Rust/Zig назван INTEGER PROMOTION — promotion это свойство C, не Rust"; exit 1; fi
+echo "[OK] #501b: int64_t -> A, uint8_t -> INTEGER PROMOTION (B), size_t -> wrap-around (C), гард молчит; u8 в Rust — НЕ promotion (7/7)"
+
+# ДЕФЕКТ #667: ранний выход снимает ложное обвинение переполнения, НО переприсваивание
+# гард сбрасывает. Три случая, все три обязательны (третий ловит «ослепление» детектора).
+cat > "$TMPC/ovf_guard_a.c" <<'CEOF'
+int f_a(int w)
+{
+    if (w < 0) { w = -w; }
+    return w;
+}
+CEOF
+cat > "$TMPC/ovf_guard_b.c" <<'CEOF'
+int f_b(int w)
+{
+    if (w < -15) { return -2; }
+    if (w < 0) { w = -w; }
+    return w;
+}
+CEOF
+cat > "$TMPC/ovf_guard_c.c" <<'CEOF'
+int f_c(int w, int y)
+{
+    if (w < -15) { return -2; }
+    w = y;
+    if (w < 0) { w = -w; }
+    return w;
+}
+CEOF
+G1=$(timeout 240 python3 tools/kern_contracts.py --xray "$TMPC/ovf_guard_a.c" 2>&1) || true
+echo "$G1" | grep -q 'OVERFLOW PATH. f_a' || { echo "[!] #667: без гарда -w НЕ обвинён (детектор ослеп)"; exit 1; }
+G2=$(timeout 240 python3 tools/kern_contracts.py --xray "$TMPC/ovf_guard_b.c" 2>&1) || true
+if echo "$G2" | grep -q 'OVERFLOW PATH. f_b'; then echo "[!] #667: ЛОЖНОЕ обвинение -w после if (w < -15) return"; exit 1; fi
+G3=$(timeout 240 python3 tools/kern_contracts.py --xray "$TMPC/ovf_guard_c.c" 2>&1) || true
+echo "$G3" | grep -q 'OVERFLOW PATH. f_c' || { echo "[!] #667: переприсваивание w = y НЕ сбросило гард — детектор ослеп"; exit 1; }
+printf 'int f_d(int w){\n    if (w < -MAXWB) { return -2; }\n    if (w < 0) { w = -w; }\n    return w;\n}\n' > "$TMPC/ovf_guard_d.c"
+G4=$(timeout 240 python3 tools/kern_contracts.py --xray "$TMPC/ovf_guard_d.c" 2>&1) || true
+if echo "$G4" | grep -q 'OVERFLOW PATH. f_d'; then echo "[!] #675: гард с МАКРОКОНСТАНТОЙ (-MAXWB) не распознан — ложное обвинение"; exit 1; fi
+echo "[OK] #667/#675: ранний выход, сброс гарда и МАКРОКОНСТАНТА (-MAXWB) — 4/4"
+# ГРАНИЧНЫЙ СЛУЧАЙ #675 (ревью): `if (w <= INT_MIN) return;` — МЁРТВЫЙ гард, он НЕ
+# защищает: при `w = INT_MIN` унарный минус — реальное UB. Такой токен не гасит проверку.
+printf 'int f_e(int w){\n    if (w <= INT_MIN) { return -2; }\n    if (w < 0) { w = -w; }\n    return w;\n}\n' > "$TMPC/ovf_guard_e.c"
+G5=$(timeout 240 python3 tools/kern_contracts.py --xray "$TMPC/ovf_guard_e.c" 2>&1) || true
+echo "$G5" | grep -q 'OVERFLOW PATH. f_e' || { echo "[!] #675: мёртвый гард с INT_MIN погасил проверку -w (ослепление)"; exit 1; }
+echo "[OK] #675: INT_MIN-гард не считается защитой (5/5)"
+
+# ДЕФЕКТ #672: срез рейда не должен включать НЕ-БОЕВЫЕ каталоги, НО явно запрошенный
+# каталог фикстур обязан сканироваться. Двусторонность: (а) при обходе КОРНЯ
+# вложенный `tests/` отсекается, (б) при ЯВНОМ пути внутрь `tests/` файлы читаются.
+# Иначе говоря: фильтр режет `dirnames` (детей корня), а не сам `root`.
+mkdir -p "$TMPC/hunt_root/tests/deep" "$TMPC/hunt_root/src"
+printf 'int g(int *b, int i){\n    return b[i - 1];\n}\n' > "$TMPC/hunt_root/tests/deep/t.c"
+printf 'int h(int *b, int j){\n    return b[j - 1];\n}\n' > "$TMPC/hunt_root/src/s.c"
+H1=$(timeout 240 python3 tools/kern_contracts.py --xray "$TMPC/hunt_root" 2>&1) || true
+echo "$H1" | grep -q 'файлов к сканированию: 1' || { echo "[!] #672: при обходе корня вложенный tests/ НЕ отсечён"; exit 1; }
+if echo "$H1" | grep -q 'BOUNDS PATH. g'; then echo "[!] #672: находка из tests/ просочилась в срез рейда"; exit 1; fi
+H2=$(timeout 240 python3 tools/kern_contracts.py --xray "$TMPC/hunt_root/tests" 2>&1) || true
+echo "$H2" | grep -q 'BOUNDS PATH. g' || { echo "[!] #672: ЯВНЫЙ путь внутрь tests/ не сканируется (ослепление фикстур)"; exit 1; }
+echo "[OK] #672: вложенный tests/ отсекается при обходе корня, явный путь — сканируется (2/2)"
+
 # ДЕФЕКТ #318: ДЕЛЕНИЕ ПОД ГАРДОМ. Раньше `path_conds` складывал ТОЛЬКО
 # `(not cond)` — условие для кода ПОСЛЕ `if`. Делитель же стоит ВНУТРИ блока, и
 # запрос получался `(x == 0) AND (x == 0)`: `if (x != 0) { y / x; }` объявлялся
@@ -397,4 +507,49 @@ if [ "${_SELF_ERR:-0}" -eq 0 ]; then
 else
   echo "  [!] #491: ${_SELF_ERR} строк «внутренняя ошибка» на kern/src — штатный выход за подмножество снова выдан за аварию"
   FAIL=$((FAIL + 1))
+fi
+
+# РЕГРЕССИЯ #699 (нашёл `tools/run_time_machine.py` на РЕАЛЬНОМ коде more-itertools):
+# `ast.unparse` среза даёт `":n"` — не выражение, и `ast.parse(mode="eval")` падал
+# SyntaxError на ЛЮБОМ срезе, то есть --xray обрывался вместо анализа. Проверяем
+# двусторонне: (1) падения НЕТ, (2) обе функции просканированы, (3) деление на ноль
+# в функции со срезом ЛОВИТСЯ (иначе «починка» просто заглушила бы детектор).
+SLZ=$(timeout 300 python3 tools/kern_contracts.py --xray tests/fixtures/xray_slice_zero.py 2>&1) || true
+if echo "$SLZ" | grep -q 'SyntaxError'; then
+  echo "[!] #699: --xray ВСЁ ЕЩЁ падает на срезе (SyntaxError)"; exit 1
+fi
+echo "$SLZ" | grep -q 'checked 2 / 2 functions' || { echo "[!] #699: срезы не просканированы (checked != 2/2)"; exit 1; }
+echo "$SLZ" | grep -q 'CRASH PATH\] head_ratio' || { echo "[!] #699: деление на ноль за срезом НЕ поймано"; exit 1; }
+echo "$SLZ" | grep -q 'CRASH PATH\] tail_ratio' || { echo "[!] #699: срез с двумя границами не проанализирован"; exit 1; }
+echo "[OK] #699: срезы анализируются (2/2 функции), деление на ноль поймано в обеих"
+
+# РЕГРЕССИЯ #652 (нашёл `--xray` НА СЕБЕ: `tools/live_replay.py`, функция
+# `_short`): СРЕЗ ПРОВЕРЯЛСЯ ОБЯЗАТЕЛЬСТВОМ ИНДЕКСА. Ветка #699 брала верхнюю
+# границу среза и требовала `0 <= b < len`, поэтому `txt[:limit]` обвинялся
+# контрпримером `limit = -1` — хотя в Python ЛЮБОЙ срез легален (`txt[:-1]`,
+# `txt[:999]`), включая пустую строку. Гейт двусторонний: срез обязан дать
+# только честную заметку N, а соседний ИНДЕКС — по-прежнему находку (иначе
+# «починка» = глушение детектора).
+SLB=$(timeout 300 python3 tools/kern_contracts.py --xray tests/fixtures/xray_slice_bounds.py 2>&1) || true
+if echo "$SLB" | grep -q 'BOUNDS PATH\] slice_head'; then
+  echo "[!] #652: срез \`data[:limit]\` СНОВА обвинён как выход за границы"; exit 1
+fi
+echo "$SLB" | grep -q 'note: \[BOUNDS SLICE\] slice_head' || { echo "[!] #652: нет честной заметки о несмоделированном срезе"; exit 1; }
+echo "$SLB" | grep -q 'BOUNDS PATH\] index_at' || { echo "[!] #652: детектор границ заглушен (индекс больше не обвиняется)"; exit 1; }
+echo "[OK] #652: срез не обвиняется (заметка N), индекс по-прежнему обвиняется"
+
+# РЕГРЕССИЯ (ИЗМЕРЕНО 2026-12-02 на ОПУБЛИКОВАННОМ релизе v2.8.26): Go-файлы
+# разбираются C-подобным путём, но обязательств не дают — и это выглядело как
+# «trivial + 0 находок», то есть как ЧИСТО. Пользователь ставил наш GitHub Action
+# на Go-репозиторий и получал вечный зелёный гейт. Гейт двусторонний: файл с
+# заведомым выходом за границы ОБЯЗАН дать названный SKIP, а не тишину.
+GODIR=$(mktemp -d)
+printf 'package main\n\nfunc pick(xs [3]int) int {\n\treturn xs[5]\n}\n' > "$GODIR/a.go"
+GOUT=$(timeout 300 python3 tools/kern_contracts.py --xray "$GODIR" 2>&1) || true
+rm -rf "$GODIR"
+if echo "$GOUT" | grep -q '\[SKIP\] go'; then
+  echo "[OK] Go: названный SKIP («не проверено», а не «чисто»)"
+else
+  echo "[!] Go: тишина вместо названного SKIP — «не проверено» снова выглядит как «чисто»"
+  exit 1
 fi

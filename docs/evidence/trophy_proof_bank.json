@@ -1,0 +1,754 @@
+[
+ {
+  "id": "E1-01",
+  "case": "prime_sieve.c: `i <= MAX_SIZE` при malloc(MAX_SIZE)",
+  "kern": "контрпример: i = MAX_SIZE (индекс == размер)",
+  "judge": "ASan: ==1389995==ERROR: AddressSanitizer: heap-buffer-overflow",
+  "status": "ЖИВОЙ",
+  "evidence": "==1389995==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x7b755d9ff100 at pc 0x559880f0b45f "
+ },
+ {
+  "id": "E1-02",
+  "case": "prime_sieve.c с законом `i < MAX_SIZE`",
+  "kern": "ДОКАЗАНО: выхода за границу нет",
+  "judge": "ASan: падения нет",
+  "status": "ЖИВОЙ",
+  "evidence": "SUMMARY: AddressSanitizer: 4000000 byte(s) leaked in 1 allocation(s)."
+ },
+ {
+  "id": "E1-03",
+  "case": "catalan.c: вызов при n = 0 (скрытое предусловие n >= 1)",
+  "kern": "закон `n >= 1` не записан -> подсказка о предусловии",
+  "judge": "UBSan: падения нет",
+  "status": "ЖИВОЙ",
+  "evidence": "нет диагностики"
+ },
+ {
+  "id": "E1-04",
+  "case": "binary_search.c: `(l+r)/2` внутри закона 0<=l<=r",
+  "kern": "контрпример: l = r = 1073741824",
+  "judge": "UBSan: runtime error: signed integer overflow: 1073741824 + 1073741824 cannot be re",
+  "status": "ЖИВОЙ",
+  "evidence": "runtime error: signed integer overflow: 1073741824 + 1073741824 cannot be represented in type 'int'"
+ },
+ {
+  "id": "E1-05",
+  "case": "binary_search.c: `l+(r-l)/2` при том же законе",
+  "kern": "ДОКАЗАНО в границах закона",
+  "judge": "UBSan: чисто",
+  "status": "ЖИВОЙ",
+  "evidence": "no runtime error"
+ },
+ {
+  "id": "E1-06",
+  "case": "XXH_rotl64: сдвиг при r = 0 (домен 1..63 не записан)",
+  "kern": "закон домена отсутствует -> подсказка",
+  "judge": "UBSan: runtime error: shift exponent 64 is too large for 64-bit type 'long un",
+  "status": "ЖИВОЙ",
+  "evidence": "runtime error: shift exponent 64 is too large for 64-bit type 'long unsigned int'"
+ },
+ {
+  "id": "E1-07",
+  "case": "Rust: binomial_coefficient `n - k` при k > n",
+  "kern": "вызов вне предусловия",
+  "judge": "rustc: thread 'main' (1390145) panicked at /tmp/trophy_1zobvglq/t_25257839.rs",
+  "status": "ЖИВОЙ",
+  "evidence": "thread 'main' (1390145) panicked at /tmp/trophy_1zobvglq/t_25257839.rs:1:73:"
+ },
+ {
+  "id": "E1-08",
+  "case": "Rust: fast_factorial `% p` при p == 0",
+  "kern": "вызов вне предусловия",
+  "judge": "rustc: thread 'main' (1390179) panicked at /tmp/trophy_1zobvglq/t_17983168.rs",
+  "status": "ЖИВОЙ",
+  "evidence": "thread 'main' (1390179) panicked at /tmp/trophy_1zobvglq/t_17983168.rs:1:71:"
+ },
+ {
+  "id": "E1-09",
+  "case": "Rust: modular_exponential при modulus == 0",
+  "kern": "вызов вне предусловия",
+  "judge": "rustc: thread 'main' (1390214) panicked at /tmp/trophy_1zobvglq/t_67787657.rs",
+  "status": "ЖИВОЙ",
+  "evidence": "thread 'main' (1390214) panicked at /tmp/trophy_1zobvglq/t_67787657.rs:1:122:"
+ },
+ {
+  "id": "E1-10",
+  "case": "Rust: sha3 pad101 `-m` при isize::MIN",
+  "kern": "вызов вне предусловия",
+  "judge": "rustc: thread 'main' (1390250) panicked at /tmp/trophy_1zobvglq/t_12131921.rs",
+  "status": "ЖИВОЙ",
+  "evidence": "thread 'main' (1390250) panicked at /tmp/trophy_1zobvglq/t_12131921.rs:1:27:"
+ },
+ {
+  "id": "E2-01",
+  "case": "QuixBugs::bitcount",
+  "kern": "[DIVERGED] args=(1,)",
+  "judge": "buggy 0 | correct 1",
+  "status": "ЖИВОЙ",
+  "evidence": "buggy=0 != correct=1"
+ },
+ {
+  "id": "E2-02",
+  "case": "QuixBugs::gcd",
+  "kern": "[DIVERGED] args=(6, 4)",
+  "judge": "buggy None | correct 2",
+  "status": "ЖИВОЙ",
+  "evidence": "buggy=None != correct=2"
+ },
+ {
+  "id": "E2-03",
+  "case": "QuixBugs::to_base",
+  "kern": "[DIVERGED] args=(0, 2)",
+  "judge": "buggy  | correct 0",
+  "status": "ЖИВОЙ",
+  "evidence": "buggy='' != correct='0'"
+ },
+ {
+  "id": "E2-04",
+  "case": "QuixBugs::wrap",
+  "kern": "[DIVERGED] args=(5, 1, 3)",
+  "judge": "buggy 1 | correct 3",
+  "status": "ЖИВОЙ",
+  "evidence": "buggy=1 != correct=3"
+ },
+ {
+  "id": "E2-05",
+  "case": "QuixBugs::find_first_in_sorted",
+  "kern": "[DIVERGED] args=([1, 2, 2, 3], 2)",
+  "judge": "buggy 2 | correct 1",
+  "status": "ЖИВОЙ",
+  "evidence": "buggy=2 != correct=1"
+ },
+ {
+  "id": "E2-06",
+  "case": "QuixBugs::get_factors",
+  "kern": "[DIVERGED] args=(1,)",
+  "judge": "buggy [] | correct [1]",
+  "status": "ЖИВОЙ",
+  "evidence": "buggy=[] != correct=[1]"
+ },
+ {
+  "id": "E2-07",
+  "case": "QuixBugs::next_palindrome",
+  "kern": "[DIVERGED] args=(11,)",
+  "judge": "buggy 11 | correct 22",
+  "status": "ЖИВОЙ",
+  "evidence": "buggy=11 != correct=22"
+ },
+ {
+  "id": "E2-08",
+  "case": "QuixBugs::rpn_eval",
+  "kern": "[DIVERGED] args=(['2', '3', '^'],)",
+  "judge": "buggy 5 | correct 8",
+  "status": "ЖИВОЙ",
+  "evidence": "buggy=5 != correct=8"
+ },
+ {
+  "id": "E2-09",
+  "case": "QuixBugs::is_valid_parenthesization",
+  "kern": "[DIVERGED] args=(')(',)",
+  "judge": "buggy True | correct False",
+  "status": "ЖИВОЙ",
+  "evidence": "buggy=True != correct=False"
+ },
+ {
+  "id": "E2-10",
+  "case": "QuixBugs::bucketsort",
+  "kern": "[DIVERGED] args=([4, 1, 3],)",
+  "judge": "buggy [1, 3, 4, 0] | correct [1, 3, 4]",
+  "status": "ЖИВОЙ",
+  "evidence": "buggy=[1, 3, 4, 0] != correct=[1, 3, 4]"
+ },
+ {
+  "id": "E3-01-part",
+  "case": "abs_kern_abs.smt2 (частично)",
+  "kern": "ВЕРДИКТ  : ДОКАЗАНО (допущено)",
+  "judge": "нет trusted: 0",
+  "status": "ЧАСТИЧНО",
+  "evidence": "ВЕРДИКТ  : ДОКАЗАНО (допущено)"
+ },
+ {
+  "id": "E3-01-part",
+  "case": "abs_kern_absBroken.smt2 (частично)",
+  "kern": "ВЕРДИКТ  : ОПРОВЕРГНУТО (найден контрпример / sat, Белнап F)",
+  "judge": "нет trusted: 0",
+  "status": "ЧАСТИЧНО",
+  "evidence": "ВЕРДИКТ  : ОПРОВЕРГНУТО (найден контрпример / sat, Белнап F)"
+ },
+ {
+  "id": "E3-01-part",
+  "case": "align_alignBackwardBuggy.smt2 (частично)",
+  "kern": "ВЕРДИКТ  : ОПРОВЕРГНУТО (найден контрпример / sat, Белнап F)",
+  "judge": "нет trusted: 0",
+  "status": "ЧАСТИЧНО",
+  "evidence": "ВЕРДИКТ  : ОПРОВЕРГНУТО (найден контрпример / sat, Белнап F)"
+ },
+ {
+  "id": "E3-01-part",
+  "case": "align_alignBackwardEqMod.smt2 (частично)",
+  "kern": "ВЕРДИКТ  : ДОКАЗАНО (допущено)",
+  "judge": "нет trusted: 0",
+  "status": "ЧАСТИЧНО",
+  "evidence": "ВЕРДИКТ  : ДОКАЗАНО (допущено)"
+ },
+ {
+  "id": "E3-01",
+  "case": "сертификат: align_alignForwardAdd.smt2",
+  "kern": "ДОКАЗАНО",
+  "judge": "[PROOF VERIFIED] steps: 34 | premises bound: 3/3 | mp: 7 | rewrite (linear): 10 | farkas: 1 | trusted: 0",
+  "status": "ЖИВОЙ",
+  "evidence": "[PROOF VERIFIED] steps: 34 | premises bound: 3/3 | mp: 7 | rewrite (linear): 10 | farkas: 1 | trusted: 0"
+ },
+ {
+  "id": "E3-02-part",
+  "case": "alignment_bitvec_alignmentAgrees.smt2 (частично)",
+  "kern": "ВЕРДИКТ  : ДОКАЗАНО (допущено)",
+  "judge": "нет trusted: 0",
+  "status": "ЧАСТИЧНО",
+  "evidence": "ВЕРДИКТ  : ДОКАЗАНО (допущено)"
+ },
+ {
+  "id": "E3-02-part",
+  "case": "alignment_bitvec_alignmentAgreesBuggy.smt2 (частично)",
+  "kern": "ВЕРДИКТ  : ОПРОВЕРГНУТО (найден контрпример / sat, Белнап F)",
+  "judge": "нет trusted: 0",
+  "status": "ЧАСТИЧНО",
+  "evidence": "ВЕРДИКТ  : ОПРОВЕРГНУТО (найден контрпример / sat, Белнап F)"
+ },
+ {
+  "id": "E3-02-part",
+  "case": "binary_search_mid_buggy.smt2 (частично)",
+  "kern": "ВЕРДИКТ  : ОПРОВЕРГНУТО (найден контрпример / sat, Белнап F)",
+  "judge": "нет trusted: 0",
+  "status": "ЧАСТИЧНО",
+  "evidence": "ВЕРДИКТ  : ОПРОВЕРГНУТО (найден контрпример / sat, Белнап F)"
+ },
+ {
+  "id": "E3-02-part",
+  "case": "binary_search_mid_safe.smt2 (частично)",
+  "kern": "ВЕРДИКТ  : ДОКАЗАНО (допущено)",
+  "judge": "нет trusted: 0",
+  "status": "ЧАСТИЧНО",
+  "evidence": "ВЕРДИКТ  : ДОКАЗАНО (допущено)"
+ },
+ {
+  "id": "E3-02-part",
+  "case": "binary_search_safe_mid_safe_int.smt2 (частично)",
+  "kern": "ВЕРДИКТ  : ДОКАЗАНО (допущено)",
+  "judge": "нет trusted: 0",
+  "status": "ЧАСТИЧНО",
+  "evidence": "ВЕРДИКТ  : ДОКАЗАНО (допущено)"
+ },
+ {
+  "id": "E3-02-part",
+  "case": "bv_overflow_mul_bv.smt2 (частично)",
+  "kern": "ВЕРДИКТ  : ОПРОВЕРГНУТО (найден контрпример / sat, Белнап F)",
+  "judge": "нет trusted: 0",
+  "status": "ЧАСТИЧНО",
+  "evidence": "ВЕРДИКТ  : ОПРОВЕРГНУТО (найден контрпример / sat, Белнап F)"
+ },
+ {
+  "id": "E3-02",
+  "case": "сертификат: c_clean_add_bounded.smt2",
+  "kern": "ДОКАЗАНО",
+  "judge": "[PROOF VERIFIED] steps: 3 | premises bound: 2/2 | mp: 0 | rewrite (linear): 0 | farkas: 0 | trusted: 0 |",
+  "status": "ЖИВОЙ",
+  "evidence": "[PROOF VERIFIED] steps: 3 | premises bound: 2/2 | mp: 0 | rewrite (linear): 0 | farkas: 0 | trusted: 0 |"
+ },
+ {
+  "id": "E3-03-part",
+  "case": "c_unguarded_ratio.smt2 (частично)",
+  "kern": "ВЕРДИКТ  : ДОКАЗАНО (допущено)",
+  "judge": "нет trusted: 0",
+  "status": "ЧАСТИЧНО",
+  "evidence": "ВЕРДИКТ  : ДОКАЗАНО (допущено)"
+ },
+ {
+  "id": "E3-03-part",
+  "case": "ceil_div_bad_ceil_div.smt2 (частично)",
+  "kern": "ВЕРДИКТ  : ОПРОВЕРГНУТО (найден контрпример / sat, Белнап F)",
+  "judge": "нет trusted: 0",
+  "status": "ЧАСТИЧНО",
+  "evidence": "ВЕРДИКТ  : ОПРОВЕРГНУТО (найден контрпример / sat, Белнап F)"
+ },
+ {
+  "id": "E3-03-part",
+  "case": "ceil_div_good_ceil_div.smt2 (частично)",
+  "kern": "ВЕРДИКТ  : ДОКАЗАНО (допущено)",
+  "judge": "нет trusted: 0",
+  "status": "ЧАСТИЧНО",
+  "evidence": "ВЕРДИКТ  : ДОКАЗАНО (допущено)"
+ },
+ {
+  "id": "E3-03-part",
+  "case": "cwe190_bad_mul_bad.smt2 (частично)",
+  "kern": "ВЕРДИКТ  : ОПРОВЕРГНУТО (найден контрпример / sat, Белнап F)",
+  "judge": "нет trusted: 0",
+  "status": "ЧАСТИЧНО",
+  "evidence": "ВЕРДИКТ  : ОПРОВЕРГНУТО (найден контрпример / sat, Белнап F)"
+ },
+ {
+  "id": "E3-03-part",
+  "case": "cwe190_good_mul_good.smt2 (частично)",
+  "kern": "ВЕРДИКТ  : ДОКАЗАНО (допущено)",
+  "judge": "нет trusted: 0",
+  "status": "ЧАСТИЧНО",
+  "evidence": "ВЕРДИКТ  : ДОКАЗАНО (допущено)"
+ },
+ {
+  "id": "E3-03-part",
+  "case": "cwe191_bad_sub_bad.smt2 (частично)",
+  "kern": "ВЕРДИКТ  : ОПРОВЕРГНУТО (найден контрпример / sat, Белнап F)",
+  "judge": "нет trusted: 0",
+  "status": "ЧАСТИЧНО",
+  "evidence": "ВЕРДИКТ  : ОПРОВЕРГНУТО (найден контрпример / sat, Белнап F)"
+ },
+ {
+  "id": "E3-03",
+  "case": "сертификат: cwe191_good_sub_good.smt2",
+  "kern": "ДОКАЗАНО",
+  "judge": "[PROOF VERIFIED] steps: 22 | premises bound: 3/3 | mp: 7 | rewrite (linear): 6 | farkas: 0 | trusted: 0 ",
+  "status": "ЖИВОЙ",
+  "evidence": "[PROOF VERIFIED] steps: 22 | premises bound: 3/3 | mp: 7 | rewrite (linear): 6 | farkas: 0 | trusted: 0 "
+ },
+ {
+  "id": "E3-04-part",
+  "case": "cwe680_bad_buffer_size.smt2 (частично)",
+  "kern": "ВЕРДИКТ  : ОПРОВЕРГНУТО (найден контрпример / sat, Белнап F)",
+  "judge": "нет trusted: 0",
+  "status": "ЧАСТИЧНО",
+  "evidence": "ВЕРДИКТ  : ОПРОВЕРГНУТО (найден контрпример / sat, Белнап F)"
+ },
+ {
+  "id": "E3-04-part",
+  "case": "cwe680_good_buffer_size.smt2 (частично)",
+  "kern": "ВЕРДИКТ  : ДОКАЗАНО (допущено)",
+  "judge": "нет trusted: 0",
+  "status": "ЧАСТИЧНО",
+  "evidence": "ВЕРДИКТ  : ДОКАЗАНО (допущено)"
+ },
+ {
+  "id": "E3-04-part",
+  "case": "cwe682_bad_rem_bad.smt2 (частично)",
+  "kern": "ВЕРДИКТ  : ДОКАЗАНО (допущено)",
+  "judge": "нет trusted: 0",
+  "status": "ЧАСТИЧНО",
+  "evidence": "ВЕРДИКТ  : ДОКАЗАНО (допущено)"
+ },
+ {
+  "id": "E3-04-part",
+  "case": "cwe682_good_rem_good.smt2 (частично)",
+  "kern": "ВЕРДИКТ  : ДОКАЗАНО (допущено)",
+  "judge": "нет trusted: 0",
+  "status": "ЧАСТИЧНО",
+  "evidence": "ВЕРДИКТ  : ДОКАЗАНО (допущено)"
+ },
+ {
+  "id": "E3-04-part",
+  "case": "div_ceil_divCeil.smt2 (частично)",
+  "kern": "ВЕРДИКТ  : ДОКАЗАНО (допущено)",
+  "judge": "нет trusted: 0",
+  "status": "ЧАСТИЧНО",
+  "evidence": "ВЕРДИКТ  : ДОКАЗАНО (допущено)"
+ },
+ {
+  "id": "E3-04-part",
+  "case": "div_ceil_divCeilBuggy.smt2 (частично)",
+  "kern": "ВЕРДИКТ  : ОПРОВЕРГНУТО (найден контрпример / sat, Белнап F)",
+  "judge": "нет trusted: 0",
+  "status": "ЧАСТИЧНО",
+  "evidence": "ВЕРДИКТ  : ОПРОВЕРГНУТО (найден контрпример / sat, Белнап F)"
+ },
+ {
+  "id": "E3-04-part",
+  "case": "grid_columns_gridColumns.smt2 (частично)",
+  "kern": "ВЕРДИКТ  : ДОКАЗАНО (допущено)",
+  "judge": "нет trusted: 0",
+  "status": "ЧАСТИЧНО",
+  "evidence": "ВЕРДИКТ  : ДОКАЗАНО (допущено)"
+ },
+ {
+  "id": "E3-04-part",
+  "case": "grid_columns_gridColumnsBuggy.smt2 (частично)",
+  "kern": "ВЕРДИКТ  : ОПРОВЕРГНУТО (найден контрпример / sat, Белнап F)",
+  "judge": "нет trusted: 0",
+  "status": "ЧАСТИЧНО",
+  "evidence": "ВЕРДИКТ  : ОПРОВЕРГНУТО (найден контрпример / sat, Белнап F)"
+ },
+ {
+  "id": "E3-04-part",
+  "case": "hex_index_deepjit_hex_hi.smt2 (частично)",
+  "kern": "ВЕРДИКТ  : ДОКАЗАНО (допущено)",
+  "judge": "нет trusted: 0",
+  "status": "ЧАСТИЧНО",
+  "evidence": "ВЕРДИКТ  : ДОКАЗАНО (допущено)"
+ },
+ {
+  "id": "E3-04-part",
+  "case": "hex_index_deepjit_hex_lo.smt2 (частично)",
+  "kern": "ВЕРДИКТ  : ДОКАЗАНО (допущено)",
+  "judge": "нет trusted: 0",
+  "status": "ЧАСТИЧНО",
+  "evidence": "ВЕРДИКТ  : ДОКАЗАНО (допущено)"
+ },
+ {
+  "id": "E3-04-part",
+  "case": "kernel_align_deepjit_align_unguarded.smt2 (частично)",
+  "kern": "ВЕРДИКТ  : ОПРОВЕРГНУТО (найден контрпример / sat, Белнап F)",
+  "judge": "нет trusted: 0",
+  "status": "ЧАСТИЧНО",
+  "evidence": "ВЕРДИКТ  : ОПРОВЕРГНУТО (найден контрпример / sat, Белнап F)"
+ },
+ {
+  "id": "E3-04-part",
+  "case": "midpoint_midpointMutated.smt2 (частично)",
+  "kern": "ВЕРДИКТ  : ОПРОВЕРГНУТО (найден контрпример / sat, Белнап F)",
+  "judge": "нет trusted: 0",
+  "status": "ЧАСТИЧНО",
+  "evidence": "ВЕРДИКТ  : ОПРОВЕРГНУТО (найден контрпример / sat, Белнап F)"
+ },
+ {
+  "id": "E3-04-part",
+  "case": "ring_slot_array_slot_isolation_buggy.smt2 (частично)",
+  "kern": "ВЕРДИКТ  : ОПРОВЕРГНУТО (найден контрпример / sat, Белнап F)",
+  "judge": "нет trusted: 0",
+  "status": "ЧАСТИЧНО",
+  "evidence": "ВЕРДИКТ  : ОПРОВЕРГНУТО (найден контрпример / sat, Белнап F)"
+ },
+ {
+  "id": "E3-04",
+  "case": "сертификат: ring_slot_array_slot_isolation_good.smt2",
+  "kern": "ДОКАЗАНО",
+  "judge": "[PROOF VERIFIED] steps: 16 | premises bound: 3/3 | mp: 5 | rewrite (linear): 4 | farkas: 0 | trusted: 0 ",
+  "status": "ЖИВОЙ",
+  "evidence": "[PROOF VERIFIED] steps: 16 | premises bound: 3/3 | mp: 5 | rewrite (linear): 4 | farkas: 0 | trusted: 0 "
+ },
+ {
+  "id": "E3-05",
+  "case": "сертификат: ring_slot_array_write_hit.smt2",
+  "kern": "ДОКАЗАНО",
+  "judge": "[PROOF VERIFIED] steps: 6 | premises bound: 2/2 | mp: 1 | rewrite (linear): 1 | farkas: 0 | trusted: 0 |",
+  "status": "ЖИВОЙ",
+  "evidence": "[PROOF VERIFIED] steps: 6 | premises bound: 2/2 | mp: 1 | rewrite (linear): 1 | farkas: 0 | trusted: 0 |"
+ },
+ {
+  "id": "E3-06",
+  "case": "сертификат: rust_allman_add32Allman.smt2",
+  "kern": "ДОКАЗАНО",
+  "judge": "[PROOF VERIFIED] steps: 20 | premises bound: 3/3 | mp: 5 | rewrite (linear): 5 | farkas: 0 | trusted: 0 ",
+  "status": "ЖИВОЙ",
+  "evidence": "[PROOF VERIFIED] steps: 20 | premises bound: 3/3 | mp: 5 | rewrite (linear): 5 | farkas: 0 | trusted: 0 "
+ },
+ {
+  "id": "E3-07",
+  "case": "сертификат: rust_clean_add_bounded.smt2",
+  "kern": "ДОКАЗАНО",
+  "judge": "[PROOF VERIFIED] steps: 3 | premises bound: 2/2 | mp: 0 | rewrite (linear): 0 | farkas: 0 | trusted: 0 |",
+  "status": "ЖИВОЙ",
+  "evidence": "[PROOF VERIFIED] steps: 3 | premises bound: 2/2 | mp: 0 | rewrite (linear): 0 | farkas: 0 | trusted: 0 |"
+ },
+ {
+  "id": "E3-08",
+  "case": "сертификат: rust_overflow_add32.smt2",
+  "kern": "ДОКАЗАНО",
+  "judge": "[PROOF VERIFIED] steps: 20 | premises bound: 3/3 | mp: 5 | rewrite (linear): 5 | farkas: 0 | trusted: 0 ",
+  "status": "ЖИВОЙ",
+  "evidence": "[PROOF VERIFIED] steps: 20 | premises bound: 3/3 | mp: 5 | rewrite (linear): 5 | farkas: 0 | trusted: 0 "
+ },
+ {
+  "id": "E3-09",
+  "case": "сертификат: saturating_add_saturatingAddBuggy.smt2",
+  "kern": "ДОКАЗАНО",
+  "judge": "[PROOF VERIFIED] steps: 19 | premises bound: 3/3 | mp: 5 | rewrite (linear): 5 | farkas: 0 | trusted: 0 ",
+  "status": "ЖИВОЙ",
+  "evidence": "[PROOF VERIFIED] steps: 19 | premises bound: 3/3 | mp: 5 | rewrite (linear): 5 | farkas: 0 | trusted: 0 "
+ },
+ {
+  "id": "E3-10",
+  "case": "сертификат: zig_allman_addAllman.smt2",
+  "kern": "ДОКАЗАНО",
+  "judge": "[PROOF VERIFIED] steps: 3 | premises bound: 2/2 | mp: 0 | rewrite (linear): 0 | farkas: 0 | trusted: 0 |",
+  "status": "ЖИВОЙ",
+  "evidence": "[PROOF VERIFIED] steps: 3 | premises bound: 2/2 | mp: 0 | rewrite (linear): 0 | farkas: 0 | trusted: 0 |"
+ },
+ {
+  "id": "E3-11",
+  "case": "сертификат: zig_clean_add.smt2",
+  "kern": "ДОКАЗАНО",
+  "judge": "[PROOF VERIFIED] steps: 3 | premises bound: 2/2 | mp: 0 | rewrite (linear): 0 | farkas: 0 | trusted: 0 |",
+  "status": "ЖИВОЙ",
+  "evidence": "[PROOF VERIFIED] steps: 3 | premises bound: 2/2 | mp: 0 | rewrite (linear): 0 | farkas: 0 | trusted: 0 |"
+ },
+ {
+  "id": "E3-12",
+  "case": "сертификат: ieee754_nan.smt2",
+  "kern": "ДОКАЗАНО",
+  "judge": "[PROOF VERIFIED] steps: 121 | premises bound: 3/4 | mp: 11 | rewrite (linear): 33 | farkas: 1 | trusted:",
+  "status": "ЖИВОЙ",
+  "evidence": "[PROOF VERIFIED] steps: 121 | premises bound: 3/4 | mp: 11 | rewrite (linear): 33 | farkas: 1 | trusted:"
+ },
+ {
+  "id": "E4-01",
+  "case": "verify-zig: div_ceil.zig",
+  "kern": "[PASS] ДОКАЗАНО divCeil | обязательств 4 | обязательства безопасности ",
+  "judge": "[FAIL] КОНТРАКТ НАРУШЕН divCeilBuggy | обязательств 3 | overflow: пере",
+  "status": "ЖИВОЙ",
+  "evidence": "=== KERN verify-zig: НАТИВНЫЙ ФРОНТЕНД `std.zig.Ast` (Python не вызывался) ==="
+ },
+ {
+  "id": "E4-02",
+  "case": "verify-zig: contracts_demo.zig",
+  "kern": "[PASS] ДОКАЗАНО withdraw | обязательств 1 | обязательства безопасности",
+  "judge": "ИТОГ: доказано 3 | нарушено 0 | пропущено 0",
+  "status": "ЖИВОЙ",
+  "evidence": "=== KERN verify-zig: НАТИВНЫЙ ФРОНТЕНД `std.zig.Ast` (Python не вызывался) ==="
+ },
+ {
+  "id": "E4-03",
+  "case": "verify-zig: edge_cases.zig",
+  "kern": "[PASS] ДОКАЗАНО doubleViaConst | обязательств 1 | обязательства безопа",
+  "judge": "ИТОГ: доказано 3 | нарушено 0 | пропущено 3",
+  "status": "ЖИВОЙ",
+  "evidence": "=== KERN verify-zig: НАТИВНЫЙ ФРОНТЕНД `std.zig.Ast` (Python не вызывался) ==="
+ },
+ {
+  "id": "E4-04",
+  "case": "verify-zig: self_verify.zig",
+  "kern": "[PASS] ДОКАЗАНО remaining | обязательств 1 | обязательства безопасност",
+  "judge": "ИТОГ: доказано 3 | нарушено 0 | пропущено 0",
+  "status": "ЖИВОЙ",
+  "evidence": "=== KERN verify-zig: НАТИВНЫЙ ФРОНТЕНД `std.zig.Ast` (Python не вызывался) ==="
+ },
+ {
+  "id": "E4-05",
+  "case": "verify-zig: alignment_bitvec.zig",
+  "kern": "—",
+  "judge": "ИТОГ: доказано 0 | нарушено 0 | пропущено 2",
+  "status": "ЖИВОЙ",
+  "evidence": "=== KERN verify-zig: НАТИВНЫЙ ФРОНТЕНД `std.zig.Ast` (Python не вызывался) ==="
+ },
+ {
+  "id": "E4-06",
+  "case": "verify-zig: binary_search.zig",
+  "kern": "[PASS] ДОКАЗАНО mid_safe | обязательств 4 | обязательства безопасности",
+  "judge": "[FAIL] КОНТРАКТ НАРУШЕН mid_buggy | обязательств 3 | overflow: перепол",
+  "status": "ЖИВОЙ",
+  "evidence": "=== KERN verify-zig: НАТИВНЫЙ ФРОНТЕНД `std.zig.Ast` (Python не вызывался) ==="
+ },
+ {
+  "id": "E4-07",
+  "case": "verify-zig: binary_search_safe.zig",
+  "kern": "[PASS] ДОКАЗАНО mid_safe_int | обязательств 4 | обязательства безопасн",
+  "judge": "ИТОГ: доказано 1 | нарушено 0 | пропущено 0",
+  "status": "ЖИВОЙ",
+  "evidence": "=== KERN verify-zig: НАТИВНЫЙ ФРОНТЕНД `std.zig.Ast` (Python не вызывался) ==="
+ },
+ {
+  "id": "E4-08",
+  "case": "verify-zig: zig_allman.zig",
+  "kern": "—",
+  "judge": "ИТОГ: доказано 0 | нарушено 0 | пропущено 0",
+  "status": "ЖИВОЙ",
+  "evidence": "=== KERN verify-zig: НАТИВНЫЙ ФРОНТЕНД `std.zig.Ast` (Python не вызывался) ==="
+ },
+ {
+  "id": "E5-01",
+  "case": "циклы: binexp_ok.py",
+  "kern": "[PASS] bin_pow: PROVEN (invariant & termination verified)",
+  "judge": "Z3 (--loops)",
+  "status": "ЖИВОЙ",
+  "evidence": "[PASS] bin_pow: PROVEN (invariant & termination verified)"
+ },
+ {
+  "id": "E5-02",
+  "case": "циклы: collatz_open.py",
+  "kern": "[FAIL] collatz_len: NON-TERMINATING LOOP (вариант не убывает); контрпр",
+  "judge": "Z3 (--loops)",
+  "status": "ОПРОВЕРГНУТО",
+  "evidence": "[FAIL] collatz_len: NON-TERMINATING LOOP (вариант не убывает); контрпример: [КОНТРПРИМЕР] n = 2, steps ="
+ },
+ {
+  "id": "E5-03",
+  "case": "циклы: digits_ok.py",
+  "kern": "[PASS] sum_of_digits: PROVEN (invariant & termination verified)",
+  "judge": "Z3 (--loops)",
+  "status": "ЖИВОЙ",
+  "evidence": "[PASS] sum_of_digits: PROVEN (invariant & termination verified)"
+ },
+ {
+  "id": "E5-04",
+  "case": "циклы: loops_len_bad.py",
+  "kern": "[FAIL] bump: LOOP INVARIANT VIOLATED at init; контрпример: [КОНТРПРИМЕ",
+  "judge": "Z3 (--loops)",
+  "status": "ОПРОВЕРГНУТО",
+  "evidence": "[FAIL] bump: LOOP INVARIANT VIOLATED at init; контрпример: [КОНТРПРИМЕР] lo = 1, n = 2"
+ },
+ {
+  "id": "E5-05",
+  "case": "циклы: loops_len_ok.py",
+  "kern": "[PASS] scan: PROVEN (invariant & termination verified)",
+  "judge": "Z3 (--loops)",
+  "status": "ЖИВОЙ",
+  "evidence": "[PASS] scan: PROVEN (invariant & termination verified)"
+ },
+ {
+  "id": "E5-06",
+  "case": "циклы: nested_annot_bad.py",
+  "kern": "[FAIL] two_level_bad: LOOP INVARIANT VIOLATED (не сохраняется); контрп",
+  "judge": "Z3 (--loops)",
+  "status": "ОПРОВЕРГНУТО",
+  "evidence": "[FAIL] two_level_bad: LOOP INVARIANT VIOLATED (не сохраняется); контрпример: [КОНТРПРИМЕР] start = 2, co"
+ },
+ {
+  "id": "E5-07",
+  "case": "циклы: nested_annot_ok.py",
+  "kern": "[PASS] two_level_ok: PROVEN (invariant & termination verified)",
+  "judge": "Z3 (--loops)",
+  "status": "ЖИВОЙ",
+  "evidence": "[PASS] two_level_ok: PROVEN (invariant & termination verified)"
+ },
+ {
+  "id": "E5-08",
+  "case": "циклы: nested_contract.py",
+  "kern": "[SKIP] count_primes: вложенный цикл меняет переменные контракта ['coun",
+  "judge": "Z3 (--loops)",
+  "status": "ГРАНИЦА",
+  "evidence": "[SKIP] count_primes: вложенный цикл меняет переменные контракта ['count'] — нужна двухуровневая индукция"
+ },
+ {
+  "id": "E5-09",
+  "case": "циклы: loop_eq_old.py vs loop_eq_ok.py",
+  "kern": "ИТОГО: эквивалентных 1 | эквивалентных без пруф-чекера 0 | разошедшихс",
+  "judge": "--diff-equiv",
+  "status": "ЖИВОЙ",
+  "evidence": "ИТОГО: эквивалентных 1 | эквивалентных без пруф-чекера 0 | разошедшихся 0 | недоказуемых 0 | ошибок инст"
+ },
+ {
+  "id": "E5-10",
+  "case": "циклы: loop_eq_old.py vs loop_eq_bad.py",
+  "kern": "ИТОГО: эквивалентных 0 | эквивалентных без пруф-чекера 0 | разошедшихс",
+  "judge": "--diff-equiv",
+  "status": "ОПРОВЕРГНУТО",
+  "evidence": "ИТОГО: эквивалентных 0 | эквивалентных без пруф-чекера 0 | разошедшихся 1 | недоказуемых 0 | ошибок инст"
+ },
+ {
+  "id": "E5-11",
+  "case": "цикл с `break`: причина названа",
+  "kern": "[SKIP] number_of_digits: цикл вне подмножества (`break` в теле цикла (",
+  "judge": "--loops: граница названа",
+  "status": "ГРАНИЦА",
+  "evidence": "[SKIP] number_of_digits: цикл вне подмножества (`break` в теле цикла (строка 12) не моделируется)"
+ },
+ {
+  "id": "E8-01",
+  "case": "KERN.md: доказано",
+  "kern": "[T] ДОКАЗАНО: bank.py :: withdraw — steps: 46 | premises bound: 3/3 | ",
+  "judge": "kerna rc=1",
+  "status": "ЖИВОЙ",
+  "evidence": "[T] ДОКАЗАНО: bank.py :: withdraw — steps: 46 | premises bound: 3/3 | mp: 12 | rewrite (linear): 13 | fa"
+ },
+ {
+  "id": "E8-02",
+  "case": "KERN.md: конфликт Белнапа",
+  "kern": "[B] КОНФЛИКТ: тесты зелёные, закон нарушен: bank.py :: fee — тесты про",
+  "judge": "kerna rc=1",
+  "status": "ЖИВОЙ",
+  "evidence": "[B] КОНФЛИКТ: тесты зелёные, закон нарушен: bank.py :: fee — тесты проекта ЗЕЛЁНЫЕ, а закон нарушен (amo"
+ },
+ {
+  "id": "E8-03",
+  "case": "KERN.md: функция вне закона",
+  "kern": "[N] НЕ ОПИСАНА В KERN.md: bank.py :: backdoor_transfer",
+  "judge": "kerna rc=1",
+  "status": "ЖИВОЙ",
+  "evidence": "[N] НЕ ОПИСАНА В KERN.md: bank.py :: backdoor_transfer"
+ },
+ {
+  "id": "E2-11",
+  "case": "гейт поведенческой эквивалентности (--diff-equiv)",
+  "kern": "гейт `make diff-equiv` = 0",
+  "judge": "ИТОГО: эквивалентных 0 | эквивалентных без пруф-чекера 0 | разошедшихс",
+  "status": "ЖИВОЙ",
+  "evidence": "ИТОГО: эквивалентных 0 | эквивалентных без пруф-чекера 0 | разошедшихся 1 | недоказуемых 0 | ошибок "
+ },
+ {
+  "id": "E6-01",
+  "case": "ReDoS-оракул (живой секундомер)",
+  "kern": "гейт `make oracle-redos-check` = 0",
+  "judge": "[OK] физический оракул ReDoS: 6 уязвимых подтверждены РЕАЛЬНЫМ движком",
+  "status": "ЖИВОЙ",
+  "evidence": "[OK] физический оракул ReDoS: 6 уязвимых подтверждены РЕАЛЬНЫМ движком, 3 безопасных не обвинены, 0 "
+ },
+ {
+  "id": "E6-02",
+  "case": "Non-Interference (constant-time)",
+  "kern": "гейт `make oracle-noninterference-check` = 0",
+  "judge": "[OK] `nonint S1 B1` -> УТЕЧКА branch",
+  "status": "ЖИВОЙ",
+  "evidence": "[OK] `nonint S1 B1` -> УТЕЧКА branch"
+ },
+ {
+  "id": "E7-01",
+  "case": "EVM 256-bit границы",
+  "kern": "гейт `make evm-proof-check` = 0",
+  "judge": "[OK] EVM DIV(a, 0) = 0 — trusted=0, holes=0 (trusted: 0 | holes: 0)",
+  "status": "ЖИВОЙ",
+  "evidence": "[OK] EVM DIV(a, 0) = 0 — trusted=0, holes=0 (trusted: 0 | holes: 0)"
+ },
+ {
+  "id": "E10-01",
+  "case": "модуль wasm под node",
+  "kern": "гейт `make wasm-check` = 0",
+  "judge": "[OK] zig build wasm -> rc=0",
+  "status": "ЖИВОЙ",
+  "evidence": "[OK] zig build wasm -> rc=0"
+ },
+ {
+  "id": "E7-02",
+  "case": "SQL/RLS: запрос без фильтра владельца",
+  "kern": "видит чужую строку",
+  "judge": "sqlite3: ok",
+  "status": "ЖИВОЙ",
+  "evidence": "ok"
+ },
+ {
+  "id": "E9-01",
+  "case": "SARIF 2.1.0 из апплаенса",
+  "kern": "гейт `make sarif-check` = 0",
+  "judge": "[OK] SARIF 2.1.0 валиден: 1 находок, 10 правил, координаты (uri + star",
+  "status": "ЖИВОЙ",
+  "evidence": "[OK] SARIF 2.1.0 валиден: 1 находок, 10 правил, координаты (uri + startLine) на месте"
+ },
+ {
+  "id": "E9-02",
+  "case": "MCP-инструменты (прямые вызовы)",
+  "kern": "гейт `make mcp-selftest` = 0",
+  "judge": "[OK]   initialize  protocol=2024-11-05 server=kern",
+  "status": "ЖИВОЙ",
+  "evidence": "[OK]   initialize  protocol=2024-11-05 server=kern"
+ },
+ {
+  "id": "E10-04",
+  "case": "CLI образов .kimg (команды ФС)",
+  "kern": "гейт `make kimg-cli-check` = 0",
+  "judge": "[OK] fsck(unknown-optional): rc=0",
+  "status": "ЖИВОЙ",
+  "evidence": "[OK] fsck(unknown-optional): rc=0"
+ },
+ {
+  "id": "E10-02",
+  "case": "образ .kimg: pack + L0 check-integrity",
+  "kern": "pack rc=0",
+  "judge": "[OK] Целостность: заголовок + Merkle-корень совпали. Эпоха: 1.3, объектов: 2",
+  "status": "ЖИВОЙ",
+  "evidence": "[OK] Целостность: заголовок + Merkle-корень совпали. Эпоха: 1.3, объектов: 2"
+ },
+ {
+  "id": "E10-03",
+  "case": "побитовая порча образа обнаружена",
+  "kern": "целостность нарушена",
+  "judge": "[!] Образ НЕВАЛИДЕН: PayloadOutOfBounds",
+  "status": "ЖИВОЙ",
+  "evidence": "[!] Образ НЕВАЛИДЕН: PayloadOutOfBounds"
+ }
+]

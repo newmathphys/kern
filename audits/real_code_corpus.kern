@@ -398,19 +398,19 @@ claim "audit:grid_columns_gridColumnsBuggy" {
 }
 
 claim "audit:hex_index_deepjit_hex_hi" {
-  status proven
+  status unknown
   evidence "contract:audits/smt2/hex_index_deepjit_hex_hi.smt2"
   context "audits/smt2/hex_index_deepjit_hex_hi.smt2"
 }
 
 claim "audit:hex_index_deepjit_hex_lo" {
-  status proven
+  status unknown
   evidence "contract:audits/smt2/hex_index_deepjit_hex_lo.smt2"
   context "audits/smt2/hex_index_deepjit_hex_lo.smt2"
 }
 
 claim "audit:kernel_align_deepjit_align_guarded" {
-  status proven
+  status unknown
   evidence "contract:audits/smt2/kernel_align_deepjit_align_guarded.smt2"
   context "audits/smt2/kernel_align_deepjit_align_guarded.smt2"
 }
@@ -422,7 +422,7 @@ claim "audit:kernel_align_deepjit_align_unguarded" {
 }
 
 claim "audit:midpoint_midpoint" {
-  status proven
+  status unknown
   evidence "contract:audits/smt2/midpoint_midpoint.smt2"
   context "audits/smt2/midpoint_midpoint.smt2"
 }

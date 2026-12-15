@@ -1,0 +1,60 @@
+{
+ "schema": "kern.compatibility/1",
+ "generated_at": "2026-12-15T12:53:28Z",
+ "generator": "tools/env_snapshot.py",
+ "have": {
+  "z3": true,
+  "gcc": true,
+  "cargo": true,
+  "rustc": true,
+  "git": true,
+  "z3 (python module)": true
+ },
+ "versions": {
+  "python": "3.14.7",
+  "platform": "Linux-7.2.6-arch2-1-x86_64-with-glibc2.44",
+  "kernc": "v2.9.0 (Zig 0.17.0)",
+  "z3 (cli)": "Z3 version 5.3.1 - 64 bit",
+  "gcc": "gcc (GCC) 16.2.1 20260810",
+  "rustc": "rustc 1.99.0 (b940084d7 2026-09-28)",
+  "cargo": "cargo 1.99.0 (5f94df478 2026-08-27)"
+ },
+ "missing": [],
+ "out_of_policy": [],
+ "stage_dependencies": {
+  "xray (C/Python/Rust)": [
+   "kernc",
+   "z3"
+  ],
+  "live_replay (Python)": [
+   "z3"
+  ],
+  "confirm_c": [
+   "gcc"
+  ],
+  "confirm_rust": [
+   "cargo",
+   "rustc"
+  ],
+  "audit_delta / SARIF": [
+   "kernc"
+  ],
+  "hero-path": [
+   "kernc",
+   "z3",
+   "gcc"
+  ]
+ },
+ "facts_measured_here": {
+  "version": "v2.9.0",
+  "core_tests": 606,
+  "check_targets": 228,
+  "canfail_cases": 275,
+  "registry_targets": 319
+ },
+ "skips_this_environment_can_produce": [
+  "audit_delta / SARIF",
+  "hero-path",
+  "xray (C/Python/Rust)"
+ ]
+}

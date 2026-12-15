@@ -48,7 +48,8 @@ LICENSE_TEXT = "GNU AGPL-3.0-or-later"
 DESCRIPTION = (
     "Zero-trust verification gateway: Z3 + a native Zig proof-DAG checker "
     "(trusted steps 0), Belnap B4 logic, Lean 4 soundness theorems, and "
-    "zero-annotation X-ray for Python, Zig, C, Rust, Go and TS/JS."
+    "zero-annotation X-ray for Python, Zig, C, Rust and TS/JS "
+    "(Go files are parsed but yield no obligations — reported as an explicit SKIP)."
 )
 
 
@@ -171,8 +172,11 @@ def check(docs: dict[str, dict]) -> int:
     bad = 0
     tools, _info = load_tools()
     names = [t["name"] for t in tools]
-    if len(names) != 8 or len(set(names)) != 8:
-        print(f"[!] в TOOLS ожидалось 8 уникальных инструментов, получено {names}")
+    # 9, а не 8: `kern_rlvr_reward` (RLVR-оракул наград) стал девятым инструментом.
+    # Число здесь — не «сколько получится», а ЗАМОК: манифест, потерявший инструмент
+    # молча, ломает обещание снаружи. Поэтому меняется вместе с инструментом.
+    if len(names) != 9 or len(set(names)) != 9:
+        print(f"[!] в TOOLS ожидалось 9 уникальных инструментов, получено {names}")
         bad += 1
 
     for t in tools:

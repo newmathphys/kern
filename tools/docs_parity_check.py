@@ -150,7 +150,12 @@ EN_DOCS = ("README.md", "docs/LIMITS.md", "docs/CAPABILITY_MAP.md",
 # значит потерять доказательство. Исключение НАЗВАНО и обосновано.
 EN_DOCS_MIRRORS_ALLOWED = {"docs/METRICS.en.md": "цитаты вердиктов/вывода в таблицах",
                            "docs/CAPABILITY_STATUS.en.md": "цитаты вердиктов в таблицах",
-                           "docs/BELNAP_SOURCES.en.md": "имя источника на языке оригинала"}
+                           "docs/BELNAP_SOURCES.en.md": "имя источника на языке оригинала",
+                           # #655: КАРКАС галереи переведён, а колонки «вердикт KERN» и
+                           # «вердикт судьи» — это ВЫВОД инструментов (gcc/ASan/UBSan/Z3
+                           # печатают по-русски). Перевести их значит выдать перевод за
+                           # квитанцию, поэтому они дословные, и исключение названо.
+                           "docs/TROPHY_GALLERY.md": "дословные вердикты инструментов в таблице"}
 CYR = re.compile(r"[\u0400-\u04FF]")
 
 
@@ -159,6 +164,19 @@ def _strip_code(text: str) -> str:
     text = re.sub(r"```.*?```", "", text, flags=re.S)
     text = re.sub(r"`[^`]*`", "", text)
     return text
+
+
+def _strip_links(text: str) -> str:
+    """Убрать ЦЕЛИ markdown-ссылок: `[текст](путь)` -> `[текст]`.
+
+    ДЕФЕКТ #654 (нашли на `docs/README.en.md`): гейт считал кириллицей ИМЕНА
+    ФАЙЛОВ в ссылках — `[АНАТОМИЯ_ДОКАЗАТЕЛЬСТВА.md](АНАТОМИЯ_ДОКАЗАТЕЛЬСТВА.md)`.
+    Путь — это ИДЕНТИФИКАТОР, а не проза: документ с русским именем файла нельзя
+    переименовать, не сломав все ссылки на него. Текст ссылки остаётся под
+    проверкой, цель — нет. Тот же класс, что «гейт мерил не то, что думал»:
+    правило звучало «кириллица в ПРОЗЕ», а считались идентификаторы.
+    """
+    return re.sub(r"\]\([^)]*\)", "]", text)
 
 
 def cyrillic_in_en_docs(paths: list | None = None) -> list[str]:
@@ -177,7 +195,7 @@ def cyrillic_in_en_docs(paths: list | None = None) -> list[str]:
             rel = path.name
         if rel in EN_DOCS_MIRRORS_ALLOWED:
             continue
-        prose = _strip_code(path.read_text(encoding="utf-8", errors="replace"))
+        prose = _strip_links(_strip_code(path.read_text(encoding="utf-8", errors="replace")))
         n = len(CYR.findall(prose))
         if n:
             try:

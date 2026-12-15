@@ -159,10 +159,10 @@ $ make diff-equiv
 
 ## 10. Факты, на которые ссылается документ
 
-<!-- fact:core_tests -->460 теста ядра · <!-- fact:next_tests -->53 next ·
-<!-- fact:catalog -->491 каталог · <!-- fact:check_targets -->201 CHECK ·
-<!-- fact:canfail_cases -->246 can-fail кейсов · <!-- fact:anchors -->205 якорей ·
-<!-- fact:registry_targets -->273 цели · <!-- fact:meta_targets -->54 META ·
+<!-- fact:core_tests -->606 теста ядра · <!-- fact:next_tests -->53 next ·
+<!-- fact:catalog -->637 каталог · <!-- fact:check_targets -->228 CHECK ·
+<!-- fact:canfail_cases -->275 can-fail кейсов · <!-- fact:anchors -->228 якорей ·
+<!-- fact:registry_targets -->319 цели · <!-- fact:meta_targets -->68 META ·
 <!-- fact:lean_theorems -->147 теоремы Lean ·
 QuixBugs <!-- fact:quixbugs.smt -->6/40 формально SMT ·
 <!-- fact:quixbugs.differential -->40/40 живой дифференциал.

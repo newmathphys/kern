@@ -32,7 +32,10 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 FACTS = ROOT / "docs" / "facts.json"
 
-SKIP_PREFIXES = ("docs/archive/",)
+# ИСТОРИЯ НЕ ПРАВИТСЯ: релиз-ноты описывают ПРОШЛЫЕ релизы, их числа —
+# свидетельство момента, а не текущее обещание (тот же класс, что CHANGELOG).
+# Без этого правила гейт требовал «обновить историю», то есть соврать.
+SKIP_PREFIXES = ("docs/archive/", "docs/RELEASE_NOTES_")
 SKIP_FILES = {
     "CHANGELOG.md",
     "docs/METRICS.md", "docs/METRICS.en.md",
@@ -96,11 +99,30 @@ HISTORY_WORD = re.compile(
     r"^\s*\|\s*\d+\s*\||`--only|non-vacuous,\s*0", re.I)
 
 
+# Число, ОГРАНИЧЕННОЕ СУБЪЕКТОМ: «bcpack-rs: 144 мутации», «0 принятых из 1524
+# мутаций», «3 мутации на 500 шагах», «4 мутации (каждая обязана дать
+# unverified)». Это счёт КОНКРЕТНОГО репозитория/прогона, а не обещание проекта.
+# ИЗМЕРЕНО 2026-12-15 (полный контур на 86fbbf66): пять таких строк давали
+# ЛОЖНЫЕ STALE — docs/HUNT_LOG.md 1015/1071 («144 мутации» про bcpack-rs) и
+# docs/NEXT_SESSION.md 2101/2132/2240 (3/4/1524 — прогоны a8). Лечить это
+# правкой ДОКУМЕНТА нельзя: журнал описывает прошлые прогоны, и «обновить»
+# его число значило бы соврать ровно так, как запрещает шапка файла.
+SCOPED_CLAIM = re.compile(
+    r"(?:^|[\s(])[A-Za-z0-9_.\-]+:\s*\d+\s*(?:мутац|mutants?)"        # «bcpack-rs: 144 мутации»
+    r"|^\s*\|\s*[A-Za-z][\w.\-]*\s*\|.*\d+\s*(?:мутац|mutants?)"     # «| bcpack-rs | … | 144 мутации |»
+    r"|\bпринятых\s+из\b|\bиз\s+\d+\s+мутац"                         # «0 принятых из 1524 мутаций»
+    r"|\bна\s+\d+\s+шаг"                                             # «3 мутации на 500 шагах»
+    r"|\bкажд\w+",                                                   # «4 мутации (каждая …)»
+    re.I)
+
+
 def _is_claim_about_total(line: str, start: int) -> bool:
     """Отличить утверждение об ОБЩЕМ числе от числа конкретного файла/периода."""
     if SPECIFIC_FILE.search(line):
         return False
     if PERIOD_WORD.search(line):
+        return False
+    if SCOPED_CLAIM.search(line):
         return False
     if HISTORY_WORD.search(line):
         return False

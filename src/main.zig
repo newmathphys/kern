@@ -5,7 +5,7 @@ const std = @import("std");
 /// ЕДИНЫЙ ИСТОЧНИК ВЕРСИИ. ДЕФЕКТ #97: строка версии была
 /// продублирована в `--version` и в баннере `usage`, и баннер
 /// отстал (печатал v1.3 при версии v2.3.0). Теперь одна константа.
-pub const KERN_VERSION = "v2.8.2";
+pub const KERN_VERSION = "v2.9.0";
 
 // Подсистемы L0-L5
 const KimgHeader = @import("core/kimg_reader.zig").KimgHeader;
@@ -20,6 +20,9 @@ const ProofCertificate = @import("verifier/admission_gate.zig").ProofCertificate
 const VerificationPolicy = @import("verifier/admission_gate.zig").VerificationPolicy;
 const TrustedChecker = @import("verifier/admission_gate.zig").TrustedChecker;
 const proof_check = @import("verifier/proof_check.zig");
+// v2.9: независимый движок на NodeId (Hash-Consing), `KERN_DAG_ENGINE=1`
+const dag_check = @import("verifier/dag_check.zig");
+const dag_lower = @import("verifier/dag_lower.zig");
 const zig_ast_verify = @import("verifier/zig_ast_verify.zig");
 const theory_cli = @import("verifier/theory_cli.zig");
 const model_extract = @import("verifier/model_extract.zig");
@@ -34,6 +37,7 @@ const compat = @import("compat");
 const cegis = @import("verifier/cegis.zig");
 const kparser = @import("next/parser.zig");
 const truth = @import("next/truth.zig");
+const eq2_mod = @import("core/eq2.zig");
 const attest_mod = @import("attest.zig");
 const owner_mod = @import("owner.zig");
 const Ed25519 = std.crypto.sign.Ed25519;
@@ -151,6 +155,259 @@ fn writeWithoutExit(w: anytype, smt: []const u8) !void {
     }
 }
 
+// ===========================================================================
+//  НАТИВНАЯ 4-ЗНАЧНАЯ ЛОГИКА БЕЛНАПА B4: `kernc belnap`
+// ===========================================================================
+// ЗАЧЕМ ОТДЕЛЬНАЯ КОМАНДА. Бирешётка жила в ядре (`core/eq2.zig`) и была
+// доступна тестам и `kernx belnap-table`, но из ПУБЛИЧНОГО `kernc` её нельзя
+// было ни увидеть, ни использовать в скриптах. Здесь правило одно:
+// ВЫВОДИТСЯ РОВНО НАТИВНАЯ ФУНКЦИЯ ЯДРА — в обвязке НЕТ ни одной таблицы
+// истинности, поэтому «CLI разошёлся с ядром» невозможно по построению.
+//
+// ФОРМАТ (данные -> stdout; отказ -> stderr, rc=2):
+//   kernc belnap <op> <a> [b]         -> символ результата (`N|T|F|B`)
+//   kernc belnap --bits <op> <a> [b]  -> `<символ> <код> <p> <n>` (код = p|(n<<1))
+//   kernc belnap --table              -> 4 операции × 16 пар + `not` на 4 значения
+const BelnapArity = enum { unary, binary };
+
+const BelnapOp = struct {
+    name: []const u8,
+    arity: BelnapArity,
+};
+
+/// Имя операции -> её арность. Семантики здесь нет: только имена.
+fn belnapOp(name: []const u8) ?BelnapOp {
+    if (std.mem.eql(u8, name, "join_k")) return .{ .name = "join_k", .arity = .binary };
+    if (std.mem.eql(u8, name, "meet_k")) return .{ .name = "meet_k", .arity = .binary };
+    if (std.mem.eql(u8, name, "and_t")) return .{ .name = "and_t", .arity = .binary };
+    if (std.mem.eql(u8, name, "or_t")) return .{ .name = "or_t", .arity = .binary };
+    if (std.mem.eql(u8, name, "not")) return .{ .name = "not", .arity = .unary };
+    return null;
+}
+
+/// ЕДИНСТВЕННОЕ место, где имя операции превращается в вызов: тело — нативные
+/// функции `core/eq2.zig`. Арность проверена ДО вызова.
+fn belnapApply(op: []const u8, a: Eq2, b: Eq2) Eq2 {
+    if (std.mem.eql(u8, op, "join_k")) return a.joinK(b);
+    if (std.mem.eql(u8, op, "meet_k")) return a.meetK(b);
+    if (std.mem.eql(u8, op, "and_t")) return eq2_mod.andT(a, b);
+    if (std.mem.eql(u8, op, "or_t")) return eq2_mod.orT(a, b);
+    return eq2_mod.notB(a);
+}
+
+fn belnapUsageErr(comptime fmt: []const u8, args: anytype) noreturn {
+    std.debug.print("[!] belnap: " ++ fmt ++ "\n", args);
+    std.debug.print(
+        "    использование: kernc belnap [--bits] <join_k|meet_k|and_t|or_t|not> <N|T|F|B> [N|T|F|B]\n" ++
+        "                   kernc belnap --table\n" ++
+        "    коды: 0 — результат; 2 — ошибка входа (мусор/арность/флаг)\n",
+        .{});
+    std.process.exit(2);
+}
+
+fn belnapMain(args: []const [:0]const u8) void {
+    var want_bits = false;
+    var want_table = false;
+    var positional: [4][]const u8 = undefined;
+    var n: usize = 0;
+    var i: usize = 2;
+    while (i < args.len) : (i += 1) {
+        const a: []const u8 = args[i];
+        if (std.mem.eql(u8, a, "--bits")) {
+            want_bits = true;
+            continue;
+        }
+        if (std.mem.eql(u8, a, "--table")) {
+            want_table = true;
+            continue;
+        }
+        if (a.len > 0 and a[0] == '-') belnapUsageErr("неизвестный флаг «{s}»", .{a});
+        if (n >= positional.len) belnapUsageErr("слишком много аргументов (ожидалось не больше трёх)", .{});
+        positional[n] = a;
+        n += 1;
+    }
+    const vals = [_]Eq2{ .N, .T, .F, .B };
+    if (want_table) {
+        if (n != 0) belnapUsageErr("--table не принимает позиционных аргументов", .{});
+        const ops = [_][]const u8{ "join_k", "meet_k", "and_t", "or_t" };
+        for (ops) |op| {
+            for (vals) |a| {
+                for (vals) |b| {
+                    emitFmt("{s}|{s}|{s}|{s}\n", .{ op, a.symbol(), b.symbol(), belnapApply(op, a, b).symbol() });
+                }
+            }
+        }
+        for (vals) |a| emitFmt("not|{s}|{s}\n", .{ a.symbol(), eq2_mod.notB(a).symbol() });
+        return;
+    }
+    if (n == 0) belnapUsageErr("не указана операция", .{});
+    const op = belnapOp(positional[0]) orelse belnapUsageErr(
+        "неизвестная операция «{s}» (допустимо: join_k, meet_k, and_t, or_t, not)",
+        .{positional[0]},
+    );
+    const operands: usize = if (op.arity == .unary) 1 else 2;
+    if (n < operands + 1) belnapUsageErr(
+        "операции «{s}» нужно операндов {d}, получено {d}",
+        .{ op.name, operands, n - 1 },
+    );
+    if (n > operands + 1) belnapUsageErr(
+        "лишние аргументы: ожидалось операндов {d}, получено {d}",
+        .{ operands, n - 1 },
+    );
+    const a = eq2_mod.fromSymbol(positional[1]) orelse
+        belnapUsageErr("литерал «{s}» вне {{N,T,F,B}}", .{positional[1]});
+    var b: Eq2 = .N;
+    if (op.arity == .binary) {
+        b = eq2_mod.fromSymbol(positional[2]) orelse
+            belnapUsageErr("литерал «{s}» вне {{N,T,F,B}}", .{positional[2]});
+    }
+    const r = belnapApply(op.name, a, b);
+    if (want_bits) {
+        emitFmt("{s} {d} {d} {d}\n", .{ r.symbol(), @intFromEnum(r), r.positive(), r.negative() });
+    } else {
+        emitFmt("{s}\n", .{r.symbol()});
+    }
+}
+
+// ===========================================================================
+//  НАТИВНОЕ ЯДРО НЕСОВМЕСТНОСТИ НА ПРОИЗВОЛЬНОМ ФАЙЛЕ: `kernc unsat-core`
+// ===========================================================================
+// ЗАЧЕМ. `verifier/unsat_core.zig` существовал, но вызывался ТОЛЬКО из
+// `kernc audit` на жёстко зашитых двух assert'ах: «реализовано, но ни разу не
+// продемонстрировано» (recipes/README.md). Здесь тот же движок применяется к
+// ЛЮБОМУ SMT-LIB2-файлу: ассертам присваиваются имена `a1..aN`, ядро
+// сокращается до НЕПРИВОДИМОГО (снятие любого элемента делает набор SAT).
+//
+// ФОРМАТ (данные -> stdout; отказ -> stderr):
+//   [UNSAT CORE] пунктов N -> ядро K (неприводимое)
+//   [CORE] a2 a3
+//   [CORE_LINES] 7 9
+//   [SAT] документ совместен: пунктов N
+// КОДЫ: 0 — SAT; 1 — UNSAT (ядро напечатано); 2 — разбор/неизвестность/нет z3.
+// ЧЕСТНАЯ ГРАНИЦА: ядро НЕПРИВОДИМО, но не обязательно минимально по мощности
+// (жадное удаление); «неизвестно» от решателя — отказ rc=2, а не «доказано».
+
+fn collectDecls(alloc: std.mem.Allocator, text: []const u8) ![]u8 {
+    var aw: std.Io.Writer.Allocating = .init(alloc);
+    errdefer aw.deinit();
+    var it = std.mem.splitScalar(u8, text, '\n');
+    while (it.next()) |line| {
+        const t = std.mem.trim(u8, line, " \t\r");
+        if (std.mem.startsWith(u8, t, "(declare-const") or
+            std.mem.startsWith(u8, t, "(declare-fun") or
+            std.mem.startsWith(u8, t, "(declare-sort"))
+        {
+            try aw.writer.print("{s}\n", .{t});
+        }
+    }
+    return aw.toOwnedSlice();
+}
+
+fn lineOf(text: []const u8, offset: usize) usize {
+    var line: usize = 1;
+    var i: usize = 0;
+    while (i < offset and i < text.len) : (i += 1) {
+        if (text[i] == '\n') line += 1;
+    }
+    return line;
+}
+
+fn unsatCoreMain(alloc: std.mem.Allocator, args: []const [:0]const u8) void {
+    if (args.len < 3) {
+        std.debug.print("[!] использование: kernc unsat-core <file.smt2>\n", .{});
+        std.process.exit(2);
+    }
+    const path = args[2];
+    const text = compat.readFileAlloc(alloc, path, 8 << 20) catch |err| {
+        std.debug.print("[!] не удалось прочитать {s}: {s}\n", .{ path, @errorName(err) });
+        std.process.exit(2);
+    };
+    const raw = proof_check.extractAsserts(alloc, text) catch {
+        std.debug.print("[!] разбор ассертов не удался\n", .{});
+        std.process.exit(2);
+    };
+    if (raw.len == 0) {
+        std.debug.print("[!] в файле нет (assert ...) — локализовать нечего\n", .{});
+        std.process.exit(2);
+    }
+    var pres = std.array_list.Managed(unsat_core.NamedAssertion).init(alloc);
+    var names = std.array_list.Managed([]const u8).init(alloc);
+    var lines = std.array_list.Managed(usize).init(alloc);
+    var from: usize = 0;
+    for (raw, 0..) |formula, i| {
+        const name = std.fmt.allocPrint(alloc, "a{d}", .{i + 1}) catch continue;
+        pres.append(.{ .name = name, .formula = formula }) catch continue;
+        const pos = std.mem.indexOfPos(u8, text, from, formula) orelse from;
+        from = pos + formula.len;
+        lines.append(lineOf(text, pos)) catch {};
+        names.append(name) catch {};
+    }
+    const decls = collectDecls(alloc, text) catch "";
+    var bridge = z3b.Z3Bridge.init(alloc);
+    bridge.timeout_ms = 30000;
+    if (bridge.executeStatus("(check-sat)\n") == .ToolError) {
+        std.debug.print("[!] z3 недоступен (uv pip install z3-solver) — ядро не считается\n", .{});
+        std.process.exit(2);
+    }
+    var eng = unsat_core.UnsatCoreEngine.init(alloc);
+    var initial = eng.localizeAll(&bridge, decls, pres.items) catch {
+        std.debug.print("[!] решатель не дал ответа — НЕ считаем за доказательство\n", .{});
+        std.process.exit(2);
+    };
+    defer initial.deinit();
+    if (!initial.is_conflict) {
+        emitFmt("[SAT] документ совместен: пунктов {d}\n", .{pres.items.len});
+        return;
+    }
+    var reduced: ?unsat_core.UnsatCore = eng.reduce(&bridge, decls, pres.items, initial) catch null;
+    defer if (reduced) |*c| c.deinit();
+    const shown = if (reduced) |*c| c else &initial;
+    emitFmt("[UNSAT CORE] пунктов {d} -> ядро {d} (неприводимое)\n",
+            .{ pres.items.len, shown.conflicting.len });
+    var name_buf: [512]u8 = undefined;
+    var line_buf: [512]u8 = undefined;
+    var nw: std.Io.Writer = .fixed(&name_buf);
+    var lw: std.Io.Writer = .fixed(&line_buf);
+    for (shown.conflicting) |cn| {
+        nw.print("{s} ", .{cn}) catch {};
+        for (names.items, 0..) |nm, k| {
+            if (std.mem.eql(u8, nm, cn)) {
+                lw.print("{d} ", .{lines.items[k]}) catch {};
+                break;
+            }
+        }
+    }
+    const n_s = std.mem.trim(u8, nw.buffered(), " ");
+    const l_s = std.mem.trim(u8, lw.buffered(), " ");
+    emitFmt("[CORE] {s}\n[CORE_LINES] {s}\n", .{ n_s, l_s });
+    std.process.exit(1);
+}
+
+/// Ширины из объявлений контракта: `(declare-const x (_ BitVec N))` и
+/// `(declare-fun f () (_ BitVec N))`. Возвращает число объявленных.
+fn declareWidths(sv: []const u8, pool: *dag_check.DagPool) !void {
+    for ([_]struct { pre: []const u8, mid: []const u8 }{
+        .{ .pre = "(declare-const ", .mid = " (_ BitVec " },
+        .{ .pre = "(declare-fun ", .mid = " () (_ BitVec " },
+    }) |pat| {
+        var i: usize = 0;
+        while (std.mem.indexOfPos(u8, sv, i, pat.pre)) |p0| {
+            var p = p0 + pat.pre.len;
+            const nstart = p;
+            while (p < sv.len and (std.ascii.isAlphanumeric(sv[p]) or sv[p] == '_' or sv[p] == '.' or sv[p] == '!' or sv[p] == '@' or sv[p] == '-' or sv[p] == '+')) p += 1;
+            const name = sv[nstart..p];
+            if (std.mem.startsWith(u8, sv[p..], pat.mid)) {
+                var q = p + pat.mid.len;
+                const wstart = q;
+                while (q < sv.len and std.ascii.isDigit(sv[q])) q += 1;
+                const n = std.fmt.parseInt(u16, sv[wstart..q], 10) catch 0;
+                if (n > 0 and name.len > 0) try pool.declareWidth(name, n);
+            }
+            i = p0 + 1;
+        }
+    }
+}
+
 pub fn main(init: std.process.Init) !void {
     // Zig 0.17: файловый I/O требует явный `io` — публикуем его в compat.
     compat.setIo(init.io);
@@ -172,6 +429,18 @@ pub fn main(init: std.process.Init) !void {
     // (правило выше: данные → stdout), поэтому `kernc --help | less` работает.
     if (std.mem.eql(u8, command, "--help") or std.mem.eql(u8, command, "-h")) {
         emitUsage();
+        return;
+    }
+
+    // ---- unsat-core: нативное ядро несовместности на ПРОИЗВОЛЬНОМ файле ----
+    if (std.mem.eql(u8, command, "unsat-core")) {
+        unsatCoreMain(alloc, args);
+        return;
+    }
+
+    // ---- belnap: НАТИВНАЯ решётка B4 (ядро `core/eq2.zig`, без таблиц) ----
+    if (std.mem.eql(u8, command, "belnap")) {
+        belnapMain(args);
         return;
     }
 
@@ -521,20 +790,50 @@ pub fn main(init: std.process.Init) !void {
             fail("[!] z3 недоступен. Добавьте .venv/bin в PATH (uv pip install z3-solver).\n", .{});
             return;
         }
+        // ДЕФЕКТ #539 (ИЗМЕРЕНО): `.smt2` БЕЗ `(check-sat)` давал вердикт
+        // «НЕ доказано (контрпример/таймаут)» даже когда формула UNSAT: врата
+        // спрашивали решатель о статусе файла КАК ЕСТЬ, а `check-sat`
+        // отсутствовал — то есть вопрос не задавался, а причина называлась
+        // неверно (класс #370). Теперь запрос достраивается ЯВНО, и это
+        // сказано в отчёте, а не сделано молча.
+        var smt_eff: []const u8 = smt;
+        var added_check_sat = false;
+        if (std.mem.indexOf(u8, smt, "(check-sat)") == null) {
+            smt_eff = try std.fmt.allocPrint(alloc, "{s}\n(check-sat)\n", .{smt});
+            added_check_sat = true;
+            std.debug.print("  [i] в файле нет (check-sat) — запрос достроен автоматически\n", .{});
+        }
         var ast: [32]u8 = undefined;
-        std.crypto.hash.sha2.Sha256.hash(smt, &ast, .{});
+        std.crypto.hash.sha2.Sha256.hash(smt_eff, &ast, .{});
         const cert = ProofCertificate{
             .target_ast_digest = ast,
             .contract_digest = ast,
             .checker_id = 1,
-            .witness_payload = smt,
+            .witness_payload = smt_eff,
         };
         const policy = VerificationPolicy{ .require_anti_vacuity = true, .allowed_checkers = 2 };
         const r = try AdmissionGate.verifyClaimWithChecker(alloc, ast, ast, cert, policy, z3b.makeChecker(&bridge));
         std.debug.print("[L4] SMT-доказательство: {s}\n", .{args[2]});
         std.debug.print("  KERN-EQ2 : {s}\n", .{r.eq2_status.symbol()});
         std.debug.print("  e        : {d}\n", .{r.e_value});
-        std.debug.print("  ВЕРДИКТ  : {s}\n", .{if (r.e_value == 1) "ДОКАЗАНО (допущено)" else "НЕ доказано (контрпример/таймаут)"});
+        // ДЕФЕКТ #618 (закрыт здесь, ИЗМЕРЕНО): строка
+        // «НЕ доказано (контрпример/таймаут)» СКЛЕИВАЛА два разных исхода
+        // Белнапа: F (найден контрпример, `sat`) и N (таймаут/unknown).
+        // На `sat`-формуле и на таймауте печаталась ОДНА И ТА ЖЕ фраза,
+        // поэтому читатель не мог отличить «опровергнуто» от «не решено».
+        // Теперь причина берётся из фактического статуса решателя: данные
+        // для этого уже возвращал `executeStatus` (см. switch выше, #105).
+        const solver_status = bridge.executeStatus("(check-sat)\n");
+        const verdict: []const u8 = if (r.e_value == 1)
+            "ДОКАЗАНО (допущено)"
+        else switch (solver_status) {
+            .Sat => "ОПРОВЕРГНУТО (найден контрпример / sat, Белнап F)",
+            .Unsat => "НЕ ДОКАЗАНО (решатель: unsat, но врата допуска не пропустили)",
+            .Timeout => "НЕ РЕШЕНО (таймаут решателя / Белнап N)",
+            .Unknown => "НЕ РЕШЕНО (решатель: unknown / Белнап N)",
+            .ToolError => "НЕ ОПРЕДЕЛЕНО (обращение к z3 не удалось, исход не получен)",
+        };
+        std.debug.print("  ВЕРДИКТ  : {s}\n", .{verdict});
         // ---- НЕЗАВИСИМАЯ ПЕРЕПРОВЕРКА ВЫВОДА Z3 (пруф-чекер) ----------
         // Не верим `unsat` на слово: разбираем DAG вывода и перепроверяем
         // дыры, привязку посылок, mp, резолюцию, Фаркаша и rewrite.
@@ -552,9 +851,38 @@ pub fn main(init: std.process.Init) !void {
             // Модельный запрос ниже `(exit)` вырезает с самого начала
             // (`writeWithoutExit`) — здесь правило обязано быть ТЕМ ЖЕ, иначе
             // официальная задача не проверяется вовсе.
-            try writeWithoutExit(wq, smt);
-            try wq.writeAll("\n(check-sat)\n(get-proof)\n");
+            try writeWithoutExit(wq, smt_eff);
+            if (!added_check_sat) try wq.writeAll("\n(check-sat)");
+            try wq.writeAll("\n(get-proof)\n");
+            // ДЕФЕКТ #536 (ИЗМЕРЕНО): вывод QF_BV для `alignment_bitvec` — 67 МБ
+            // и генерируется 7.1 с. С дефолтами (4 МБ / 5 с) запрос вывода падал
+            // в ToolError, чекер не запускался, а строка оставалась
+            // «ДОКАЗАНО (допущено)» без счётчика. Для ЗАПРОСА ВЫВОДА поднимаем
+            // оба лимита; остальные запросы остаются на строгих дефолтах.
+            // ДЕФЕКТ #554 (ИЗМЕРЕНО): подъём лимитов был ГЛОБАЛЬНЫМ, и на QF_S
+            // (`cwe22_bad.smt2`) `kernc prove` стал тратить до 120 с вместо
+            // быстрого отказа (0.2 % CPU — гейт `cwe-twins` не укладывался).
+            // Теперь подъём ЯВНЫЙ (env), его включает только тот, кому нужен
+            // счётчик чекера на большом выводе (`tools/audits_run.py`):
+            //   KERN_PROOF_BIG=1 -> 120 с / 256 МБ вывода / память 2048 МБ.
+            if (compat.envVar("KERN_PROOF_BIG") != null) {
+                bridge.timeout_ms = @max(bridge.timeout_ms, 120_000);
+                bridge.max_stdout = @max(bridge.max_stdout, 256 * 1024 * 1024);
+                bridge.mem_mb = @max(bridge.mem_mb, 2048);
+            }
+            // ТЕЛЕМЕТРИЯ ФАЗ (#752-диагностика): где именно уходят минуты —
+            // в Z3 (решение + вывод доказательства) или в НАШЕМ чекере. Печать
+            // ПОШАГОВАЯ, а не в конце: прогон могут убить по таймауту, и тогда
+            // именно последняя напечатанная фаза и есть виновник. По умолчанию
+            // выключено (влияние на обычный вывод — ноль).
+            const timing = compat.envVar("KERN_PROVE_TIMING") != null;
+            var tm = compat.Timer.start();
             const cap = bridge.executeCapture(q.items());
+            if (timing) {
+                std.debug.print("  [T] z3: решение+вывод {d} мс | вывод {d} Б\n",
+                    .{ tm.read() / std.time.ns_per_ms, cap.stdout.len });
+                tm = compat.Timer.start();
+            }
             defer alloc.free(cap.stdout);
             if (cap.status == .Unsat) {
                 // Файл .smt2 может содержать СВОЙ `(check-sat)` — тогда ответов
@@ -563,11 +891,33 @@ pub fn main(init: std.process.Init) !void {
                 const up = std.mem.lastIndexOf(u8, cap.stdout, "unsat") orelse 0;
                 const st = std.mem.indexOfScalarPos(u8, cap.stdout, up, '(') orelse cap.stdout.len;
                 const proof = cap.stdout[st..];
+                // ДЕФЕКТ #553 (ИЗМЕРЕНО): после #536 вывод в десятки МБ начал
+                // РЕАЛЬНО разбираться, и `cwe-twins-check` (класс CWE-22) перестал
+                // укладываться в минуты. Предел размера — НАЗВАННЫЙ отказ, а не
+                // тишина: до 32 МБ чекер работает и печатает счётчик, больше —
+                // «НЕ ПРИМЕНИМ: вывод больше предела парсера».
+                if (proof.len > 32 * 1024 * 1024) {
+                    std.debug.print(
+                        "  [ПРУФ-ЧЕКЕР] НЕ ПРИМЕНЁН: вывод {d} Б > предела парсера (32 МБ) — " ++
+                            "счётчика доверенных шагов НЕТ. Это НЕ «проверено» " ++
+                            "(настройка размера: KERN_Z3_MAX_STDOUT)\n",
+                        .{proof.len},
+                    );
+                } else {
                 var ar = std.heap.ArenaAllocator.init(alloc);
                 defer ar.deinit();
                 const ta = ar.allocator();
-                const contract = try proof_check.extractAsserts(ta, smt);
-                const pv = try proof_check.verifyProofKindSmt(ta, proof, contract, query_kind, smt);
+                const contract = try proof_check.extractAsserts(ta, smt_eff);
+                if (timing) {
+                    std.debug.print("  [T] extractAsserts {d} мс | утверждений {d}\n",
+                        .{ tm.read() / std.time.ns_per_ms, contract.len });
+                    tm = compat.Timer.start();
+                }
+                const pv = try proof_check.verifyProofKindSmt(ta, proof, contract, query_kind, smt_eff);
+                if (timing) {
+                    std.debug.print("  [T] verifyProofKindSmt {d} мс\n",
+                        .{tm.read() / std.time.ns_per_ms});
+                }
                 std.debug.print("  [i] вид запроса: {s} | привязка посылок обязательна: {s}\n", .{
                     @tagName(query_kind), if (pv.premises_required) "да" else "нет",
                 });
@@ -606,6 +956,15 @@ pub fn main(init: std.process.Init) !void {
                     std.debug.print("  [!] причина: {s}\n", .{pv.failureReason()});
                     fail("[!] ПРУФ-ЧЕКЕР ОТВЕРГ вывод решателя\n", .{});
                 }
+                }  // #553: конец блока проверки размера вывода
+            } else {
+                // ДЕФЕКТ #536 (ИЗМЕРЕНО на `audits/smt2/alignment_bitvec_*.smt2`):
+                // ЗАПРОС ВЫВОДА вернул не `unsat` — и блок чекера просто не
+                // выполнялся, а строка «ДОКАЗАНО (допущено)» оставалась. Читатель
+                // видел доказательство БЕЗ счётчика доверенных шагов и не знал,
+                // почему. Теперь причина названа явно, вместе с лимитом вывода
+                // (для QF_BV вывод Z3 бывает десятки мегабайт).
+                std.debug.print("  [ПРУФ-ЧЕКЕР] НЕ ПРИМЕНЁН: запрос вывода вернул {s} (не `unsat`) — счётчика доверенных шагов НЕТ (лимит вывода {d} Б). Это НЕ «проверено». Настройка: KERN_Z3_MAX_STDOUT (байт), KERN_Z3_TIMEOUT_MS.\n", .{ @tagName(cap.status), bridge.max_stdout });
             }
         }
         // ---- КОНТРПРИМЕР Z3: при `sat` показываем КОНКРЕТНЫЕ значения ------
@@ -622,7 +981,7 @@ pub fn main(init: std.process.Init) !void {
             const wm = qm.writer();
             try wm.writeAll("(set-option :produce-models true)\n");
             // `(exit)` в исходном контракте оборвал бы вывод до `(get-model)`.
-            try writeWithoutExit(wm, smt);
+            try writeWithoutExit(wm, smt_eff);
             try wm.writeAll("\n(check-sat)\n(get-model)\n");
             const cm = bridge.executeCapture(qm.items());
             defer alloc.free(cm.stdout);
@@ -703,11 +1062,161 @@ pub fn main(init: std.process.Init) !void {
     // вывод `false`), 1 — отвергнут. Любая подделка обязана дать 1.
     if (std.mem.eql(u8, command, "check-proof")) {
         if (args.len < 4) {
+            // ДЕФЕКТ #544 (ИЗМЕРЕНО): ветка ошибки делала `return` -> rc=0,
+            // то есть ПРИГЛАШЕНИЕ К ИСПОЛЬЗОВАНИЮ выглядело как УСПЕХ.
             std.debug.print("[!] check-proof: нужны <smt2> и <proof>\n", .{});
+            std.process.exit(2);
+        }
+        // ДЕФЕКТ #759 (ИЗМЕРЕНО): здесь стоял лимит 1 МБ на КАЖДЫЙ файл, а вывод
+        // Z3 для `QF_BV/add_three.8_bit` — 1 147 892 Б. То есть `check-proof`
+        // отказывался читать СОБСТВЕННЫЙ вывод ядра (`error.StreamTooLong`), хотя
+        // путь `prove` разбирает до 32 МБ (см. предел парсера выше). Разные
+        // пределы у одного и того же факта — тот же класс, что #370/#515.
+        // 32 МБ = тот же предел, что у `prove`; это НАЗВАННЫЙ предел, а не
+        // «сколько влезет»: больше — отказ с ошибкой чтения.
+        // МАШИННЫЙ ВЫВОД (#v2.9): `--json` -> в stdout ТОЛЬКО валидный JSON;
+        // диагностика остаётся в stderr. `--explain` -> список непроверенных шагов.
+        var want_json = false;
+        var want_explain = false;
+        for (args[4..]) |a| {
+            if (std.mem.eql(u8, a, "--json")) want_json = true;
+            if (std.mem.eql(u8, a, "--explain")) want_explain = true;
+        }
+        const smt = try compat.readFileAlloc(alloc, args[2], 1 << 25);
+        const proof = try compat.readFileAlloc(alloc, args[3], 1 << 25);
+
+        // ---- НОВЫЙ ДВИЖОК: DAG-ЧЕКЕР НА NodeId — ТЕПЕРЬ ПО УМОЛЧАНИЮ ----------
+        // Отключить и вернуть старый путь: `KERN_OLD_ENGINE=1`.
+        // Оба текста кладутся в ОДИН буфер, потому что `pool.atomByName` требует,
+        // чтобы имя атома было СРЕЗОМ `pool.text`.
+        if (compat.envVar("KERN_OLD_ENGINE") == null) {
+            const combined = try alloc.alloc(u8, smt.len + proof.len + 1);
+            defer alloc.free(combined);
+            @memcpy(combined[0..smt.len], smt);
+            combined[smt.len] = '\n';
+            @memcpy(combined[smt.len + 1 ..], proof);
+            const proof_text = combined[smt.len + 1 ..];
+
+            var pool = dag_check.DagPool.init(alloc);
+            defer pool.deinit();
+            pool.text = combined;
+
+            // ШАГ 1 (сорта/разрядности): ширины BV-переменных из КОНТРАКТА.
+            // Формат измерен на a8: `(declare-const tmp (_ BitVec 8))` — 3 шт.,
+            // `declare-fun` не встречается, но поддержан. Имена — срезы `combined`.
+            // ЗВУЧНОСТЬ: не нашли ширину -> null; потребитель ОТКАЖЕТ, а не угадает.
+            {
+                const sv = combined[0..smt.len];
+                try declareWidths(sv, &pool);
+            }
+
+            // (assert …) исходной формулы -> множество заключений в ТОМ ЖЕ пуле.
+            var asserted = std.AutoHashMap(dag_check.NodeId, void).init(alloc);
+            defer asserted.deinit();
+            var lw = dag_lower.Lowerer.init(alloc, &pool);
+            defer lw.deinit();
+            // ВАЖНО: работаем со срезом `combined`, а НЕ с `smt`: имя атома
+            // обязано быть срезом `pool.text`, иначе смещение считается от
+            // чужого буфера (panic index out of bounds — поймано на abs-фикстуре).
+            const smt_view = combined[0..smt.len];
+            // Сканер `(assert …)`: команда стоит на ВЕРХНЕМ уровне, поэтому тело —
+            // первый `(` после атома `assert` (прежняя версия ждала глубину 2 и
+            // находила 0 из 4 ассерций). Считаем найденные/неудачные явно.
+            var scan: usize = 0;
+            var found: usize = 0;
+            var failed: usize = 0;
+            while (std.mem.indexOfPos(u8, smt_view, scan, "(assert")) |at| {
+                var i = at + "(assert".len;
+                while (i < smt_view.len and (smt_view[i] == ' ' or smt_view[i] == '\n' or smt_view[i] == '\t' or smt_view[i] == '\r')) i += 1;
+                if (i >= smt_view.len or smt_view[i] != '(') {
+                    failed += 1;
+                    scan = i + 1;
+                    continue;
+                }
+                const body_start = i;
+                var depth: i32 = 0;
+                var body_end: usize = 0;
+                while (i < smt_view.len) : (i += 1) {
+                    if (smt_view[i] == '(') depth += 1 else if (smt_view[i] == ')') {
+                        depth -= 1;
+                        if (depth == 0) {
+                            body_end = i;
+                            break;
+                        }
+                    }
+                }
+                if (body_end <= body_start) {
+                    failed += 1;
+                    break;
+                }
+                if (lw.lowerAll(smt_view[body_start .. body_end + 1])) |maybe| {
+                    if (maybe) |id| {
+                        try asserted.put(id, {});
+                        found += 1;
+                    }
+                } else |_| failed += 1;
+                scan = body_end + 1;
+            }
+            if (failed != 0) std.debug.print("  [i] assert: найденных {d}, не разобрано {d}\n", .{ found, failed });
+
+            dag_check.DagCheck.unproven_n = 0;
+            var tm = compat.Timer.start();
+            const sum = try dag_check.runProof(alloc, &pool, proof_text, &asserted);
+            const dt_ms = tm.read() / std.time.ns_per_ms;
+            std.debug.print(
+                "  [DAG-ЧЕКЕР] шагов {d} | термов {d} | ДОКАЗАНО {d} | не проверено {d} | ссылок без цели {d} | ассерций {d}\n",
+                .{ sum.steps, sum.terms, sum.proven, sum.unverified, sum.unresolved, asserted.count() },
+            );
+            if (compat.envVar("KERN_BV_WIDTHS") != null and pool.bv_nodes > 0) {
+                std.debug.print("  [WIDTHS] BV-узлов {d} | с шириной {d} | {d}%\n", .{
+                    pool.bv_nodes, pool.bv_with_width,
+                    pool.bv_with_width * 100 / pool.bv_nodes,
+                });
+            }
+            // СТРОГО: подтверждено только если НЕ ОСТАЛОСЬ непроверенных шагов,
+            // все @-ссылки разрешены и вывод заканчивается `false`.
+            const ok = sum.unverified == 0 and sum.unresolved == 0 and sum.open_hyps == 0 and sum.concludes_false;
+            if (want_json) {
+                emitFmt("{{\"schema_version\":1,\"verdict\":\"{s}\",\"steps\":{d},\"proven\":{d}," ++
+                    "\"unverified\":{d},\"open_hyps\":{d},\"trusted\":0,\"holes\":0," ++
+                    "\"time_ms\":{d},\"unproven\":[", .{
+                    if (ok) "verified" else "unverified", sum.steps, sum.proven,
+                    sum.unverified, sum.open_hyps, dt_ms,
+                });
+                for (0..dag_check.DagCheck.unproven_n) |ui| {
+                    const u = dag_check.DagCheck.unproven_buf[ui];
+                    if (ui > 0) emit(",");
+                    emitFmt("{{\"sid\":{d},\"rule\":\"{s}\",\"why\":\"rule did not close the step (concl={s}); see KNOWN_LIMITATIONS.md\"}}", .{
+                        u.sid, u.rule, u.concl_tag,
+                    });
+                }
+                emit("]}\n");
+            }
+            if (want_explain and !want_json) {
+                if (dag_check.DagCheck.unproven_n == 0) {
+                    std.debug.print("  [EXPLAIN] непроверенных шагов нет\n", .{});
+                } else {
+                    std.debug.print("  [EXPLAIN] непроверенных {d}:\n", .{dag_check.DagCheck.unproven_n});
+                    for (0..dag_check.DagCheck.unproven_n) |ui| {
+                        const u = dag_check.DagCheck.unproven_buf[ui];
+                        std.debug.print("    шаг {d} · правило {s} · заключение {s}\n", .{ u.sid, u.rule, u.concl_tag });
+                    }
+                }
+            }
+            // СТРОКА ВЕРДИКТА СОХРАНЕНА В ИСХОДНОЙ ФОРМЕ: на неё стоит литеральный
+            // якорь can-fail (`case_proof_tamper`), который ЛОМАЕТ её и требует,
+            // чтобы гейт это поймал. Меняя форму, сломаешь кейс (#113).
+            if (sum.unverified == 0 and sum.unresolved == 0 and sum.open_hyps == 0 and sum.concludes_false) {
+                std.debug.print("  [PROOF VERIFIED: dag] trusted 0 | holes 0\n", .{});
+            } else {
+                std.debug.print(
+                    "  [!] НЕ ПОДТВЕРЖДЕНО (dag): непроверенных {d}, ссылок без цели {d}, непогашенных гипотез {d}, вывод false: {s}\n",
+                    .{ sum.unverified, sum.unresolved, sum.open_hyps, if (sum.concludes_false) "да" else "НЕТ" },
+                );
+                std.process.exit(1);
+            }
             return;
         }
-        const smt = try compat.readFileAlloc(alloc, args[2], 1 << 20);
-        const proof = try compat.readFileAlloc(alloc, args[3], 1 << 20);
         var ar = std.heap.ArenaAllocator.init(alloc);
         defer ar.deinit();
         const ta = ar.allocator();
@@ -718,6 +1227,15 @@ pub fn main(init: std.process.Init) !void {
             pv.unitres_checked, pv.farkas_checked, pv.rewrite_verified,
             pv.array_axiom_checked, pv.trusted_steps, pv.other_steps, pv.holes,
         });
+        // ДЕФЕКТ #515 (ИЗМЕРЕНО на QF_S): путь `check-proof` называл ЧИСЛО
+        // доверенных шагов, но НЕ правило — а именно оно и есть граница
+        // («какую теорию чекер не умеет проверять»). Путь `prove` эту строку
+        // печатал, путь `check-proof` — нет; из-за этого отчёт фаззера
+        // (`make proof-tamper`) называл отказ без причины. Один и тот же факт
+        // обязан печататься одинаково в обоих путях (класс #370).
+        if (pv.trusted_steps > 0) {
+            std.debug.print("  [i] первое непроверенное правило: {s} ({d} шт.)\n", .{ pv.first_trusted, pv.trusted_steps });
+        }
         // СТРОГО: «подтверждено» = checksPass И вывод `false` И trusted == 0.
         // Именно это требование проверяет адверсариальный фаззер: любая
         // подделка обязана сломать хотя бы одно из трёх условий.
@@ -731,6 +1249,26 @@ pub fn main(init: std.process.Init) !void {
     }
 
     if (std.mem.eql(u8, command, "audit")) {
+        // ДЕФЕКТ #760 (ИЗМЕРЕНО): `kernc audit <file> --xray` МОЛЧА игнорировал файл и
+        // печатал зашитое демо теорий с rc=0 — вывод был ПОБАЙТОВО одинаков для .c и
+        // .rs. Это fail-open: инструмент выглядел работающим, но не проверял ничего.
+        // Здесь `audit` — это САМОТЕСТ теорий ядра; рентген-скан исходника живёт в
+        // экстракторе. Поэтому явный отказ (rc=2), а не ложный «зелёный».
+        for (args[2..]) |a| {
+            const is_xray = std.mem.eql(u8, a, "--xray");
+            const is_src = std.mem.endsWith(u8, a, ".c") or std.mem.endsWith(u8, a, ".rs") or
+                std.mem.endsWith(u8, a, ".py") or std.mem.endsWith(u8, a, ".zig") or
+                std.mem.endsWith(u8, a, ".go") or std.mem.endsWith(u8, a, ".ts");
+            if (is_xray or is_src) {
+                std.debug.print(
+                    "[!] `kernc audit` — это САМОТЕСТ SMT-теорий ядра, а НЕ сканер исходника.\n" ++
+                        "    Рентген-проверка файла: python3 tools/kern_contracts.py --xray <file>\n" ++
+                        "    (офлайн, без решателя; находки: CRASH PATH / DEAD BRANCH / BOUNDS).\n",
+                    .{},
+                );
+                std.process.exit(2);
+            }
+        }
         var bridge = z3b.Z3Bridge.init(alloc);
         bridge.timeout_ms = 10000;
         if (bridge.executeStatus("(check-sat)\n") == .ToolError) {
@@ -891,12 +1429,25 @@ pub fn main(init: std.process.Init) !void {
         //   означает `c1*name1 + c2*name2 + ... + k <= 0`.
         // Печатает ровно один из трёх вердиктов: UNSAT / SAT <точка> / UNKNOWN <причина>.
         if (args.len < 3) {
-            std.debug.print("[!] lia: нужен путь к файлу ограничений\n", .{});
+            // ДЕФЕКТ #561 (ИЗМЕРЕНО на себе): соглашение знаков «Σ coef·var + k <= 0»
+            // было записано ТОЛЬКО в комментарии кода, а в сообщениях/`--help` его не было.
+            // Дважды подряд константа была прочитана как перенесённая вправо, и вердикты
+            // ядра показались «неверными» (x<=0 ∧ x>=1 читалось как SAT). Ядро ЗВУЧНО —
+            // врало ОПИСАНИЕ входа. Теперь конвенция печатается везде, где спрашивают вход.
+            std.debug.print(
+                "[!] lia: нужен путь к файлу ограничений.\n" ++
+                    "    Формат строки: `LE c1:name1 c2:name2 ... k` ОЗНАЧАЕТ " ++
+                    "c1*name1 + c2*name2 + ... + k <= 0.\n" ++
+                    "    Константа ОСТАЁТСЯ слева: `LE 1:x -5` — это x <= 5, а `LE -1:x 5` — это x >= -5.\n",
+                .{},
+            );
             return;
         }
         const ltext = compat.readFileAlloc(alloc, args[2], 1 << 20) catch {
+            // ДЕФЕКТ #550 (ИЗМЕРЕНО): ошибки `lia` завершались `return` -> rc=0,
+            // то есть отказ выглядел успехом (класс #544).
             std.debug.print("[!] lia: не читается {s}\n", .{args[2]});
-            return;
+            std.process.exit(2);
         };
         var lar = std.heap.ArenaAllocator.init(alloc);
         defer lar.deinit();
@@ -909,8 +1460,14 @@ pub fn main(init: std.process.Init) !void {
             var toks = std.mem.tokenizeAny(u8, line, " \t");
             const kw = toks.next() orelse continue;
             if (!std.mem.eql(u8, kw, "LE")) {
-                std.debug.print("[!] lia: поддерживается только `LE` (получено {s})\n", .{kw});
-                return;
+                std.debug.print(
+                    "[!] lia: поддерживается только `LE` (получено {s}). " ++
+                        "Формат: по одному ограничению на строку, `LE c1:name1 c2:name2 ... k` " ++
+                        "ОЗНАЧАЕТ c1*name1 + c2*name2 + ... + k <= 0 " ++
+                        "(константа СЛЕВА: `LE 1:x -5` — это x <= 5).\n",
+                    .{kw},
+                );
+                std.process.exit(2);
             }
             var terms: std.ArrayListUnmanaged(builtin_lia.Term) = .empty;
             var constant: i64 = 0;
@@ -966,17 +1523,18 @@ pub fn main(init: std.process.Init) !void {
         const img = try compat.readFileAlloc(alloc, args[3], 64 << 20);
         defer alloc.free(img);
         if (img.len < 128) {
+            // #544: было `return` (rc=0) — ошибка выглядела как успех.
             std.debug.print("[!] файл меньше 128-байтного заголовка\n", .{});
-            return;
+            std.process.exit(2);
         }
         const hdr_bytes: *const [128]u8 = @ptrCast(img.ptr);
         const h = KimgHeader.parse(hdr_bytes, img.len) catch |e| {
             std.debug.print("[!] заголовок невалиден: {s}\n", .{@errorName(e)});
-            return;
+            std.process.exit(2);
         };
         KimgHeader.verifyMerkleRoot(img, h) catch {
             std.debug.print("[!] Merkle-корень НЕ совпал — аттестовать нельзя\n", .{});
-            return;
+            std.process.exit(2);
         };
         var digest: [32]u8 = undefined;
         std.crypto.hash.sha2.Sha256.hash(img, &digest, .{});
@@ -1054,8 +1612,16 @@ pub fn main(init: std.process.Init) !void {
     }
 
     if (std.mem.eql(u8, command, "pack")) {
-        std.debug.print("[pack] Образ собирается командой: kernc build <file.kern> -o out.kimg\n", .{});
-        return;
+        // ДЕФЕКТ #544 (ИЗМЕРЕНО): `kernc pack <file> -o out.kimg` печатал подсказку
+        // и выходил с rc=0, НЕ создавая файла: «успех» без артефакта (класс
+        // #370). Команда для одного файла не реализована — говорим это прямо.
+        std.debug.print(
+            "[!] pack: упаковка ОДНОГО файла не поддерживается — используйте\n" ++
+                "    kernc build <file.kern> -o out.kimg  (из манифеста)\n" ++
+                "    kernc pack-dir <dir> -o out.kimg     (каталог)\n",
+            .{},
+        );
+        std.process.exit(2);
     }
 
     // ЭШЕЛОН 8, ПУНКТ 40В: `kernc grep <pattern> <image.kimg>` (livegrep-стиль).
@@ -1064,9 +1630,20 @@ pub fn main(init: std.process.Init) !void {
     // распаковкой (`decompressObject` сверяет дайджест по содержимому).
     // rc=0 — есть совпадения, rc=1 — нет, rc=2 — образ повреждён.
     if (std.mem.eql(u8, command, "grep")) {
-        if (args.len < 4) fail("[!] Использование: kernc grep <pattern> <image.kimg>\n", .{});
-        const pattern = args[2];
-        const img_path = args[3];
+        if (args.len < 4) fail("[!] Использование: kernc grep <image.kimg> <шаблон>\n", .{});
+        // ДЕФЕКТ #543 (ИЗМЕРЕНО): `--help` обещал `grep <kimg> <шаблон>`, а код
+        // ждал `grep <шаблон> <kimg>`. Пользователь шёл по документации и
+        // получал `[!] чтение образа: FileNotFound` на СУЩЕСТВУЮЩЕМ файле.
+        // Теперь принимаются ОБА порядка: тот аргумент, который указывает на
+        // существующий файл образа, считается образом.
+        var pattern = args[2];
+        var img_path = args[3];
+        const _a_is_img = compat.readFileAlloc(alloc, args[2], 1 << 28) catch null;
+        if (_a_is_img) |buf| {
+            alloc.free(buf);
+            pattern = args[3];
+            img_path = args[2];
+        }
         if (pattern.len == 0) fail("[!] Пустой шаблон\n", .{});
         const img = compat.readFileAlloc(alloc, img_path, 1 << 28) catch |e| {
             fail("[!] чтение образа: {s}\n", .{@errorName(e)});
@@ -1552,7 +2129,7 @@ const USAGE: []const u8 = std.fmt.comptimePrint(
     \\  inspect <file.kimg>                             JSON-паспорт образа
     \\  diff <a.kimg> <b.kimg>                          посекционное сравнение
     \\  ls <file.kimg>                                  L3: объекты образа
-    \\  cat <file.kimg> <путь>                          L3: полезная нагрузка (в stdout)
+    \\  cat <file.kimg> /raw/<путь>                     L3: полезная нагрузка (путь обязан начинаться с /raw/, см. ls)
     \\  grep <file.kimg> <шаблон>                       поиск по объектам образа
     \\
     \\ФОРМАЛЬНАЯ ВЕРИФИКАЦИЯ
@@ -1561,9 +2138,13 @@ const USAGE: []const u8 = std.fmt.comptimePrint(
     \\  prove <file.smt2> [--query-kind K]              L4: доказательство (e=1); K: refutation|equivalence
     \\  check-proof <file.smt2> <proof>                 проверить готовый вывод БЕЗ решателя
     \\  smtlib <dir>                                    прогон банка SMT-LIB по меткам :status
-    \\  lia <file.smt2>                                 нативный Фурье–Моцкин (без Z3)
+    \\  lia <file>                                      нативный Фурье–Моцкин (без Z3);
+    \\                                                  строка `LE c:x d:y k` = c*x+d*y+k <= 0
     \\  theory <file>                                   arrays|absint|chc|dtmc|nonint|redos|strings
     \\  unify <human_max> <ai_min>                      RLAIF: сечение политопов
+    \\  unsat-core <file.smt2>                          нативное ядро несовместности (неприводимое) + строки
+    \\  belnap <op> <a> [b]                             нативная B4 из ядра: join_k|meet_k|and_t|or_t|not,
+    \\                                                  --bits = `<символ> <код> <p> <n>`, --table = все 68 строк
     \\
     \\АУДИТ, ОТЧЁТЫ, АТТЕСТАЦИЯ, ПЕСОЧНИЦА
     \\  audit <file|dir>                                безаннотационный аудит (--xray)

@@ -1,0 +1,115 @@
+abi-check	PASS	
+abi-selftest	PASS	
+action-check	FAIL	make: *** [Makefile:420: action-check] Ошибка 1
+action-firewall-check	SKIP_NONREADONLY	пишущая команда: pip
+ai-traps-check	PASS	
+anti-cheat-check	SKIP_NONREADONLY	пишущая команда: pip
+arbitrage-check	SKIP_NONREADONLY	пишущая команда: pip
+arith-zig-ref-selftest	PASS	
+artifact-check	SKIP_NEEDS_ENV	make: *** [Makefile:842: artifact-check] Ошибка 1
+audit-delta-selftest	PASS	
+audit-repo-check	SKIP_NONREADONLY	пишущая команда: pip
+audits-mem-check	PASS	
+audits-mem-selftest	PASS	
+belnap-swarm-check	SKIP_NONREADONLY	пишущая команда: pip
+bounds-check	SKIP_NONREADONLY	пишущая команда: pip
+bug-hunt-check	SKIP_NONREADONLY	пишущая команда: pip
+c-abi-test	SKIP_NONREADONLY	пишущая команда: mkdir
+canfail-selftest	PASS	
+capability-map-check	FAIL	make: *** [Makefile:373: capability-map-check] Ошибка 1
+changelog-check	FAIL	make: *** [Makefile:1489: changelog-check] Ошибка 1
+charter-selftest	PASS	
+charter-text-check	PASS	
+citations-check	PASS	
+cli-help-parity-check	SKIP_NONREADONLY	пишущая команда: pip
+concolic-check	PASS	
+cwe-twins-check	PASS	
+determinism-check	PASS	
+double-spend-check	SKIP_NONREADONLY	пишущая команда: pip
+dst-check	PASS	
+ecosystem-check	SKIP_NEEDS_ENV	make: *** [Makefile:561: ecosystem-check] Ошибка 1
+evidence-freshness-selftest	PASS	
+evidence-trust-selftest	PASS	
+evm-lang-check	SKIP_NONREADONLY	пишущая команда: pip
+evm-proof-check	SKIP_NONREADONLY	пишущая команда: pip
+evo-fuzz-check	PASS	
+fd-check	PASS	
+ffi-bridge-check	SKIP_NONREADONLY	пишущая команда: pip
+flake-selftest	PASS	
+float-nan-check	SKIP_NONREADONLY	пишущая команда: pip
+foreign-verdicts-check	PASS	
+fuzz-corpus-check	SKIP_NONREADONLY	пишущая команда: pip
+gen-tests-check	SKIP_NONREADONLY	пишущая команда: pip
+hadamard-check	PASS	
+homeostatic-heal-check	PASS	
+hook-check	FAIL	make: *** [Makefile:709: hook-check] Ошибка 1
+html-canvas-check	SKIP_NONREADONLY	пишущая команда: pip
+inline-check	PASS	
+junit-selftest	PASS	
+kern-scan-check	PASS	
+kerna-check	FAIL	make: *** [Makefile:430: kerna-check] Ошибка 2
+kernx-polygon5-check	FAIL	make: *** [Makefile:596: kernx-polygon5-check] Ошибка 1
+kimg-grep-check	PASS	
+l5-duel-check	FAIL	make: *** [Makefile:589: l5-duel-check] Ошибка 1
+lang-semantics-selftest	PASS	
+lean-pin-check	PASS	
+lean-zig-bridge-selftest	PASS	
+license-header-check	PASS	
+license-header-selftest	PASS	
+llms-selftest	PASS	
+loop-check	SKIP_NONREADONLY	пишущая команда: pip
+mbpp-xray-check	TIMEOUT	>40s
+mcp-audit-check	SKIP_NONREADONLY	пишущая команда: pip
+metrics-guard-selftest	PASS	
+mutate-log-check	FAIL	make: *** [Makefile:380: mutate-log-check] Ошибка 1
+mutate-log-selftest	PASS	
+mutation-lock-check	PASS	
+mutation-lock-selftest	PASS	
+native-theories-file-check	PASS	
+native-zig-ast-check	PASS	
+noninterference-check	SKIP_NONREADONLY	пишущая команда: pip
+opt-diff-check	PASS	
+oracle-absint-check	SKIP_NONREADONLY	пишущая команда: pip
+oracle-chc-check	SKIP_NONREADONLY	пишущая команда: pip
+oracle-dtmc-check	SKIP_NONREADONLY	пишущая команда: pip
+oracle-noninterference-check	SKIP_NONREADONLY	пишущая команда: pip
+oracle-redos-check	SKIP_NONREADONLY	пишущая команда: pip
+oracle-string-check	SKIP_NONREADONLY	пишущая команда: pip
+parser-security-check	SKIP_NEEDS_ENV	make: *** [Makefile:1715: parser-security-check] Ошибка 1
+pcc-check	SKIP_NONREADONLY	пишущая команда: pip
+pcc-offline-check	PASS	
+perf-check	PASS	
+pilot-e2e-check	FAIL	make: *** [Makefile:414: pilot-e2e-check] Ошибка 2
+polyglot-7-check	SKIP_NONREADONLY	пишущая команда: pip
+presets-check	SKIP_NONREADONLY	пишущая команда: pip
+pricing-matrix-check	SKIP_NONREADONLY	пишущая команда: pip
+project-spec-check	PASS	
+proof-check	PASS	
+quixbugs-diff-check	PASS	
+rag-conflict-check	SKIP_NONREADONLY	пишущая команда: pip
+readme-link-check	PASS	
+real-cases-check	FAIL	make: *** [Makefile:1286: real-cases-check] Ошибка 1
+receipts-check	PASS	
+receipts-check-selftest	PASS	
+rlvr-oracle-check	SKIP_NONREADONLY	пишущая команда: pip
+sarif-check	SKIP_NONREADONLY	пишущая команда: pip
+secrets-check	PASS	
+simplify-check	SKIP_NONREADONLY	пишущая команда: pip
+smtlib-bench-check	TIMEOUT	>40s
+smtlib-proof-check	TIMEOUT	>40s
+spawn-check	FAIL	make: *** [Makefile:328: spawn-check] Ошибка 1
+spawn-selftest	PASS	
+sql-policy-check	SKIP_NONREADONLY	пишущая команда: pip
+state-inv-check	SKIP_NONREADONLY	пишущая команда: pip
+status-selftest	PASS	
+string-contracts-check	SKIP_NONREADONLY	пишущая команда: pip
+svcomp-witness-check	TIMEOUT	>40s
+svg-check	PASS	
+sync-check	FAIL	make: *** [Makefile:983: sync-check] Ошибка 1
+temp-isolation-selftest	PASS	
+trace-check	PASS	
+translation-val-check	PASS	
+trust-docs-check	PASS	
+xray-check	SKIP_NONREADONLY	пишущая команда: pip
+xray-overflow-check	PASS	
+zig-guard-check	PASS	

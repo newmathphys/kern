@@ -79,9 +79,9 @@ python3 tools/real_cases_check.py --selftest
 
 ## Факты реестра, с которыми эта страница согласована
 
-<!-- fact:core_tests -->460 тестов ядра · <!-- fact:next_tests -->53 тестов next ·
-<!-- fact:catalog -->491 каталог · <!-- fact:check_targets -->201 CHECK ·
-<!-- fact:canfail_cases -->246 кейса can-fail · <!-- fact:anchors -->205 якорей ·
-<!-- fact:registry_targets -->273 целей реестра ·
-<!-- fact:meta_targets -->54 мета · <!-- fact:lean_theorems -->147 теоремы Lean ·
+<!-- fact:core_tests -->606 тестов ядра · <!-- fact:next_tests -->53 тестов next ·
+<!-- fact:catalog -->637 каталог · <!-- fact:check_targets -->228 CHECK ·
+<!-- fact:canfail_cases -->275 кейса can-fail · <!-- fact:anchors -->228 якорей ·
+<!-- fact:registry_targets -->319 целей реестра ·
+<!-- fact:meta_targets -->68 мета · <!-- fact:lean_theorems -->147 теоремы Lean ·
 QuixBugs: <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff.

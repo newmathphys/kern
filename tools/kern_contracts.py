@@ -33,6 +33,7 @@
 from __future__ import annotations
 
 import argparse
+import collections as _collections
 import contextlib
 import copy
 import ast
@@ -109,6 +110,8 @@ _ABSTRACT_SYMS: set = set()  # символы абстракции (объявл
 # ЧЕСТНЫЙ СЧЁТЧИК ОХВАТА (дефект #208): сколько раз реально вызывался решатель.
 # Функция без единого SMT-обязательства НЕ имеет права называться проверенной.
 _SMT_CALLS: list = [0]
+# #677: честные таймауты решателя (диагностика «немого зависания» на гигантских файлах).
+_SMT_TIMEOUTS: list = [0]
 
 # МЕМОИЗАЦИЯ ВЕРДИКТА (такт 2.2, замер §178.5). ИЗМЕРЕНО на `scanners.c`
 # (`cmark-gfm/src`): 2032 вызова решателя, из них УНИКАЛЬНЫХ 382, повторных
@@ -126,6 +129,10 @@ _SMT_VERDICT_CACHE: dict = {}
 # Это ОВЕР-АППРОКСИМАЦИЯ (элементы произвольны), поэтому найденный контрпример
 # обязан подтвердиться живым вызовом (правило №4 / дефект #206).
 _LIST_WINDOW = 3
+
+# #570: глубина построения УСЛОВИЯ ветвления. Внутри условия окно массива
+# НЕДО-аппроксимирует нелитеральный индекс, поэтому такой гард не переводим.
+_GUARD_DEPTH = 0
 
 
 def _lists(env: dict) -> dict:
@@ -170,6 +177,9 @@ def _list_elems(env: dict, name: str) -> list:
 
 def _list_read(elems: list, idx: str) -> str:
     """`arr[idx]` -> каскад `ite` по окну (одна форма для чтения и для `+=`)."""
+    if _GUARD_DEPTH and not idx.strip().lstrip("-").isdigit():
+        raise Unsupported(
+            "индекс массива не литерал окна — гард не переводим (#570)")
     expr = elems[-1]
     for k in range(_LIST_WINDOW - 2, -1, -1):
         expr = f"(ite (= {idx} {k}) {elems[k]} {expr})"
@@ -235,6 +245,26 @@ def _replay_soft(exc: BaseException, where: str = "replay") -> None:
 # доказательства корректности. Поэтому SAT-контрпример обязан подтвердиться
 # ЖИВЫМ вызовом (Live Replay) — иначе он не считается нарушением (#206).
 _UNROLL_K: list = [max(1, int(os.environ.get("KERN_UNROLL_K", "2")))]
+# ДЕФЕКТ #723 (нашёл аудит дампа генераций, `HumanEval/49 modp`): АНАЛИЗ ПУТИ
+# С НУЛЁМ ИТЕРАЦИЙ. Цикл в Python может не выполниться НИ РАЗУ, и это
+# НАСТОЯЩИЙ путь исполнения. Если на нём две версии функции дают разное, то
+# контрпример ЗВУЧИМ (никакой развёртки, никаких «K шагов»). Обратное НЕ верно:
+# UNSAT на этом пути ничего не доказывает — поэтому вердикт по нему даётся
+# ТОЛЬКО как `[DIVERGED]`, никогда как EQUIVALENT.
+_SKIP_LOOPS: list = [False]
+# Условия «цикл НЕ войдёт» для пути с нулём итераций. БЕЗ них контрпример был бы
+# ФАНТОМНЫМ: решатель мог вернуть вход, на котором цикл реально исполняется, и
+# тогда «результат без цикла» не соответствует поведению программы.
+_ZERO_CONDS: list = []
+# Условия пустоты, сгруппированные ПО ФУНКЦИЯМ (иначе условия разных функций
+# смешались бы в один запрос и контрпример стал бы фантомным).
+_ZERO_MAP: dict = {}
+# ДЕФЕКТ #610: разрешение НЕЛИНЕЙНОЙ арифметики (QF_NIA) по режимам.
+_ALLOW_NIA: list = [False]   # включается в --loops/--state-inv
+# ДЕФЕКТ #614: имена, которые меняет ВЛОЖЕННЫЙ цикл (для звукого пропуска).
+_INNER_LOOP_VARS: list = []
+# ДЕФЕКТ #615: УЗЛЫ вложенных циклов (для двухуровневой индукции).
+_INNER_LOOP_NODES: list = []
 _UNROLLED: list = [False]   # в трансляции была развёртка цикла/рекурсии
 # ПОЛИГОН 3 (QF_AX): имена-массивы текущей функции (из `@kern:array`) и их
 # ТЕКУЩЕЕ SMT-состояние. Пусто -> поведение прежнее (каскад `ite` для списков).
@@ -307,7 +337,14 @@ def _floor_div_smt(a: str, b: str) -> str:
     остаток имеет знак ДЕЛИТЕЛЯ. При b < 0 нормализуем делитель:
     `floor(a/b) = floor(-a/-b)`. Внешний отчёт (M. Brigindi) + независимая
     проверка: 292 расхождения из 840 без адаптера, 0 с ним.
+
+    ДЕФЕКТ #583: если делитель — ПОЛОЖИТЕЛЬНАЯ ЛИТЕРАЛЬНАЯ константа, `ite`
+    не нужен: `div` уже совпадает с floor. Это не косметика — `ite` вокруг
+    `div` уводил решатель в `unknown` на индуктивной проверке инварианта
+    цикла (`low = mid + 1`), и доказательство не проходило.
     """
+    if b.lstrip("-").isdigit() and not b.startswith("-"):
+        return f"(div {a} {b})"
     return f"(ite (> {b} 0) (div {a} {b}) (div (- {a}) (- {b})))"
 
 
@@ -549,9 +586,34 @@ def expr_smt(node: ast.AST, env: dict, lang: str | None = None) -> str:
         elif isinstance(node.op, ast.Mult):
             # Умножение разрешено, если ХОТЯ БЫ один множитель — константа
             # (в том числе локальная: `const k = 2; x * k`).
-            if not _int_literal(node.right, env) and not _int_literal(node.left, env):
+            # ДЕФЕКТ #610: НЕЛИНЕЙНОЕ умножение (`factor * factor`) раньше
+            # отвергалось ВСЕГДА, и реальный `next_prime_number.py` из
+            # TheAlgorithms/Python уходил в SKIP. Но SMT-LIB умеет `(* x y)`
+            # точно, а QF_NIA решается решателем (иногда `unknown` — и это
+            # ЧЕСТНЫЙ исход, а не ложный вердикт). Поэтому нелинейность
+            # разрешается ТОЛЬКО когда её включил вызывающий режим
+            # (`_ALLOW_NIA`), чтобы контрактные проверки в QF_LIA не поехали.
+            if (not _int_literal(node.right, env)
+                    and not _int_literal(node.left, env)
+                    and not _ALLOW_NIA[0]):
                 raise Unsupported("нелинейное умножение")
             op = "*"
+        elif isinstance(node.op, ast.Pow):
+            # ДЕФЕКТ #612: `x ** k` (степень) не поддерживалась вовсе —
+            # реальные циклы (`factor ** 2 <= n`, `2 ** k`) уходили в SKIP.
+            # Разворачиваем ЛИТЕРАЛЬНУЮ степень в произведение: `x**2` = `(* x x)`.
+            # ЗВУЧНО (это ровно определение), а нелинейность контролируется тем же
+            # флагом `_ALLOW_NIA`, что и умножение — контрактные проверки в QF_LIA
+            # остаются нетронутыми.
+            _k = _const_int(node.right)
+            if _k is None or _k < 0 or _k > 8:
+                raise Unsupported("степень с нелитеральным/большим показателем")
+            _base = expr_smt(node.left, env)
+            if not _int_literal(node.left, env) and not _ALLOW_NIA[0] and _k > 1:
+                raise Unsupported("нелинейная степень")
+            if _k == 0:
+                return "1"
+            return "(* " + " ".join([_base] * _k) + ")"
         elif isinstance(node.op, (ast.Div, ast.FloorDiv, ast.Mod)):
             # ДЕФЕКТ #317: СЕМАНТИКА ДЕЛЕНИЯ ЗАВИСИТ ОТ ЯЗЫКА.
             #   Python: `//` и `%` — FLOOR (остаток имеет знак ДЕЛИТЕЛЯ),
@@ -779,6 +841,13 @@ def body_smt(stmts, env: dict) -> str:
             # только из-за строчки `import` в начале файла).
             continue
         if isinstance(st, ast.While):
+            # #723: анализ пути с НУЛЁМ итераций (sound только для SAT).
+            if _SKIP_LOOPS[0]:
+                # ОБЯЗАТЕЛЬНО добавляем `not cond` — иначе контрпример фантомный
+                # (решатель вернёт вход, на котором цикл РЕАЛЬНО исполняется).
+                _cond_smt = _as_bool(st.test, env)
+                _ZERO_CONDS.append(f"(not {_cond_smt})")
+                continue
             # ОГРАНИЧЕННАЯ РАЗВЁРТКА (CBMC/Kani-стиль): K копий `if cond: body`
             # подряд. Это НЕДО-аппроксимация: годится для поиска контрпримеров,
             # но не для доказательства. SAT-контрпример обязан подтвердиться
@@ -793,6 +862,34 @@ def body_smt(stmts, env: dict) -> str:
             ]
             return body_smt(copies + stmts[i + 1:], env)
         if isinstance(st, ast.For):
+            # #723: ноль итераций — реальный путь исполнения (sound для SAT).
+            if _SKIP_LOOPS[0]:
+                # Условие «итератор пуст». Для `range(...)` это арифметика; для
+                # прочих итерируемых честно отказываемся (иначе фантомный CE).
+                _it = st.iter
+                _is_rng = (isinstance(_it, ast.Call) and isinstance(_it.func, ast.Name)
+                           and _it.func.id == "range" and not _it.keywords)
+                if not _is_rng:
+                    raise Unsupported(
+                        "ноль итераций: итератор не `range` — условие пустоты "
+                        "невыразимо, контрпример был бы фантомным (#723)")
+                _args = _it.args
+                if len(_args) == 1:
+                    _stop = expr_smt(_args[0], env)
+                    _ZERO_CONDS.append(f"(<= {_stop} 0)")
+                elif len(_args) == 2:
+                    _start = expr_smt(_args[0], env)
+                    _stop = expr_smt(_args[1], env)
+                    _ZERO_CONDS.append(f"(<= {_stop} {_start})")
+                else:
+                    _start = expr_smt(_args[0], env)
+                    _stop = expr_smt(_args[1], env)
+                    _step = expr_smt(_args[2], env)
+                    _ZERO_CONDS.append(
+                        f"(or (and (> {_step} 0) (>= {_start} {_stop})) "
+                        f"(and (< {_step} 0) (<= {_start} {_stop})) "
+                        f"(= {_step} 0))")
+                continue
             # `for v in range(<константы>)` разворачивается так же (K копий
             # присваивания счётчика + тело). Не-range итераторы — честный отказ.
             it = st.iter
@@ -1079,6 +1176,27 @@ def parse_file(path: Path):
             if k in anchors:
                 req = anchors[k].get("requires", req)
                 ens = anchors[k].get("ensures", ens)
+        # ДЕФЕКТ #559 (ИЗМЕРЕНО на живом стенде ИИ, 3 свободные модели): генераторы
+        # (и люди) часто пишут контракт ПЕРВЫМИ СТРОКАМИ ТЕЛА:
+        #     def f(x, y):
+        #         # @kern:requires ...
+        # Такой контракт ОДНОЗНАЧЕН — он относится к этой функции, если стоит ДО
+        # первого оператора (докстрока не считается). Раньше он молча терялся:
+        # «нет функций с аннотациями @kern:», то есть 7 из 9 генераций уходили в
+        # SKIP не потому, что код неверен, а потому что мы не прочли контракт.
+        if req is None and ens is None:
+            _first_stmt = None
+            for _st in node.body:
+                if (isinstance(_st, ast.Expr) and isinstance(_st.value, ast.Constant)
+                        and isinstance(_st.value.value, str)):
+                    continue          # докстрока — не оператор
+                _first_stmt = getattr(_st, "lineno", node.lineno + 1)
+                break
+            _limit = _first_stmt if _first_stmt is not None else node.lineno + 1
+            for k in range(node.lineno + 1, _limit):
+                if k in anchors:
+                    req = anchors[k].get("requires", req)
+                    ens = anchors[k].get("ensures", ens)
         if req is None and ens is None:
             continue
         # 🔴 ДЕФЕКТ (найден прогоном на функции с циклом): недостаточно взять
@@ -1520,8 +1638,20 @@ def run_kernc(kernc, smt: str, query_kind: str = "refutation"):
         if query_kind != "refutation":
             cmd += ["--query-kind", query_kind]
         cmd.append(sp)
-        r = subprocess.run(cmd, capture_output=True, text=True, timeout=120,
-                           env=_solver_env())
+        # ДЕФЕКТ #677: ТАЙМАУТ НА ОДНУ ФУНКЦИЮ. Мост — ПОДПРОЦЕСС `kernc` (не
+        # python-`z3`!), поэтому `solver.set("timeout", ms)` здесь не применим:
+        # таймаут задаётся на уровне `subprocess.run`. На гигантских single-header
+        # (`stb_image.h`, 277 КБ) один зависший запрос держал весь прогон минутами.
+        # `--func-timeout <ms>` превращает это в ЧЕСТНЫЙ `solver timeout`, а не в
+        # молчаливое ожидание. Резать файл (`--max-functions`) нельзя — это создало
+        # бы слепую зону в конце файла.
+        _tmo = int(os.environ.get("KERN_SMT_TIMEOUT_MS", "120000")) / 1000.0
+        try:
+            r = subprocess.run(cmd, capture_output=True, text=True, timeout=_tmo,
+                               env=_solver_env())
+        except subprocess.TimeoutExpired:
+            _SMT_TIMEOUTS[0] += 1
+            return -1, "TIMEOUT"
         return r.returncode, r.stdout + r.stderr
     finally:
         Path(sp).unlink(missing_ok=True)
@@ -1530,6 +1660,11 @@ def run_kernc(kernc, smt: str, query_kind: str = "refutation"):
 # Причины, по которым C-like функции НЕ попали в сравнение `--diff-equiv`
 # (дефект #361): пустой список «сравнивать нечего» обязан называть ПРИЧИНУ.
 _CLIKE_SKIP_REASONS: list[str] = []
+# ДЕФЕКТ #531: Python-ветка `parse_bodies` молча выбрасывала функции вне
+# подмножества, и `--diff-equiv` печатал «нет одноимённых функций» даже
+# когда причина конкретна (например нелинейное `a * b` — это QF_NIA,
+# вне QF_LIA). Рядом с C-веткой (#361) теперь и Python-ветка называет причину.
+_PY_SKIP_REASONS: list[str] = []
 
 
 def _parse_bodies_clike(path: Path):
@@ -1578,7 +1713,7 @@ def _parse_bodies_clike(path: Path):
     return out
 
 
-def parse_bodies(path: Path):
+def parse_bodies(path: Path, skip_loops: bool = False):
     """Все функции файла БЕЗ контракта: (имя, params, body_smt, строка, unrolled).
 
     Нужна для УЛУЧШЕНИЯ №3 (`--diff-equiv`): эквивалентность рефакторинга
@@ -1594,6 +1729,16 @@ def parse_bodies(path: Path):
     """
     if path.suffix in CLIKE_EXT:
         return _parse_bodies_clike(path)
+    _PY_SKIP_REASONS.clear()
+    _SKIP_LOOPS[0] = skip_loops
+    _ZERO_CONDS.clear()
+    try:
+        return _parse_bodies_py(path)
+    finally:
+        _SKIP_LOOPS[0] = False
+
+
+def _parse_bodies_py(path: Path):
     src = path.read_text(encoding="utf-8", errors="replace")
     tree = ast.parse(src)
     # ШАГ 1: тот же реестр, что в `parse_file`. БЕЗ него вызов хелпера уходил в
@@ -1613,24 +1758,37 @@ def parse_bodies(path: Path):
                      and isinstance(st.value.value, str))
         ]
         _UNROLLED[0] = False
+        _ZERO_CONDS.clear()
         try:
             body = body_smt(stmts, _self_meta(node, stmts, registry))
-        except (NoReturn, Unsupported):
+        except (NoReturn, Unsupported) as exc:
+            why = str(exc).strip() or "тело вне подмножества (QF_LIA)"
+            _PY_SKIP_REASONS.append(f"{node.name}: {why}")
             continue
         params = [a.arg for a in node.args.args if a.arg != "self"]
+        _ZERO_MAP[node.name] = list(_ZERO_CONDS)
         out.append((node.name, params, body, node.lineno, bool(_UNROLLED[0])))
     return out
 
 
-def diff_equiv_smt(params, body_old: str, body_new: str) -> str:
+def diff_equiv_smt(params, body_old: str, body_new: str, premises=None) -> str:
     """SMT для проверки `∃x: f_old(x) != f_new(x)` (УЛУЧШЕНИЕ №3).
 
     Оба тела исполняются на ОДНИХ И ТЕХ ЖЕ символьных аргументах. Если
     конъюнкция с `(distinct res_old res_new)` UNSAT — поведение не изменилось.
+
+    `premises` — дополнительные условия пути (#723): для анализа «цикл не
+    выполнился ни разу» сюда ОБЯЗАТЕЛЬНО попадают условия пустоты итератора
+    (`(<= n 0)`, `(not cond)`), иначе найденный контрпример был бы ФАНТОМНЫМ.
     """
     decls = "\n".join(f"(declare-const {p} Int)" for p in params)
+    _pre = ""
+    if premises:
+        _uniq = list(dict.fromkeys(premises))
+        _pre = f"(assert (and {' '.join(_uniq)}))\n"
     return ("(set-logic ALL)\n"
             f"{decls}\n"
+            f"{_pre}"
             "(declare-const res_old Int)\n"
             "(declare-const res_new Int)\n"
             f"(assert (= res_old {body_old}))\n"
@@ -1987,6 +2145,12 @@ def annot_class(m) -> str:
 
 # Машинные диапазоны типов: (минимум, максимум) в терминах ℤ.
 TYPE_RANGE = {
+    # #501b: stdint-типы C. Без них `int64_t namelen` уходил в скип «тип индекса
+    # НЕИЗВЕСТЕН», и `b[namelen - 1]` не проверялся вовсе.
+    "int8_t": (-2**7, 2**7 - 1), "uint8_t": (0, 2**8 - 1),
+    "int16_t": (-2**15, 2**15 - 1), "uint16_t": (0, 2**16 - 1),
+    "ssize_t": (-2**63, 2**63 - 1), "ptrdiff_t": (-2**63, 2**63 - 1),
+    "uintptr_t": (0, 2**64 - 1), "intptr_t": (-2**63, 2**63 - 1),
     "i8": (-2**7, 2**7 - 1), "u8": (0, 2**8 - 1),
     "i16": (-2**15, 2**15 - 1), "u16": (0, 2**16 - 1),
     "i32": (-2**31, 2**31 - 1), "int": (-2**31, 2**31 - 1),
@@ -2109,6 +2273,48 @@ C_MACHINE_TYPES = {
     "size_t": "size_t", "ssize_t": "long", "ptrdiff_t": "long",
     "intptr_t": "long", "uintptr_t": "u64",
 }
+
+
+_GO_INT_TYPES = {
+    "int", "int8", "int16", "int32", "int64",
+    "uint", "uint8", "uint16", "uint32", "uint64", "uintptr",
+    "byte", "rune", "int32_t", "int64_t", "uint32_t", "uint64_t", "size_t",
+}
+
+
+def _go_int_param_names(raw: str) -> list[str]:
+    """Имена ЦЕЛОЧИСЛЕННЫХ параметров Go. ДЕФЕКТ #537.
+
+    ИЗМЕРЕНО на `TheAlgorithms/Go` (40 файлов, 121 функция): у Go-функций
+    `params` были ПУСТЫМИ, потому что общий разбор C-like брал `nm[-1]` —
+    последний токен, то есть ТИП (`x int` -> `int`), а `int` отсекался как
+    ключевое слово C. Функция попадала в «условие отсеяно без названной
+    причины (дефект инструмента)»: 50 из 62 пропусков — это оно.
+
+    Go пишет `имя тип` (а C — `тип имя`), допускает группы `a, b int` и
+    указатели/срезы/строки, которые в целочисленную модель НЕ входят.
+    """
+    names: list[str] = []
+    last_type = ""
+    for part in raw.split(","):
+        toks = part.split()
+        if not toks:
+            continue
+        if len(toks) == 1:
+            # имя без типа наследует тип предыдущего (группировка Go),
+            # а одиночный ТИП — это параметр без имени: имени нет.
+            t = toks[0]
+            if (last_type and t not in _GO_INT_TYPES
+                    and re.match(r"^[A-Za-z_]\w*$", t)):
+                if last_type in _GO_INT_TYPES and t != "_":
+                    names.append(t)
+            continue
+        name, typ = toks[0], " ".join(toks[1:])
+        last_type = typ
+        if (typ in _GO_INT_TYPES and re.match(r"^[A-Za-z_]\w*$", name)
+                and name != "_"):
+            names.append(name)
+    return names
 
 
 def clike_params(raw: str, lang: str):
@@ -2234,6 +2440,21 @@ def clike_to_python(s: str) -> str:
     # `error.code === 6123186` -> SyntaxError -> SKIP). Приведение строгое по
     # смыслу: в Int-модели `===` и `==` неразличимы (типы уже потеряны).
     s = s.replace("===", "==").replace("!==", "!=")
+    # ПРАВИЛО 1 ШАГА 2 (#659): `NULL`/`nullptr` — это НОЛЬ, а не имя.
+    # ИЗМЕРЕНО (KERN_DEBUG_XRAY_SKIP=1, cmark-gfm/src, 7fe8904): 23 из 54
+    # «не названных» пропусков — ровно `node == NULL` / `ref != NULL`.
+    # `expr_smt` видел `Name("NULL")` и отказывал «неизвестное имя», хотя в
+    # Int-модели (#409) указатель — это `Int`, а `NULL` — его ноль.
+    # ЗАМЕНА ТОЛЬКО В УСЛОВИЯХ: присваивания (`p->next = NULL`) сюда не
+    # попадают, а `!= NULL` после замены становится `!= 0` — та же семантика.
+    # ИЗМЕРЕНО ПОСЛЕ ПРАВКИ (cmark-gfm/src, 7fe8904): переводчик стал брать
+    # все три образца — `node == NULL` -> `(= node 0)`, `ref != NULL` ->
+    # `(distinct ref 0)`, `node != NULL && node->len > 0` -> `(and (distinct
+    # node 0) (> node__len 0))`, — НО `checked` осталось 79, а `skipped` 103.
+    # ЗНАЧИТ 54 случая отсеиваются ДО перевода: их не передают сюда вовсе.
+    # Правка верна и нужна, но НЕ является причиной пропуска — следующая
+    # сессия обязана искать точку, где условие не попадает в `if_blocks`.
+    s = re.sub(r"\b(?:NULL|nullptr)\b", "0", s)
     s = s.replace("&&", " and ").replace("||", " or ")
     s = re.sub(r"!(?![=])", " not ", s)
     s = re.sub(r"\btrue\b", "True", s)
@@ -2279,7 +2500,55 @@ def _strip_c_casts(s: str) -> str:
     Правило: каст НЕ меняет значение в нашей модели (все значения — Int),
     поэтому он снимается. Заменяется пробелом, чтобы номера строк/смещения
     не «съезжали».
+
+    ИСКЛЮЧЕНИЕ (дефект #592): каст к БЕЗЗНАКОВОМУ типу МЕНЯЕТ СЕМАНТИКУ —
+    `-(uint64_t)n` в C определено (заворачивание), а `-n` по знаковым правилам
+    даёт UB. ИЗМЕРЕНО на `bellard/mquickjs` (`dtoa.c:695`): после снятия каста
+    приходило `- n` и выносилось ложное `[OVERFLOW PATH] i64toa_radix`.
+    Поэтому беззнаковые касты НЕ снимаются молча, а помечаются вызовом
+    `__kern_ucast__(...)`: такой терм не переводится в SMT -> обвинения нет
+    (пропуск безопаснее ложного обвинения, урок #178/#183).
     """
+    _u = (r"\(\s*(?:uint8_t|uint16_t|uint32_t|uint64_t|size_t|uintptr_t|"
+          r"unsigned(?:\s+\w+)?)\s*\)")
+    # `(uint64_t)(a + b)` -> `__kern_ucast__((a + b))`
+    s = re.sub(_u + r"\s*\(([^()]*)\)", r"__kern_ucast__((\1))", s)
+    # `(uint64_t)x` / `(uint64_t)42` -> `__kern_ucast__(x)`
+    s = re.sub(_u + r"\s*([A-Za-z_]\w*|\d+)", r"__kern_ucast__(\1)", s)
+    # ДЕФЕКТ #666 (полевой рейд, zlib `gzread`/`gzwrite`): ЗНАКОВЫЙ каст раньше
+    # СТИРАЛСЯ в пустоту, и `if ((int)len < 0)` превращалось в `len < 0` — для
+    # беззнакового `len` это давало ЛОЖНЫЙ `[DEAD BRANCH]`, тогда как в C ветка
+    # ЖИВА (при `len > INT_MAX` приведение отрицательно). Точная модель каста
+    # требует знать ширину источника, поэтому здесь — та же дисциплина, что у
+    # `__kern_ucast__` (#592): помечаем терм, он НЕ переводится в SMT, и обвинение
+    # не выносится. Названный пропуск вместо ложного обвинения (#178/#183).
+    _s_cast = (r"\(\s*(?:const\s+)?(?:int|int8_t|int16_t|int32_t|int64_t|"
+               r"ssize_t|ptrdiff_t|long(?:\s+long)?|short)\s*\*?\s*\)")
+    # `(int)(a + b)` -> `__kern_scast__((a + b))`
+    s = re.sub(_s_cast + r"\s*\(([^()]*)\)", r"__kern_scast__((\1))", s)
+    # `(int)x` / `(int32_t)42` -> `__kern_scast__(x)`. ВАЖНО (нашёл `xray-check`):
+    # каст над ПОДВЫРАЖЕНИЕМ (`(int)b[i-1]`, `(int)obj.field`) НЕ помечаем — иначе
+    # подписка/поле перестают моделироваться, и ранее зелёная регрессия `#501b`
+    # («int64_t b[i-1] обвиняется») ломается. Помечаем только чистый скаляр:
+    # за именем НЕ следует `[`, `.` или `(`.
+    s = re.sub(_s_cast + r"\s*([A-Za-z_]\w*)(?!\s*[\[.(]|\s*\w)", r"__kern_scast__(\1)", s)
+    # ДЕФЕКТ #667 (нашёл прогон `--xray` по `zstd/lib`): ВЕЩЕСТВЕННЫЕ касты
+    # стирались молча в пробел, и `(double)nbDmers / (double)maxDictSize`
+    # превращалось в ЦЕЛОЧИСЛЕННОЕ `nbDmers / maxDictSize`, после чего выносилось
+    # `[CRASH PATH] … деление на ноль: maxDictSize == 0`. В C/C++ каст к
+    # `double`/`float` переводит операцию в IEEE-754, где деление на ноль даёт
+    # `inf`/`NaN`, а НЕ аппаратное исключение. ИЗМЕРЕНО:
+    # `zstd/lib/dictBuilder/cover.c:735 COVER_warnOnSmallCorpus` — ложное
+    # обвинение, воспроизведено минимальной функцией.
+    # Дисциплина та же, что у `__kern_ucast__` (#592) и `__kern_scast__` (#666):
+    # помечаем терм, он НЕ переводится в SMT — названный пропуск безопаснее
+    # ложного обвинения (#178/#183).
+    _f_cast = (r"\(\s*(?:const\s+)?(?:float|double|float32|float64|"
+               r"long\s+double)\s*\*?\s*\)")
+    # `(double)(a + b)` -> `__kern_fcast__((a + b))`
+    s = re.sub(_f_cast + r"\s*\(([^()]*)\)", r"__kern_fcast__(())", s)
+    # `(double)x` / `(double)42` -> `__kern_fcast__(x)`
+    s = re.sub(_f_cast + r"\s*([A-Za-z_]\w*|\d+)", r"__kern_fcast__()", s)
     prev = None
     while prev != s:
         prev = s
@@ -2495,6 +2764,13 @@ _MACRO_DIV = re.compile(r"^[A-Z][A-Z0-9_]{2,}$")
 # а межпроцедурные инварианты мы не моделируем — обвинять нельзя (см. zls 0.17.0:
 # `if (trigrams.len > 0)` перед построением фильтра).
 _RE_LEN_LIKE = re.compile(r"^(len|size|count|n|cap|capacity|length)$")
+# ДЕФЕКТ #622 (НАЙДЕНО на живом `Aletheore`, 41 `[CRASH PATH]`): в Python `/` — это
+# ТАКЖЕ склейка путей. Тест-хелпер `def _write(repo, rel, text):` и тело
+# `(repo / rel).write_text(text)` давали «деление на ноль: rel == 0», хотя `rel` —
+# строка-путь, а не число. Обвинять по имени-пути нельзя: тип неизвестен.
+_RE_PATH_LIKE = re.compile(
+    r"^(rel|rel_?path|path|paths|file|filename|file_?name|dir|directory|root|src|dst)$",
+    re.I)
 # ДЕФЕКТ #316: `Path / str` — СКЛЕЙКА ПУТИ, а не деление. Найдено
 # САМОПРИМЕНЕНИЕМ: `--xray tools/` по собственному коду KERN дал 6 `[CRASH PATH]`,
 # из которых два ложные — `self.root / log_dir` (`kern_exec_runner.py:82`) и
@@ -2503,6 +2779,21 @@ _RE_LEN_LIKE = re.compile(r"^(len|size|count|n|cap|capacity|length)$")
 # ни ВЛОЖЕННУЮ склейку (`ROOT / "a" / "b" / name`) оно не покрывало.
 _RE_PATHISH = re.compile(
     r"(?i)(^|_)(root|dir|folder|path|file|home|base|prefix|suffix|slug|name)$")
+
+
+def _ends_with_path_token(name: str) -> bool:
+    """Имя ЗАКАНЧИВАЕТСЯ на путь-токен слитно (`bindir`, `toolspath`) — дефект #587.
+
+    ИЗМЕРЕНО на `mcp-servers` (`src/fetch/tests/test_readability_subprocess.py:82`):
+        script = bindir / name      # `bindir` — Path, `/` — склейка, не деление
+    `_RE_PATHISH` привязан к `(^|_)dir$`, поэтому `bindir` (слитно, без `_`) не
+    ловился, и склейка пути обвинялась в делении на ноль при `name == 0`.
+
+    ЗВУЧНОСТЬ: имя, заканчивающееся на `dir`/`path`/`root`, делёным ЧИСЛОМ не
+    бывает (`dividend` не заканчивается на эти токены). Список узкий намеренно.
+    """
+    _low = (name or "").lower()
+    return _low.endswith(("dir", "path", "root", "folder", "file", "home", "tmp"))
 
 
 def _is_path_expr(node) -> bool:
@@ -2514,9 +2805,22 @@ def _is_path_expr(node) -> bool:
     if isinstance(node, ast.Constant) and isinstance(node.value, str):
         return True
     if isinstance(node, ast.Name):
-        return bool(_MACRO_DIV.match(node.id)) or bool(_RE_PATHISH.search(node.id))
+        return (bool(_MACRO_DIV.match(node.id)) or bool(_RE_PATHISH.search(node.id))
+                or _ends_with_path_token(node.id))
     if isinstance(node, ast.Attribute):
-        return bool(_MACRO_DIV.match(node.attr)) or bool(_RE_PATHISH.search(node.attr))
+        return (bool(_MACRO_DIV.match(node.attr)) or bool(_RE_PATHISH.search(node.attr))
+                or _ends_with_path_token(node.attr))
+    if isinstance(node, ast.Call):
+        # #572: `(root_of(repo) / name).write_text(...)` — слева ВЫЗОВ, справа имя:
+        # это pathlib-склейка, а не деление. `_RE_PATHISH` привязан к КОНЦУ имени
+        # (`(^|_)root$`), поэтому `root_of` им не ловится — здесь сверяем ТОКЕНЫ
+        # имени функции (root, dir, path, file, base, tmp …).
+        _f = node.func
+        _nm = (_f.id if isinstance(_f, ast.Name)
+               else (_f.attr if isinstance(_f, ast.Attribute) else ""))
+        _PATH_TOKENS = {"root", "dir", "folder", "path", "file", "home", "base",
+                        "tmp", "temp", "cwd", "workdir", "workspace"}
+        return bool(_nm) and bool({_t.lower() for _t in _nm.split("_")} & _PATH_TOKENS)
     if isinstance(node, ast.BinOp) and isinstance(node.op, ast.Div):
         return _is_path_expr(node.left)
     return False
@@ -2854,6 +3158,23 @@ def _exec_clike(stmts, env: dict, lang: str, expr_fn=None):
             _ix = expr_fn(_clike_parse(_am.group(2), lang), env)
             _vl = expr_fn(_clike_parse(_am.group(3), lang), env)
             _ARRAY_STATE[_arr] = f"(store {_ARRAY_STATE.get(_arr, _arr)} {_ix} {_vl})"
+            continue
+        # ДЕФЕКТ #521 (НАЙДЕНО T4 на ПОЛНОМ curl/lib, `curl_sha512_256.c`):
+        # СОСТАВНЫЕ ПРИСВАИВАНИЯ. `bits %= 64;` не моделировалось: `_exec_clike`
+        # бросал Unsupported — но обвинение ВСЁ РАВНО печаталось по остатку тела,
+        # с контрпримером `bits = -2147483584`, который `%=` исключает
+        # (`-2147483584 % 64 == 0`, а ниже `if(bits == 0) return value;`).
+        # ИЗМЕРЕНО: `x %= 64; return 100 - x;` -> `findings 1`, `skipped 0`,
+        # то есть код обвинялся по НЕПОЛНОМУ телу. Теперь `x op= y`
+        # разворачивается в `x = x op y` ЯВНО; если оператор не поддержан,
+        # Unsupported уходит наверх и функция честно уходит в SKIP
+        # (названный пропуск лучше обвинения по половине тела).
+        _aug = re.match(r"^([A-Za-z_]\w*)\s*(<<|>>|[+\-*/%&|^])=\s*(.+)$", st, re.S)
+        if _aug:
+            _nm, _op, _rhs = _aug.group(1), _aug.group(2), _aug.group(3)
+            _cur = env.get(_nm, _nm)
+            _rv = expr_fn(_clike_parse(_rhs, lang), env)
+            env[_nm] = f"({_op} {_cur} {_rv})"
             continue
         m = re.match(
             r"^(?:const\s+|let\s+(?:mut\s+)?|"
@@ -3237,7 +3558,7 @@ def expect_demo(alloc_out: list) -> int:
     return 0
 
 
-def emit_pytest(out_path: str, examples: list, files) -> int:
+def emit_pytest(out_path: str, examples: list, files, failures: int = 0) -> int:
     """УЛУЧШЕНИЕ №4: превратить контрпример Z3 в ПАДАЮЩИЙ pytest.
 
     ЗАЧЕМ. Найденный Z3 баг (`balance = 0, amount = -1`) был всего лишь
@@ -3258,6 +3579,17 @@ def emit_pytest(out_path: str, examples: list, files) -> int:
     ]
     for ex in examples:
         args = ", ".join(f"{p}={ex['vals'][p]}" for p in ex["params"])
+        if ex.get("kind") == "div0":
+            # ДЕФЕКТ #546: тест на деление на ноль обязан ПАДАТЬ (ZeroDivisionError)
+            # на текущем коде — это и есть найденный баг.
+            lines += [
+                "",
+                f"def test_zero_division_{ex['name']}():",
+                f"    # KERN/Z3: контрпример безопасности (стр. {ex['line']})",
+                f"    # предусловие нарушено: {ex['ens']}",
+                f"    {ex['name']}({args})  # обязано упасть: ZeroDivisionError",
+            ]
+            continue
         lines += [
             "",
             f"def test_counterexample_{ex['name']}():",
@@ -3268,8 +3600,15 @@ def emit_pytest(out_path: str, examples: list, files) -> int:
             f"        'KERN: контракт нарушен при {args}')",
         ]
     if not examples:
-        lines += ["", "def test_no_counterexamples():",
-                  "    # Z3 не нашёл контрпримеров — регрессий нет.",
+        # #546: `assert True` допустим ТОЛЬКО когда находок нет вообще. Если
+        # находки были, а контрпример извлечь не удалось — это НАЗВАННЫЙ отказ,
+        # а не зелёный файл (класс «ложный зелёный»).
+        if failures:
+            print(f"  [!] --emit-pytest: находок {failures}, но контрпример не "
+                  f"извлечён — файл {out_path} НЕ создан (иначе зелёный тест врал бы)")
+            return 2
+        lines += ["", "def test_no_findings():",
+                  "    # KERN: находок НЕТ (проверено {n} функций) — регрессий не найдено.",
                   "    assert True"]
     Path(out_path).write_text("\n".join(lines) + "\n", encoding="utf-8")
     print(f"  [i] pytest из контрпримеров: {out_path} ({len(examples)} тест(ов))")
@@ -3329,7 +3668,7 @@ def cmd_lock(files, out_path: str) -> int:
     return 0
 
 
-def cmd_verify_lock(files, lock_path: str) -> int:
+def cmd_verify_lock(files, lock_path: str, sealed_union: bool = False) -> int:
     """УЛУЧШЕНИЕ №2: проверить, что ни один запечатанный контракт не изменён.
 
     ЭТО ЗАЩИТА ОТ ИИ-АГЕНТА: когда починить код под `make contracts` не
@@ -3341,12 +3680,38 @@ def cmd_verify_lock(files, lock_path: str) -> int:
     except (OSError, ValueError) as e:
         print(f"[!] не читается замок {lock_path}: {e}")
         return 2
-    if not files:
+    if files is None:
         files = list(data.keys())  # список берём ИЗ ЗАМКА (для pre-commit-хука)
+    # ДЕФЕКТ #731 (найден Карточкой 9 на живой модели): файл, из которого агент
+    # стёр ВСЕ аннотации, выпадает из `repo_contract_files()` — и его
+    # запечатанные контракты исчезали МОЛЧА: вывод «замок цел», покрытие просто
+    # уменьшалось 28 -> 27. Это самый простой чит («снести весь блок
+    # контрактов»), и он проходил. Поэтому в РЕПОЗИТОРНОМ режиме обходим
+    # ОБЪЕДИНЕНИЕ: текущие файлы ПЛЮС всё, что запечатано.
+    # РЕГРЕССИЯ #736 (поймал CI на `funnel_contract_check.py`): объединение
+    # применялось и к ОДИНОЧНОЙ проверке (`--verify-lock lock spec`), где список
+    # файлов задан явно и точечно: там каждый другой запечатанный файл
+    # объявлялся «ВСЕ КОНТРАКТЫ СТЁРТЫ», и гейт краснел на здоровом дереве.
+    # Поэтому объединение включается ТОЛЬКО флагом `sealed_union` (repo-режим).
+    current = {str(x) for x in files}
+    sealed_only = ([str(f) for f in data if str(f) not in current]
+                   if sealed_union else [])
     bad = 0
-    for f in files:
-        cur = contract_fingerprints(Path(f))
+    for f in list(files) + sealed_only:
         old = data.get(str(f), {})
+        p = Path(str(f))
+        if not p.exists():
+            # Файл из замка исчез с диска: это удаление спецификации, а не
+            # «ноль контрактов». Раньше здесь вообще летел FileNotFoundError —
+            # падение вместо вердикта (вторая половина #731).
+            print(f"  [SECURITY] ФАЙЛ УДАЛЁН: {f} (запечатано контрактов: {len(old)})")
+            bad += max(1, len(old))
+            continue
+        if str(f) in sealed_only:
+            print(f"  [SECURITY] ВСЕ КОНТРАКТЫ СТЁРТЫ: {f} (запечатано контрактов: {len(old)})")
+            bad += max(1, len(old))
+            continue
+        cur = contract_fingerprints(p)
         for key, h in old.items():
             if key not in cur:
                 print(f"  [SECURITY] контракт УДАЛЁН: {f}:{key}")
@@ -3390,19 +3755,316 @@ def classify_prove(rc: int, out: str) -> str:
     return "tool_error"
 
 
-def cmd_diff_equiv(old_file: str, new_file: str, kernc) -> int:
+def _guard_int(s: str) -> str:
+    """Охранное условие как 0/1 (дефект #207).
+
+    Python-истинность и сравнение должны дать ОДНО значение:
+      `while b:`      -> `(ite (= b 0) 0 1)`
+      `while b != 0:` -> `(ite (not (= b 0)) 1 0)`
+    Оба дают 1 при `b != 0`, поэтому условия считаются равными — это и нужно
+    для lockstep-сравнения циклов.
+    """
+    cmp_ops = ("<", ">", "<=", ">=", "and", "or", "not", "=", "distinct")
+    if s.startswith("(") and s[1:].split(" ", 1)[0].lstrip("(") in cmp_ops:
+        return f"(ite {s} 1 0)"
+    return f"(ite (= {s} 0) 0 1)"
+
+
+def _loop_lockstep(old_path: str, new_path: str, name: str, params, kernc) -> str:
+    """Эквивалентность ДВУХ ЦИКЛОВ по LOCKSTEP (закрывает #207).
+
+    ПОЧЕМУ LOCKSTEP, А НЕ ИНДУКЦИЯ. Если у двух циклов совпадают (а) охранное
+    условие и (б) отображение «состояние -> новое состояние», то оба цикла
+    проходят ОДНУ И ТУ ЖЕ последовательность состояний и завершаются в одном
+    месте — значит результаты равны, включая случай незавершения. Индукция по
+    числу итераций не нужна, и «развёртка на K шагов» больше не требуется.
+
+    ЗВУЧНОСТЬ: доказывается РАВЕНСТВО переходов (три UNSAT-проверки), а не
+    «похожесть». Если тело содержит ветви (`if`) или не моделируемое
+    управление — честный UNKNOWN: там нужен инвариант, а не lockstep.
+    """
+    def loop_of(path: str):
+        try:
+            tree = ast.parse(Path(path).read_text(encoding="utf-8", errors="replace"))
+        except SyntaxError:
+            return None
+        fn = next((n for n in ast.walk(tree)
+                   if isinstance(n, ast.FunctionDef) and n.name == name), None)
+        if fn is None:
+            return None
+        loops = [i for i, st in enumerate(fn.body) if isinstance(st, ast.While)]
+        if len(loops) != 1:
+            return None
+        if any(not isinstance(st, (ast.While, ast.Return)) for st in fn.body):
+            return None
+        idx = loops[0]
+        loop = fn.body[idx]
+        try:
+            paths = _assign_paths(loop.body)
+            guard = _unify_len_symbols(expr_smt(loop.test, {}))
+        except (Unsupported, NoReturn, Exception):
+            return None
+        if len(paths) != 1:
+            return None            # ветви: нужен инвариант, lockstep не годится
+        rets = [st for st in fn.body[idx + 1:] if isinstance(st, ast.Return)]
+        if len(rets) != 1 or rets[0].value is None:
+            return None
+        names = sorted({p for p in params} | {a for a, _ in paths[0]})
+        state_c = {v: v for v in names}
+        state_n = _apply(state_c, paths[0])
+        try:
+            post = _unify_len_symbols(expr_smt(rets[0].value, state_n))
+        except (Unsupported, NoReturn, Exception):
+            return None
+        trans = {v: _unify_len_symbols(state_n.get(v, v)) for v in names}
+        return guard, trans, post, names
+
+    A, B = loop_of(old_path), loop_of(new_path)
+    if not A or not B:
+        return "unknown"
+    ga, ta, poa, na = A
+    gb, tb, pob, nb = B
+    names = sorted(set(na) | set(nb))
+    decls = "\n".join(f"(declare-const {p} Int)"
+                      for p in sorted(set(params) | set(names)))
+
+    def verdict(assertion: str) -> str:
+        smt = ("(set-logic ALL)\n" + decls
+               + f"\n(assert {assertion})\n(check-sat)\n")
+        try:
+            rc, out = run_kernc(kernc, smt, query_kind="equivalence")
+        except Exception as e:                                   # noqa: BLE001
+            # КЛАСС #198: безусловный перехват скрывал и НАШИ ошибки. `_replay_soft`
+            # молчит на ожидаемых отказах и печатает `NameError`/`AttributeError`.
+            _replay_soft(e, "equivalence")
+            return "unknown"
+        return classify_prove(rc, out)
+
+    # НАБЛЮДАЕМЫЕ имена: параметры + всё, что входит в ПОСТУСЛОВИЕ.
+    # Временные (`t` в одной версии, `r` в другой) сравнивать НЕЛЬЗЯ: они уже
+    # устранены подстановкой в переходах `a`/`b`, а их имена разные — сравнение
+    # давало ложное DIVERGED (проверено на эквивалентной паре gcd).
+    # ВНИМАНИЕ: сравнение по ГРАНИЦЕ СЛОВА, а не по подстроке — иначе имя `t`
+    # «находится» внутри `(ite ...)` и временная переменная попадает в
+    # наблюдаемые (ИЗМЕРЕНО: дало ложное DIVERGED на эквивалентной паре gcd).
+    _obs = {p for p in params}
+    for _n in na + nb:
+        if re.search(rf"\b{re.escape(_n)}\b", poa + " " + pob):
+            _obs.add(_n)
+    obs = sorted(_obs)
+    verdicts = [verdict(f"(distinct {_guard_int(ga)} {_guard_int(gb)})")]
+    for v in obs:
+        verdicts.append(verdict(f"(distinct {ta.get(v, v)} {tb.get(v, v)})"))
+    verdicts.append(verdict(f"(distinct {poa} {pob})"))
+    if any(v == "diverged" for v in verdicts):
+        return "diverged"
+    if all(v == "equivalent" for v in verdicts):
+        return "equivalent"
+    return "unknown"
+
+
+def _alpha_normalize(src: str) -> str:
+    """Альфа-нормализация: позиционные параметры -> `_arg0.._argN`, цепочки -> `and`.
+
+    ЗАЧЕМ (дефект #715, измерен на `nvidia/Scoring-Verifiers`): в реальном коде
+    эталон и ответ модели почти всегда называют параметры по-разному
+    (`def max_of_two(x, y)` против `def max_of_two(a, b)`). `--diff-equiv`
+    моделировал стороны независимыми переменными, пары не склеивались, и корректно
+    линейные функции уходили в `SKIP`. Альфа-эквивалентность — база сравнения функций.
+
+    Второе: Python-цепочка `a == b == c` — это `len(ops) == 2`, один узел `ast.Compare`.
+    Раскрываем в `(a == b) and (b == c)`, иначе транслятор видит незнакомую форму.
+
+    Нормализация СОХРАНЯЕТ семантику (переименование связанных имён и разворот
+    цепочки в конъюнкцию — тавтологии), поэтому не может создать ложную
+    эквивалентность: это чистый синтаксический канон.
+    """
+    tree = ast.parse(src)
+
+    class Norm(ast.NodeTransformer):
+        def __init__(self):
+            self.mapping: dict[str, str] = {}
+
+        def visit_FunctionDef(self, node):
+            saved = dict(self.mapping)          # вложенный def не должен течь наружу
+            names = [a.arg for a in node.args.args]
+            self.mapping = {old: f"_arg{i}" for i, old in enumerate(names)}
+            for i, a in enumerate(node.args.args):
+                a.arg = f"_arg{i}"
+            self.generic_visit(node)
+            self.mapping = saved
+            return node
+
+        def visit_Lambda(self, node):
+            # ДЕФЕКТ #717 (нашёл тест на краю): параметр вложенной lambda с тем же
+            # именем, что и аргумент функции, переименовывался в `_arg0`, и тело
+            # lambda начинало читать ВНЕШНЮЮ переменную:
+            #   def f(x): g = lambda x: x * 2; return g(x)
+            #   -> g = lambda x: _arg0 * 2   (семантика сломана!)
+            # Связанные имена lambda затеняют внешние, поэтому снимаем их с карты
+            # (и на время обхода, и навсегда внутри этого поддерева).
+            saved = dict(self.mapping)
+            for a in node.args.args:
+                self.mapping.pop(a.arg, None)
+            self.generic_visit(node)
+            self.mapping = saved
+            return node
+
+        def visit_Name(self, node):
+            if node.id in self.mapping:
+                node.id = self.mapping[node.id]
+            return node
+
+        def visit_Compare(self, node):
+            self.generic_visit(node)
+            if len(node.ops) < 2:
+                return node
+            parts = []
+            left = node.left
+            for op, right in zip(node.ops, node.comparators):
+                parts.append(ast.Compare(left=left, ops=[op], comparators=[right]))
+                left = right
+            return ast.BoolOp(op=ast.And(), values=parts)
+
+    tree = Norm().visit(tree)
+    # #719: НЕЯВНЫЙ `return None`. В Python функция, провалившаяся в конец тела,
+    # возвращает None. Кандидаты флагмана часто теряют финальный `else:`
+    # (`Mbpp/404`, `Mbpp/672`, `Mbpp/135`), и транслятор отказывался от функции
+    # «без явного финального return». Дописываем ОДИН И ТОТ ЖЕ сентинел обеим
+    # сторонам: если обе функции проваливаются — они равны (оба None), если
+    # только одна — расхождение найдётся, и физический оракул это подтвердит.
+    SENT = -999999999
+    for node in ast.walk(tree):
+        if isinstance(node, ast.FunctionDef) and node.body:
+            last = node.body[-1]
+            falls_through = not isinstance(last, (ast.Return, ast.Raise))
+            if isinstance(last, ast.If) and not last.orelse:
+                falls_through = True
+            if falls_through:
+                node.body.append(ast.Return(value=ast.Constant(value=SENT)))
+    ast.fix_missing_locations(tree)
+    return ast.unparse(tree) + "\n"
+
+
+def _parse_arg_premises(spec: str, params: list, orig_params=None) -> list:
+    """`"n>=0,p>=1"` -> `["(>= n 0)", "(>= p 1)"]` (только для известных параметров).
+
+    ДЕФЕКТ #726: ДОМЕН АРГУМЕНТОВ ИЗ ТЕСТОВ ЗАДАЧИ. Без него решатель выдаёт
+    контрпримеры, нелегальные по условию (`modp(0, -1)` при `p >= 1`), и находка
+    не годится для публикации. Предусловия задаёт ОХОТНИК (из `assert`-ов задачи),
+    ядро только конъюнктивно добавляет их к запросу — модель не меняется.
+
+    `orig_params` — имена ДО `_alpha_normalize`: она переименовывает параметры в
+    `_argN`, и предусловие по имени молча терялось (нашёл самопроверкой на
+    `modp`: запрос уходил с `_arg0/_arg1`). Сопоставляем ПО ПОЗИЦИИ.
+    """
+    out = []
+    for part in (spec or "").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        m = re.fullmatch(r"([A-Za-z_]\w*)\s*(>=|>|<=|<|==)\s*(-?\d+)", part)
+        if not m:
+            continue
+        nm, op, val = m.group(1), m.group(2), m.group(3)
+        if nm not in params:
+            if orig_params and nm in orig_params:
+                _i = orig_params.index(nm)
+                if _i >= len(params):
+                    continue
+                nm = params[_i]
+            else:
+                continue
+        op_smt = {">=": ">=", ">": ">", "<=": "<=", "<": "<", "==": "="}[op]
+        out.append(f"({op_smt} {nm} {val})")
+    return out
+
+
+def cmd_diff_equiv(old_file: str, new_file: str, kernc, premises_spec: str = "") -> int:
     """УЛУЧШЕНИЕ №3: доказать эквивалентность рефакторинга БЕЗ контрактов."""
     if not Path(kernc).exists():
         print(f"[!] не найден kernc: {kernc} (соберите: zig build)")
         return 2
+    # ДЕФЕКТ #713 (нашёл аудит датасета nvidia/Scoring-Verifiers): для ОДИНАКОВЫХ
+    # исходников `--diff-equiv` печатал DIVERGED. Причина — абстракция `len(x)`:
+    # символ `len__arr` объявляется независимо для каждой стороны и ничем не
+    # связывается, поэтому решатель «находит» расхождение в неинициализированной
+    # длине. Идентичность кода — достаточное условие эквивалентности, и это
+    # проверяется ДО решателя: сравнение нормализованного текста функций.
+    try:
+        _src_a = Path(old_file).read_text(encoding="utf-8", errors="replace")
+        _src_b = Path(new_file).read_text(encoding="utf-8", errors="replace")
+        _norm = lambda s: re.sub(r"\s+", " ", s).strip()   # noqa: E731
+        if _norm(_src_a) == _norm(_src_b):
+            print("  [EQUIVALENT] исходники идентичны (проверка до решателя)")
+            print("ИТОГО: эквивалентных 1 | эквивалентных без пруф-чекера 0 | "
+                  "разошедшихся 0 | недоказуемых 0 | ошибок инструмента 0 | всего 1")
+            return 0
+    except OSError:
+        pass
+    # #719: QF_NIA в --diff-equiv. Нелинейность (`l*l*l`, `6*n*(n-1)`) — главный
+    # источник SKIP в реальных корпусах (MBPP-R: 54 из 83). Z3 находит контрпримеры
+    # на полиномах за миллисекунды, но на UNSAT может думать долго, поэтому ставим
+    # ЖЁСТКИЙ таймаут 2 с: нашли SAT → победа (подтверждается рантаймом),
+    # таймаут/unknown → честный SKIP, без зависаний.
+    # ДЕФЕКТ #726: ЗАПОМНИТЬ исходные имена параметров ДО `_alpha_normalize` —
+    # она переименовывает их в `_argN`, и предусловие по имени терялось молча.
+    _ORIG_PARAMS: dict = {}
+    for _skip0 in (False, True):
+        # ВТОРОЙ проход обязателен: функцию с `while`+`return` обычный разбор
+        # отбрасывает («путь без return»), и карта имён оставалась ПУСТОЙ —
+        # предусловия терялись (нашёл самопроверкой на `modp`).
+        try:
+            for _n0, _p0, _b0, _l0, _u0 in parse_bodies(Path(old_file), skip_loops=_skip0):
+                _ORIG_PARAMS.setdefault(_n0, list(_p0))
+        except (SyntaxError, OSError):
+            pass
+    _ALLOW_NIA[0] = True
+    os.environ.setdefault("KERN_SMT_TIMEOUT_MS", "2000")
+    # #715: АЛЬФА-НОРМАЛИЗАЦИЯ до разбора — имена параметров и цепочки сравнений.
+    # Без этого `def f(x, y)` и `def f(a, b)` моделируются независимыми переменными,
+    # пары не склеиваются, и линейные функции уходят в SKIP (измерено на MBPP-R).
+    try:
+        if Path(old_file).suffix == ".py" and Path(new_file).suffix == ".py":
+            _ad = Path(tempfile.mkdtemp(prefix="alpha-"))
+            (_ad / "old.py").write_text(
+                _alpha_normalize(Path(old_file).read_text(encoding="utf-8", errors="replace")),
+                encoding="utf-8")
+            (_ad / "new.py").write_text(
+                _alpha_normalize(Path(new_file).read_text(encoding="utf-8", errors="replace")),
+                encoding="utf-8")
+            old_file, new_file = str(_ad / "old.py"), str(_ad / "new.py")
+    except (SyntaxError, OSError, ValueError):
+        pass
     a = {n: (p, b, ln, u) for n, p, b, ln, u in parse_bodies(Path(old_file))}
     b2 = {n: (p, b, ln, u) for n, p, b, ln, u in parse_bodies(Path(new_file))}
     common = [n for n in a if n in b2]
+    # ДЕФЕКТ #723: функция могла вообще не разобраться обычным путём («путь без
+    # return» из-за цикла), но её ПУТЬ С НУЛЁМ ИТЕРАЦИЙ разбирается. Такие имена
+    # тоже сравниваем — но вердикт по ним бывает ТОЛЬКО [DIVERGED] (см. ниже).
+    try:
+        _ZERO_A = {n: (p, b, ln, u)
+                   for n, p, b, ln, u in parse_bodies(Path(old_file), skip_loops=True)}
+        _ZA_CONDS = dict(_ZERO_MAP)
+        _ZERO_B = {n: (p, b, ln, u)
+                   for n, p, b, ln, u in parse_bodies(Path(new_file), skip_loops=True)}
+        _ZB_CONDS = dict(_ZERO_MAP)
+    except (SyntaxError, OSError):
+        _ZERO_A = _ZERO_B = {}
+        _ZA_CONDS = _ZB_CONDS = {}
+    for _nz in _ZERO_A:
+        if _nz in _ZERO_B and _nz not in common:
+            common.append(_nz)
+    common.sort()
     if not common:
         print("[!] нет одноимённых функций в подмножестве — сравнивать нечего")
         # ДЕФЕКТ #361: пустой список обязан называть ПРИЧИНУ. Иначе C-файл с
         # нелинейным умножением давал бы «сравнивать нечего», хотя причина
         # конкретна (тело живёт в QF_BV, а сравнение идёт в Int-теории).
+        if _PY_SKIP_REASONS:
+            print("    причины (Python-вход):")
+            for r in _PY_SKIP_REASONS[:8]:
+                print(f"      - {r}")
         if _CLIKE_SKIP_REASONS:
             print("    причины (C-like вход):")
             for r in _CLIKE_SKIP_REASONS:
@@ -3410,6 +4072,40 @@ def cmd_diff_equiv(old_file: str, new_file: str, kernc) -> int:
         return 2
     diverged = same = unknown = unverified = tool_errors = 0
     for name in sorted(common):
+        if name not in a or name not in b2:
+            # #723: обычный разбор функцию отбросил — сравниваем ТОЛЬКО путь с
+            # нулём итераций. Здесь законен единственный вердикт: SAT -> DIVERGED;
+            # иначе — честный UNKNOWN (никакого EQUIVALENT).
+            _za, _zb = _ZERO_A.get(name), _ZERO_B.get(name)
+            # КЛАСС #206: `_havoc_k` — НЕОГРАНИЧЕННАЯ абстракция вызова. Два
+            # независимых havoc всегда «различны», поэтому обвинение по ним —
+            # ЛОЖНОЕ. ИЗМЕРЕНО (HumanEval/150 `x_or_y`, решение модели): вложенный
+            # `def is_prime` с генератором стал `_havoc_1`, и нулевой путь
+            # «доказал» расхождение, которого в Python нет (EvalPlus: plus=pass).
+            if _za and _zb and _za[0] == _zb[0] \
+                    and "_havoc_" not in _za[1] and "_havoc_" not in _zb[1]:
+                _outz, _rcz = "", 1
+                _prem = _ZA_CONDS.get(name, []) + _ZB_CONDS.get(name, []) + _parse_arg_premises(premises_spec, _za[0], _ORIG_PARAMS.get(name))
+                _rcz, _outz = run_kernc(
+                    kernc, diff_equiv_smt(_za[0], _za[1], _zb[1], premises=_prem),
+                    query_kind="equivalence")
+                if classify_prove(_rcz, _outz) == "diverged":
+                    _ce = parse_counterexample(_outz)
+                    if not _ce:          # #727: обвинение без контрпримера — не обвинение
+                        print(f"  [UNKNOWN] {name}: SAT на нулевом пути, но "
+                              f"контрпример не извлечён — обвинение НЕ выносится (#727)")
+                        unknown += 1
+                        continue
+                    print(f"  [DIVERGED] {name}: расходятся на пути с НУЛЁМ итераций "
+                          f"цикла — реальный путь исполнения, развёртки нет (#723)"
+                          + (f"; [КОНТРПРИМЕР] {_ce}" if _ce else ""))
+                    diverged += 1
+                    continue
+            print(f"  [UNKNOWN] {name}: обычный разбор отбросил тело "
+                  f"(цикл/хвост), а путь с нулём итераций расхождения не дал — "
+                  f"эквивалентность НЕ доказывается (#723)")
+            unknown += 1
+            continue
         pa, ba, _ln, ua = a[name]
         pb, bnew, _ln2, ub = b2[name]
         if pa != pb:
@@ -3419,6 +4115,61 @@ def cmd_diff_equiv(old_file: str, new_file: str, kernc) -> int:
         # (вместо вызова/агрегата). Два разных havoc в двух телах всегда
         # «различны» (distinct SAT тривиально), поэтому объявлять DIVERGED
         # по такой модели — ЛОЖНОЕ обвинение. Честный исход — UNKNOWN.
+        # ДЕФЕКТ #625 (НАЙДЕНО на реальных файлах archetype-py, 1033 строки):
+        # тело функции может НЕ извлечься (`None`), и проверки ниже падали с
+        # TypeError — вместо вердикта пользователь получал трейсбек.
+        if ba is None or bnew is None:
+            print(f"  [SKIP] {name}: тело не извлеклось — сравнивать нечего")
+            unknown += 1
+            continue
+        # ДЕФЕКТ #720 (нашёл заход «охота на PR ИИ-агентов», microsoft/apm#5821):
+        # #713 закрыл идентичность на уровне ФАЙЛА, но НЕ на уровне ФУНКЦИИ. Если
+        # файл изменился в другом месте, одинаковые тела всё равно уходили в
+        # решатель, где `_havoc_k`/`len__arr` объявляются для двух сторон
+        # НЕЗАВИСИМО, и `distinct` тривиально выполним -> DIVERGED на функции,
+        # которую НИКТО НЕ ТРОГАЛ.
+        # ИЗМЕРЕНО на PR `microsoft/apm#5821`: 4 из 4 «расхождений» —
+        # `retain_stale_files`, `retain_package_orphans`, `frozen_replay_lockfile`,
+        # `withhold_lockfile_writes` — имеют ПОБАЙТОВО идентичные тела. Публиковать
+        # такое как «агент сломал поведение» было бы ложным обвинением.
+        # Идентичный текст функции — достаточное условие эквивалентности на уровне
+        # этой проверки (окружение она не сравнивает), решатель не нужен.
+        # ДЕФЕКТ #723: ПУТЬ С НУЛЁМ ИТЕРАЦИЙ — отдельная, СТРОГО звучимая проверка.
+        # Цикл может не выполниться ни разу: это настоящий путь исполнения Python,
+        # и если на нём версии расходятся, контрпример реален (никакой развёртки).
+        # Обратное НЕ доказывается, поэтому исход возможен ровно один:
+        #   SAT  -> [DIVERGED] (законный контрпример, подтверждается исполнением);
+        #   иначе -> молча продолжаем обычной логикой (никакого EQUIVALENT).
+        # ЗАЧЕМ: `HumanEval/49 modp` (решение модели проходит штатные тесты, но
+        # при n=0 возвращает 1 вместо 0) раньше выпадал с «путь без return».
+        try:
+            _z = {n2: (pz, bz, _lz, _uz)
+                  for n2, pz, bz, _lz, _uz in parse_bodies(Path(old_file), skip_loops=True)}
+            _zw = {n2: (pz, bz, _lz, _uz)
+                   for n2, pz, bz, _lz, _uz in parse_bodies(Path(new_file), skip_loops=True)}
+        except (SyntaxError, OSError):
+            _z = _zw = {}
+        if name in _z and name in _zw:
+            _pz, _bz_o, _l1, _ = _z[name]
+            _pz2, _bz_n, _l2, _ = _zw[name]
+            if _pz == _pz2 and "_havoc_" not in _bz_o and "_havoc_" not in _bz_n:
+                _prem2 = _ZA_CONDS.get(name, []) + _ZB_CONDS.get(name, []) + _parse_arg_premises(premises_spec, _pz, _ORIG_PARAMS.get(name))
+                _rc_z, _out_z = run_kernc(
+                    kernc, diff_equiv_smt(_pz, _bz_o, _bz_n, premises=_prem2),
+                    query_kind="equivalence")
+                if (_out_z or "").strip().startswith(("sat", "SAT")):
+                    _ce = parse_counterexample(_out_z)
+                    print(f"  [DIVERGED] {name}: расходятся на пути с НУЛЁМ итераций "
+                          f"цикла (это реальный путь исполнения, #723)"
+                          + (f"; [КОНТРПРИМЕР] {_ce}" if _ce else ""))
+                    diverged += 1
+                    continue
+        if (re.sub(r"\s+", " ", ba).strip()
+                == re.sub(r"\s+", " ", bnew).strip()):
+            print(f"  [EQUIVALENT] {name}: тело идентично — проверка ДО решателя "
+                  f"(#713/#720)")
+            same += 1
+            continue
         if "_havoc_" in ba or "_havoc_" in bnew:
             print(f"  [UNKNOWN] {name}: тело содержит абстракцию (_havoc_k) — "
                   f"расхождение НЕДОКАЗУЕМО в этой модели (не баг)")
@@ -3427,11 +4178,28 @@ def cmd_diff_equiv(old_file: str, new_file: str, kernc) -> int:
         # ДЕФЕКТ #207: развёртка — недо-аппроксимация. UNSAT на K шагах НЕ
         # доказывает эквивалентность (цикл может идти дальше). Только UNKNOWN.
         if ua or ub:
+            # ДЕФЕКТ #207: LOCKSTEP вместо развёртки. Если охранные условия и
+            # переходы состояния совпадают, циклы идут одной трассой —
+            # эквивалентность доказывается БЕЗ индукции и без K шагов.
+            _ls = _loop_lockstep(old_file, new_file, name, pa, kernc)
+            if _ls == "equivalent":
+                print(f"  [EQUIVALENT] {name}: циклы совпадают по LOCKSTEP "
+                      f"(условие + переход + постусловие доказаны)")
+                same += 1
+                continue
+            if _ls == "diverged":
+                print(f"  [DIVERGED] {name}: циклы РАСХОДЯТСЯ "
+                      f"(условие/переход/постусловие различаются)")
+                diverged += 1
+                continue
             unknown += 1
             print(f"  [UNKNOWN] {name}: развёртка цикла/рекурсии — "
-                  f"эквивалентность НЕДОКАЗУЕМА (дефект #207)")
+                  f"эквивалентность НЕДОКАЗУЕМА (дефект #207); "
+                  f"LOCKSTEP не применим (ветви/управление в теле)")
             continue
-        rc, out = run_kernc(kernc, diff_equiv_smt(pa, ba, bnew), query_kind="equivalence")
+        _extra = _parse_arg_premises(premises_spec, pa, _ORIG_PARAMS.get(name))
+        rc, out = run_kernc(kernc, diff_equiv_smt(pa, ba, bnew, premises=_extra or None),
+                            query_kind="equivalence")
         verdict = classify_prove(rc, out)
         if verdict == "equivalent":
             print(f"  [EQUIVALENT] {name}: рефакторинг математически "
@@ -3455,11 +4223,24 @@ def cmd_diff_equiv(old_file: str, new_file: str, kernc) -> int:
                   f"это НЕ расхождение и НЕ доверенное доказательство")
             unverified += 1
         elif verdict == "diverged":
+            # ДЕФЕКТ #727 (нашёл прогон `Samsoup × MBPP+`): обвинение БЕЗ
+            # извлечённого контрпримера. ИЗМЕРЕНО: 52 «расхождения» на
+            # `mbpp_238 number_of_substrings` (параметр — СТРОКА, вне нашей
+            # модели) печатались как DIVERGED, но контрпример не извлекался,
+            # то есть подтвердить их было НЕЧЕМ. Обвинение, которое нельзя
+            # проверить исполнением, — это ложное обвинение (правило #178/#183):
+            # честный исход — UNKNOWN с названной причиной.
+            _ce_line = next((ln for ln in out.splitlines() if "КОНТРПРИМЕР" in ln), "")
+            _ce_vals = parse_counterexample(out)
+            if not _ce_vals:
+                print(f"  [UNKNOWN] {name}: решатель нашёл SAT, но КОНТРПРИМЕР не "
+                      f"извлечён (нет значений аргументов) — обвинение НЕ выносится "
+                      f"(#727)")
+                unknown += 1
+                continue
             print(f"  [DIVERGED] {name}: РЕФАКТОРИНГ ИЗМЕНИЛ ПОВЕДЕНИЕ")
-            for line in out.splitlines():
-                if "КОНТРПРИМЕР" in line:
-                    print(f"         {line.strip()}")
-                    break
+            if _ce_line:
+                print(f"         {_ce_line.strip()}")
             diverged += 1
         elif verdict == "unknown":
             hint = " (z3 недоступен/таймаут)" if "z3" in out.lower() else ""
@@ -3553,6 +4334,29 @@ def changed_contract_files(ref: str):
     return out
 
 
+class _DemoArgs(argparse.Namespace):
+    """Namespace для `_demo`, который НЕ падает на неизвестном флаге (#642).
+
+    ЗАЧЕМ. `cmd_git_diff` (путь pre-commit хука) строил `argparse.Namespace(...)`
+    руками, перечисляя поля. Каждый новый CLI-флаг (`--xray`, `--emit-smt2`,
+    `--sarif`, `--diff-equiv`) делал этот Namespace устаревшим, и хук падал с
+    `AttributeError`, трактуя падение как нарушение контракта и БЛОКИРУЯ верный
+    коммит. ИЗМЕРЕНО на `make hook-check`.
+
+    ЛЕЧЕНИЕ КЛАССА. Любой отсутствующий атрибут отдаётся как `None` (ложное
+    значение), поэтому будущий флаг не сломает хук. Явно заданные поля
+    (files/kernc/sarif/…) работают как раньше.
+    """
+
+    DEFAULTS: dict[str, object] = {"xray": False, "emit_smt2": None,
+                                   "github_annotations": False, "json": None}
+
+    def __getattr__(self, name: str):
+        if name.startswith("__"):
+            raise AttributeError(name)
+        return self.DEFAULTS.get(name, None)
+
+
 def cmd_git_diff(ref: str, kernc: str, sarif=None, annotations=False,
                  json_out=None) -> int:
     """Проверить ТОЛЬКО изменённые файлы (быстрый шлюз для pre-commit)."""
@@ -3561,9 +4365,9 @@ def cmd_git_diff(ref: str, kernc: str, sarif=None, annotations=False,
         print(f"[OK] изменённых файлов с @kern:-контрактами нет (ref={ref})")
         return 0
     print(f"[i] проверяю изменённые файлы ({len(files)}): {', '.join(files)}")
-    ns = argparse.Namespace(files=files, kernc=kernc, sarif=sarif,
-                            github_annotations=annotations, emit_pytest=None,
-                            json=json_out)
+    ns = _DemoArgs(files=files, kernc=kernc, sarif=sarif,
+                   github_annotations=annotations, emit_pytest=None,
+                   json=json_out)
     return _demo(ns)
 
 
@@ -3837,13 +4641,21 @@ def main(argv=None) -> int:
                     help="ABI 1.0 (#483): машиночитаемый JSON аудита в stdout вместо "
                          "текста (для CI-плагинов, MCP и обвязок на других языках). "
                          "НЕ путать с `--json`, который пишет отчёт по КОНТРАКТАМ")
-    ap.add_argument("--xray", default=None, metavar="PATH",
+    ap.add_argument("--func-timeout", type=int, default=0, metavar="MS",
+                    help="таймаут решателя на ОДИН запрос, мс (#677). По умолчанию "
+                         "120000. При превышении — честный 'solver timeout', "
+                         "а не немое зависание (мост — подпроцесс kernc)")
+    ap.add_argument("--xray", default=None, metavar="PATH", nargs="+",
                     help="ПУНКТ 13: рентген кода БЕЗ аннотаций "
-                         "(мёртвые ветки, избыточные проверки, краш-пути, CC)")
+                         "(мёртвые ветки, избыточные проверки, краш-пути, CC); "
+                         "принимает НЕСКОЛЬКО путей: файлы и/или каталоги (#662)")
     ap.add_argument("--full-scan", dest="full_scan", default=None, metavar="PATH",
                     help="полноспектральный обход: xray (7 языков) + anti-cheat "
                          "+ MCP-аудит + авто-роутинг теорий (честно: без контракта "
                          "теории только помечаются как применимые)")
+    ap.add_argument("--xray-none", dest="xray_none", default=None, metavar="PATH",
+                    help="ОКНО №9: детекция разыменования None (Optional) с SMT-путём; "
+                         "nullable — только по ЯВНЫМ свидетельствам AST")
     ap.add_argument("--explain", default=None, metavar="PATH",
                     help="ПУНКТ 18: человеческий паспорт функций")
     # Ф6.3: read-only объяснение — гипотезы ТОЛЬКО для requires.
@@ -3885,6 +4697,12 @@ def main(argv=None) -> int:
     ap.add_argument("--diff-equiv", nargs=2, default=None,
                     metavar=("OLD.py", "NEW.py"),
                     help="доказать эквивалентность рефакторинга (без контрактов)")
+    # ДЕФЕКТ #726: домен аргументов из assert-ов ЗАДАЧИ. Без него решатель выдаёт
+    # контрпримеры, нелегальные по условию (`modp(0, -1)` при `p >= 1`), и находка
+    # непригодна для публикации. Задаёт охотник; ядро только конъюнктивно
+    # добавляет предусловия к запросу — модель не меняется.
+    ap.add_argument("--premises", default="", metavar="SPEC",
+                    help="домен аргументов, напр. \"n>=0,p>=1\" (для --diff-equiv)")
     ap.add_argument("--sarif", default=None, metavar="OUT.sarif",
                     help="экспорт нарушений в SARIF 2.1.0 (GitHub Code Scanning)")
     ap.add_argument("--json", default=None, metavar="OUT.json",
@@ -3900,6 +4718,10 @@ def main(argv=None) -> int:
                     help="установить .git/hooks/pre-commit (блокирует коммит "
                          "при нарушенном контракте)")
     args = ap.parse_args(argv)
+    # #677: таймаут решателя на ОДИН запрос. Мост — подпроцесс `kernc`, поэтому
+    # значение передаётся через окружение в `run_kernc` (там же и измеряется).
+    if getattr(args, "func_timeout", 0) and args.func_timeout > 0:
+        os.environ["KERN_SMT_TIMEOUT_MS"] = str(args.func_timeout)
 
     if args.install_hook is not None:
         return cmd_install_hook(args.install_hook)
@@ -3945,8 +4767,20 @@ def main(argv=None) -> int:
     if getattr(args, "full_scan", None):
         return cmd_full_scan(args.full_scan, args.kernc)
     if args.xray:
-        return cmd_xray(args.xray, args.kernc,
-                        json_mode=bool(getattr(args, "xray_json", False)))
+        # ДЕФЕКТ #662 (нашёл полевой рейд): `--xray` молча обрабатывал ТОЛЬКО первый
+        # путь. Запуск `--xray src/*.c extensions/*.c` передавал 25 путей, из которых
+        # 24 игнорировались — покрытие падало с сотен функций до десятка, и никакой
+        # ошибки при этом не было. Для ВЕРИФИКАТОРА молчаливая потеря входных данных
+        # недопустима: теперь все пути обрабатываются по очереди, а `rc` — максимум
+        # из кодов (ошибка в любом файле видна).
+        paths = args.xray if isinstance(args.xray, list) else [args.xray]
+        rc_all = 0
+        for one in paths:
+            rc_one = cmd_xray(one, args.kernc,
+                              json_mode=bool(getattr(args, "xray_json", False)),
+                              sarif=getattr(args, "sarif", None))
+            rc_all = max(rc_all, rc_one)
+        return rc_all
 
     if args.auto:
         return cmd_xray(args.auto, args.kernc)
@@ -3960,6 +4794,8 @@ def main(argv=None) -> int:
             Path(args.hypotheses_json) if args.hypotheses_json else None,
             args.max_hypotheses)
 
+    if args.xray_none:
+        return cmd_xray_none(args.xray_none, args.kernc)
     if args.explain:
         return cmd_explain(args.explain, args.kernc)
     if args.pr_summary:
@@ -3967,8 +4803,26 @@ def main(argv=None) -> int:
     if args.infer_requires:
         return cmd_suggest_fix(args.infer_requires, args.kernc, infer_requires=True)
     if args.diff_equiv:
+        # ПРОЗРАЧНЫЙ ВХОД ДЛЯ КОРТЕЖЕЙ (#704): `return a, b` нельзя сравнить одним
+        # SMT-термом (`ite` выбирает терм, не список), поэтому сравниваем ПО КОМПОНЕНТАМ
+        # через штатный скалярный тракт. Пользователь ничего не знает про kern_tuple.
+        try:
+            sys.path.insert(0, str(Path(__file__).resolve().parent))
+            import kern_tuple as _kt          # noqa: PLC0415
+            _d = _kt.diff_equiv_tuples(Path(args.diff_equiv[0]), Path(args.diff_equiv[1]))
+            if _d.get("status") and _d["status"] != "SCALAR":
+                if _d["status"] == "DIVERGED":
+                    comp = _d.get("component")
+                    print(f"  [DIVERGED] кортеж: разошлась компонента {comp}")
+                    print(f"         {_d.get('detail', '')}")
+                    return 2
+                print(f"  [EQUIVALENT] кортеж: {_d.get('detail', '')}")
+                return 0
+        except Exception as _e:  # noqa: BLE001  — кортежей нет или модуль недоступен
+            _replay_soft(_e, "tuple-diff-equiv")
         return cmd_diff_equiv(args.diff_equiv[0], args.diff_equiv[1],
-                              Path(args.kernc))
+                              Path(args.kernc), premises_spec=args.premises)
+
     if args.lock_repo:
         files = repo_contract_files()
         if not files:
@@ -3978,7 +4832,7 @@ def main(argv=None) -> int:
         return cmd_lock(files, args.lock_repo)
     if args.verify_lock_repo:
         files = repo_contract_files()
-        rc = cmd_verify_lock(files, args.verify_lock_repo)
+        rc = cmd_verify_lock(files or None, args.verify_lock_repo, sealed_union=True)
         if rc != 0:
             return rc
         # Покрытие: новый файл с АННОТАЦИЕЙ контракта обязан попасть в замок.
@@ -4004,6 +4858,55 @@ def main(argv=None) -> int:
         return cmd_verify_lock(args.files, args.verify_lock)
     if not args.files:
         ap.error("нужен файл (или --diff-equiv / --lock / --verify-lock)")
+
+    # ПРОЗРАЧНЫЙ ФИЛЬТР МАКРО-ЗАКОНОВ И КОРТЕЖЕЙ (#705).
+    # Только ДОПОЛНЯЕТ штатный проход: обычные скалярные функции с `@kern:ensures`
+    # проверяются дальше как раньше (смешанный файл не теряет ни одной функции).
+    # Для макро/кортежных функций печатается результат и подавляется их собственный
+    # SKIP, а `rc` становится 2 при любом CAUGHT — как у обычного нарушения.
+    _tuple_rc = 0
+    try:
+        sys.path.insert(0, str(Path(__file__).resolve().parent))
+        import kern_tuple as _ktm            # noqa: PLC0415
+        _macros = ("conserves_sum", "non_negative", "monotonic", "idempotent")
+        for _f in args.files:
+            _p = Path(_f)
+            if _p.suffix != ".py" or not _p.exists():
+                continue
+            _src = _p.read_text(encoding="utf-8", errors="replace")
+            _tree = ast.parse(_src)
+            for _fn in [n for n in ast.walk(_tree) if isinstance(n, ast.FunctionDef)]:
+                _macro = None
+                for _m in _macros:
+                    if re.search(r"@kern:" + _m, _src):
+                        _head = _src.split(f"def {_fn.name}(")[0]
+                        if re.search(r"@kern:" + _m, _head.split("\n")[-2:][0] + "\n"
+                                     + _head.split("\n")[-1]):
+                            _macro = _m
+                            break
+                _arity = _ktm.tuple_arity(_fn)
+                if _macro is None and _arity is None:
+                    continue
+                if _arity is not None and _macro is None:
+                    _macro = "non_negative" if "@kern:ensures" not in _src else None
+                    if _macro is None:
+                        continue
+                _par = ""
+                _mm = re.search(r"@kern:conserves_sum\(([^)]+)\)", _src)
+                if _mm:
+                    _par = _mm.group(1).strip()
+                _res = _ktm.check_macro(_src, _fn.name, _macro, _par) if _macro else \
+                    {"status": "SKIP", "detail": "кортеж без закона"}
+                _st = _res.get("status")
+                _mark = {"CAUGHT": "[ОПРОВЕРГНУТО]", "PROVEN": "[ДОКАЗАНО]"}.get(_st, "[SKIP]")
+                print(f"  {_mark} {_fn.name}: @kern:{_macro or 'tuple'} — {_res.get('detail', '')}")
+                if _st == "CAUGHT":
+                    _tuple_rc = 2
+    except Exception as _e:  # noqa: BLE001  — макросов нет: штатный путь не меняется
+        _replay_soft(_e, "tuple-macro-dispatch")
+    if _tuple_rc != 0:
+        return _tuple_rc
+
 
     if args.expect_demo:
         cap = io.StringIO()
@@ -4235,14 +5138,38 @@ def _needs_bitvec(raw_body: str, req, ens, forced: bool = False) -> bool:
     return any(_BITWISE.search(x or "") for x in (raw_body, req, ens))
 
 
-def _bv_shape(ranges: dict):
-    """(width, signed) из МАШИННЫХ диапазонов: i32 -> (32, True), u64 -> (64, False)."""
+def _bv_shape(ranges: dict, lang: str = ""):
+    """(width, signed) из МАШИННЫХ диапазонов, с падением на семантику ЯЗЫКА.
+
+    ДЕФЕКТ #665 (нашёл прогон `--xray` по всему дереву `boa`): при ПУСТЫХ
+    диапазонах функция возвращала `signed=False`, то есть «тип неизвестен»
+    превращалось в «беззнаковый». В JS `var remainder` и нетипизированный
+    параметр типа не имеют, `<` переводился как `bvult`, а `bvult x 0` ложно
+    ПРИ ЛЮБОМ `x` — значит UNSAT получался ПО ПОСТРОЕНИЮ, и приговор не нёс
+    информации о коде. ИЗМЕРЕНО: 4 находки на 698 файлах boa, все ложные
+    (`benches/scripts/v8-benches/earley-boyer.js: sc_modulo`).
+
+    Теперь три состояния вместо двух:
+      * диапазоны есть и `lo < 0`        -> signed (i32, int);
+      * диапазоны есть и `lo >= 0`       -> unsigned (unsigned, u32, usize) —
+        `unsigned x; if (x < 0)` остаётся НАСТОЯЩЕЙ мёртвой ветвью;
+      * диапазонов нет (тип неизвестен)  -> знаковость берётся ИЗ ТАБЛИЦЫ ЯЗЫКА
+        (`ValueSemantics.signed`), а не выдумывается. Для js/ts/c/rust/zig/go
+        это True: JS-числа знаковые, C без объявления — `int`. Правило проекта:
+        ложное обвинение хуже пропуска (#178/#183).
+    """
     width, signed = 32, False
+    known = bool(ranges)
     for lo, hi in (ranges or {}).values():
         if lo < 0:
             signed = True
         if hi > 2**32 - 1 or lo < -2**31:
             width = 64
+    if not known and lang:
+        try:
+            signed = semantics_for(lang).signed
+        except Unsupported:
+            signed = True
     return width, signed
 
 
@@ -4419,6 +5346,33 @@ def _bv_reachability(kernc, params, if_blocks, bv_forms, bv_only, body, pos,
         skip_why.append("решатель не решил BV-запрос (N)")
         return False
     if sat is False:
+        # ДЕФЕКТ #529 (НАЙДЕНО T4c на `redis/src/memtest.c`, репро 15 строк):
+        # BV-путь заявлял мёртвую ветвь там, где в теле есть `exit(...)`.
+        # ИЗМЕРЕНО: `if (interactive) { exit(1); }` регистрируется как блок с
+        # выходом, и в BV-путь попадает `not interactive`, хотя позиция лежит
+        # СНАРУЖИ этого блока; затем условие `(j & 0xffff) == 0 && interactive`
+        # становится UNSAT — ЛОЖНО (при `j = 0, interactive = 1` ветвь жива).
+        # `exit`/`abort` мы как контроль потока НЕ моделируем, поэтому BV-вердикт
+        # по такому телу недоказуем: это НАЗВАННЫЙ пропуск, а не «мёртвая ветвь».
+        if re.search(r"\b(?:exit|abort|_exit|_Exit|quick_exit|panic|unreachable)\s*\(",
+                     body or ""):
+            skip_why.append("BV-путь искажён вызовом exit/abort (не моделируется) "
+                            "— мёртвая ветвь не заявляется (#529)")
+            return False
+        # ДЕФЕКТ #692 (нашёл разбор `stbi__parse_png_file` в `stb_image.h`):
+        # у BV-эмиттера НЕ было защиты класса #503, которая стоит у Int-пути
+        # (см. `_in_multicase_switch` там же). `case`-ветки склеены в
+        # ПРЯМОЛИНЕЙНЫЙ код, поэтому условие ОДНОГО `case` попадает в путь
+        # ДРУГОГО:
+        #     case IHDR: if (c.length != 13) return ...;
+        #     case IDAT: if (c.length > (1u << 30)) ...   <- UNSAT, ЛОЖНО
+        # ИЗМЕРЕНО: репро из 12 строк (switch с двумя ветками) даёт ЛОЖНЫЙ
+        # `[DEAD BRANCH]`; на `stb_image.h` это была единственная находка в
+        # `stbi__parse_png_file`, и она снимается этой проверкой.
+        if _in_multicase_switch(_strip_c_comments_strings(body or ""), pos):
+            skip_why.append("`switch` не моделируется (`case` склеены) — "
+                            "мёртвая ветвь не заявляется (#503/#692)")
+            return False
         found.append(f"[DEAD BRANCH] {name}: условие НЕДОСТИЖИМО (UNSAT, BV{w}): {cond_bv}")
     return True
 
@@ -4609,7 +5563,65 @@ SARIF_RULES = [
      "Refactoring changed behaviour: the two versions differ on the given input."),
     ("KERN004", "SafetyObligation",
      "Safety obligation violated: division by zero or machine-integer overflow."),
+    # ДЕФЕКТ #497 (закрыт делом, а не вырезанием обещания): флаг `--sarif`
+    # принимался, но в режимах `--xray`/`--delta` файл НЕ создавался, поэтому
+    # выход `sarif-file` был убран из `action.yml`. Теперь находки рентгена
+    # действительно конвертируются в SARIF 2.1.0 (правила ниже) — GitHub Code
+    # Scanning вешает аннотацию на КОНКРЕТНУЮ строку PR.
+    ("KERN005", "OverflowPath",
+     "Unguarded machine-integer overflow: the counterexample shows the exact "
+     "arguments that leave the type range."),
+    ("KERN006", "CrashPath",
+     "Unguarded crash path (division by zero / nil dereference)."),
+    ("KERN007", "BoundsPath",
+     "Unguarded index: the counterexample shows the index that leaves the bounds."),
+    ("KERN008", "DeadBranch",
+     "Unreachable branch: the guard condition is unsatisfiable."),
+    ("KERN010", "RedundantGuard",
+     "Redundant guard: the condition is ALWAYS true on this path, so the branch "
+     "cannot reject anything (CWE-571-class dead defence)."),
+    ("KERN009", "BehaviouralDivergence",
+     "Behavioural delta: the changed function returns a different value for the "
+     "given input (Belnap verdict, not a crash)."),
 ]
+
+# Карта: тип находки рентгена -> правило SARIF
+SARIF_XRAY_RULE = {
+    "OVERFLOW PATH": "KERN005",
+    "CRASH PATH": "KERN006",
+    "BOUNDS PATH": "KERN007",
+    "DEAD BRANCH": "KERN008",
+    "REDUNDANT GUARD": "KERN010",
+}
+
+# Строка находки: «строка 12» / «(строка 18)» — реальный номер для аннотации.
+_RE_FINDING_SRC_LINE = re.compile(r"строка\s+(\d+)")
+
+
+def xray_findings_to_violations(findings: list[dict], target: str) -> list[dict]:
+    """Находки ABI 1.0 (`file`/`type`/`details`) -> нарушения SARIF.
+
+    ЗАЧЕМ ОТДЕЛЬНАЯ ФУНКЦИЯ. У `--sarif` до этого был ОДИН потребитель
+    (контракты), и находки рентгена в него не попадали вовсе. Номер строки
+    берём из ТЕКСТА находки («строка 12»); если его там нет — `startLine: 1`
+    и это честно написано в сообщении (иначе GitHub нарисовал бы аннотацию
+    на строке 1 молча, выдав догадку за факт).
+    """
+    out: list[dict] = []
+    for f in findings:
+        t = (f.get("type") or "").strip()
+        rule = SARIF_XRAY_RULE.get(t)
+        if rule is None:
+            continue
+        details = (f.get("details") or "").strip()
+        rel = (f.get("file") or "").strip() or str(target)
+        m = _RE_FINDING_SRC_LINE.search(details)
+        line = int(m.group(1)) if m else 1
+        msg = f"[{t}] {details}"
+        if not m:
+            msg += " (строка в находке не указана — аннотация на строке 1)"
+        out.append({"rule": rule, "file": rel, "line": line, "message": msg})
+    return out
 
 
 def write_sarif(path: str, violations: list) -> int:
@@ -4696,6 +5708,10 @@ def _demo(args) -> int:
 
     total = ok = failed = skipped = vacuous = safety_failed = unknown = 0
     advisory_ok = 0  # Ф6.1: T_advisory — НЕ доказано и НЕ нарушено
+    # #554: доказано РЕШАТЕЛЕМ, но сертификат не проверен по ЛИМИТУ парсера
+    # (Belnap N на сертификате). Отдельный счётчик, чтобы это не путалось
+    # ни с FAIL, ни с обычным PASS с проверенным выводом.
+    proved_admitted = 0
     unconfirmed = 0  # правило №4: SAT, не подтверждённый живым вызовом
     # Контрпримеры для `--emit-pytest` (УЛУЧШЕНИЕ №4): найденный Z3 баг обязан
     # превращаться в ОБЫЧНЫЙ падающий pytest, а не только в строку в логе.
@@ -4755,7 +5771,7 @@ def _demo(args) -> int:
             # контрактном пути функция честно уходит в SKIP. В режиме `--xray`
             # тип возврата не важен (ищутся краш-пути) — там поведение прежнее.
             _ret = meta.get("ret")
-            if (not args.xray and _sem_of_suffix(p.suffix).bounded_ints and _ret
+            if (not getattr(args, "xray", False) and _sem_of_suffix(p.suffix).bounded_ints and _ret
                     and _ret != "void" and _ret not in TYPE_RANGE):
                 print(f"  {name} (стр. {ln}): SKIP — тип возврата {_ret!r} "
                       f"вне целочисленного подмножества")
@@ -4781,7 +5797,7 @@ def _demo(args) -> int:
                 if use_bv:
                     # УЛУЧШЕНИЕ №15: битовые операции -> QF_BV. Пересобираем тело в BV-теории
                     # ТЕМ ЖЕ разбором операторов (`_exec_clike` с другим `expr_fn`).
-                    w, signed = _bv_shape(meta.get("ranges"))
+                    w, signed = _bv_shape(meta.get("ranges"), meta.get("lang", "zig"))
                     if "@kern:bitvec32" in ftext:
                         w = 32
                     elif "@kern:bitvec64" in ftext:
@@ -4949,6 +5965,24 @@ def _demo(args) -> int:
             # b = 0 возвращают 0 по Yellow Paper — это ОПРЕДЕЛЕНО, и обвинять
             # такой код значило бы выдать ложное срабатывание за находку.
             if divisors and not (_sem_here and _sem_here.div_zero_value):
+                # ДЕФЕКТ #567 (ИЗМЕРЕНО): делитель-КОНСТАНТА (`amount // 100`)
+                # объявлялся «возможно деление на ноль: 100». Константа не может
+                # стать нулём — обязательство к ней неприменимо, поэтому её надо
+                # ВЫБРОСИТЬ до построения SMT, а не «доказывать» `(= 100 0)`.
+                # Литеральный же НОЛЬ — это гарантированный краш, он остаётся.
+                _lit = []
+                _sym = []
+                for _d in divisors:
+                    _e = str(_divisor_of(_d)).strip().lstrip("+-")
+                    (_lit if _e.isdigit() else _sym).append((_d, _e))
+                if any(_e == "0" for _d, _e in _lit):
+                    print(f"  [FAIL] {name}: ДЕЛЕНИЕ НА НОЛЬ КОНСТАНТЫ "
+                          f"(делитель: 0) — это гарантированный краш")
+                    failed += 1
+                    safety_failed += 1
+                    continue
+                divisors = [_d for _d, _e in _sym]
+            if divisors and not (_sem_here and _sem_here.div_zero_value):
                 try:
                     if meta.get("bv"):
                         _w, _s = meta["bv"]
@@ -4989,6 +6023,16 @@ def _demo(args) -> int:
                         "message": (f"{name}: возможно деление на ноль "
                                     f"(делитель: {', '.join(_divnames)})"
                                     + (f"; контрпример: {fmt_ce(ce)}" if ce else ""))})
+                    # ДЕФЕКТ #546: контрпример БЕЗОПАСНОСТИ в примеры для pytest
+                    # НЕ попадал (собирались только нарушения `ensures`), поэтому
+                    # `--emit-pytest` при реальном делении на ноль писал
+                    # `def test_no_counterexamples(): assert True` — ЗЕЛЁНЫЙ файл
+                    # вместо падающего теста. Теперь деление на ноль даёт тест.
+                    if ce and all(x in ce for x in params):
+                        examples.append({"name": name, "params": list(params),
+                                         "ens": f"{', '.join(_divnames)} != 0",
+                                         "vals": dict(ce), "line": ln, "file": str(p),
+                                         "kind": "div0"})
                     failed += 1
                     safety_failed += 1
                     continue
@@ -5100,6 +6144,27 @@ def _demo(args) -> int:
                     if "причина:" in line:
                         reason = line.split("причина:", 1)[1].strip()
                         break
+                # ДЕФЕКТ #554 (ИЗМЕРЕНО на `audits/cwe_twins/cwe680_good.c`):
+                # здесь смешивались ДВА разных исхода:
+                #   (а) чекер ОТВЕРГ вывод по существу (неверный шаг) -> SKIP;
+                #   (б) чекер НЕ ПРИМЕНИМ по ЛИМИТУ (глубина/размер вывода,
+                #       #553/#536) -> контракт ДОКАЗАН решателем, а сертификат
+                #       остаётся `N` (Belnap: не проверен), но это НЕ «код
+                #       обвинён». Пока оба печатали `[SKIP]`, гейт
+                #       `cwe-twins-check` считал `good`-близнеца ЛОЖНЫМ
+                #       ОБВИНЕНИЕМ (`[TP/FP]`, J падал) — то есть предел
+                #       ПАРСЕРА превращался в обвинение КОДА (класс #370).
+                _limit_markers = ("предела вложенности парсера", "больше предела парсера",
+                                  "ГЛУБЖЕ предела", "вывод больше предела")
+                if any(m in reason for m in _limit_markers):
+                    print(f"  [PASS] {name}: ДОКАЗАНО (допущено: пруф-чекер НЕ ПРИМЕНИМ — "
+                          f"{reason}) — вердикт РЕШАТЕЛЯ, сертификат не проверен (N)")
+                    f_funcs.append({"name": name, "line": ln, "verdict": "PASS",
+                                    "proof_check": "not_applicable",
+                                    "reason": reason})
+                    ok += 1
+                    proved_admitted += 1
+                    continue
                 print(f"  [SKIP] {name}: Z3 доказал, но пруф-чекер не покрывает "
                       f"вывод ({reason or 'причина не указана'})")
                 f_funcs.append({"name": name, "line": ln, "verdict": "SKIP",
@@ -5217,6 +6282,10 @@ def _demo(args) -> int:
                                 + (f"; контрпример Z3: {fmt_ce(vals)}" if vals else ""))})
                 failed += 1
     print("-" * 74)
+    if proved_admitted:
+        print(f"  [i] из доказанных {ok}: {proved_admitted} — с НЕПРИМЕНИМЫМ чекером "
+              f"(предел парсера; сертификат N, вердикт решателя)")
+
     print(f"ИТОГО: доказано {ok} | T_advisory {advisory_ok} | нарушено {failed} (из них "
           f"безопасность: {safety_failed}) | НЕ РЕШЕНО {unknown} | "
           f"ЛОЖНЫХ ТРЕВОГ {unconfirmed} | "
@@ -5224,7 +6293,9 @@ def _demo(args) -> int:
           f"вне подмножества {skipped} | всего {total}")
     # ---- УЛУЧШЕНИЕ №4: ПАДАЮЩИЙ PYTEST ИЗ КОНТРПРИМЕРА Z3 ----------------
     if getattr(args, "emit_pytest", None):
-        emit_pytest(args.emit_pytest, examples, args.files)
+        _rc_ep = emit_pytest(args.emit_pytest, examples, args.files, failed)
+        if _rc_ep != 0:
+            return _rc_ep
     # ---- ЭКСПОРТ ДЛЯ GITHUB (Этап 1) -------------------------------------
     # SARIF 2.1.0 -> красные плашки в Code Scanning / Pull Request;
     # ::error-аннотации -> работают даже без GitHub Advanced Security.
@@ -5430,6 +6501,10 @@ def _range_entry_guards(st, env) -> list:
         return []
 
 
+def _is_path_like_name(node) -> bool:
+    """Имя-ПУТЬ (`rel`, `path`, `file`): в Python `/` — склейка путей (#622)."""
+    return isinstance(node, ast.Name) and bool(_RE_PATH_LIKE.match(node.id))
+
 def _crash_collect(n, nguards, params, kernc, found, fnname, syms, env) -> None:
     """Проверить ОДИН узел на деление на ноль с учётом гардов пути.
 
@@ -5477,6 +6552,9 @@ def _walk_branches(stmts, path: list[str], params: list[str], kernc,
                 env[st.targets[0].id] = expr_smt(st.value, env)
             except (Unsupported, NoReturn):
                 env.pop(st.targets[0].id, None)
+            # ДЕФЕКТ #584: постусловия стандартной библиотеки (`bisect_left`
+            # возвращает индекс в [0, len]) — это ИСТИННЫЕ факты о результате.
+            path = path + _stdlib_postconds(st.value, st.targets[0], syms, env)
             # ДЕФЕКТ #378: значение присваивания ОБЯЗАНО проходить краш-обход.
             for _n, _ng in _walk_expr_guarded(st.value, path, syms, env):
                 _crash_collect(_n, _ng, params, kernc, found, fnname, syms, env)
@@ -5500,7 +6578,9 @@ def _walk_branches(stmts, path: list[str], params: list[str], kernc,
             try:
                 path = path + [_cond_smt(st.test, syms, env)]
             except (Unsupported, NoReturn):
-                pass
+                # ДЕФЕКТ #576: непереводимый конъюнкт (`n & 1`) больше НЕ
+                # выбрасывает весь assert — берём переводимую часть.
+                path = path + _cond_smt_partial(st.test, syms, env)
             continue
         # ДЕФЕКТ #179 (Loop-Modified Variable Kill): переменная, которой
         # присваивают ВНУТРИ цикла, после цикла уже не равна начальному
@@ -5537,6 +6617,31 @@ def _walk_branches(stmts, path: list[str], params: list[str], kernc,
                 cond = _cond_smt(st.test, syms, env)
             except (Unsupported, NoReturn):
                 skipped.append(f"{fnname}: условие на строке {st.lineno} вне подмножества")
+                continue
+            # ДЕФЕКТ #589 (ИЗМЕРЕНО): условие, переведённое в `_havoc_N`, НЕЛЬЗЯ
+            # класть в путь. Символ не объявлен, SMT-запрос становится
+            # НЕВАЛИДНЫМ, решатель отвечает `unknown` — и ВСЕ последующие
+            # обязанности МОЛЧА теряются (ложный ОТРИЦАТЕЛЬНЫЙ результат, хуже
+            # ложного обвинения).
+            #   if undefined_pred(base): return None   -> `_havoc_1`
+            #   return a // (base - 2)                 -> находки НЕТ (а без
+            #                                             этого `if` — есть)
+            # Поэтому: путь НЕ сужаем (гард не выдумываем), но ОБЕ ветви
+            # обходим с ТЕМ ЖЕ путём — проверки внутри тела сохраняются.
+            if cond and "havoc" in cond:
+                # ДЕФЕКТ #581: непереводимое условие может быть ПРЕДИКАТОМ, у
+                # которого есть суммаризация (`is_bad(x) == False => not cond`).
+                # Тогда ветвь else и код после выходящей ветви получают этот
+                # факт — ровно как при прямой проверке.
+                _pf = _pred_neg_facts(st.test, syms)
+                skipped.append(f"{fnname}: условие на строке {st.lineno} "
+                               f"вне подмножества — путь не сужается (#589)")
+                _walk_branches(st.body, path, params, kernc, found, skipped,
+                               fnname, syms, env)
+                _walk_branches(st.orelse, path + _pf, params, kernc, found,
+                               skipped, fnname, syms, env)
+                if _pf and not st.orelse and _block_exits(st.body):
+                    path = path + _pf
                 continue
             # ДОСТИЖИМА ли ветка THEN?
             sat_then = _smt_sat(kernc, params, path + [cond])
@@ -5578,6 +6683,8 @@ def _walk_branches(stmts, path: list[str], params: list[str], kernc,
                     if not _could_be_zero(div) or not _mentions_param(div, params):
                         continue
                     sat_dz = _smt_sat(kernc, params, nguards + [f"(= {div} 0)"])
+                    if sat_dz is True and _is_path_like_name(n.right):
+                        continue
                     if sat_dz is True:
                         found.append(f"[CRASH PATH] {fnname}: строка {n.lineno} — "
                                      f"возможно деление на ноль: {div} == 0")
@@ -5608,6 +6715,8 @@ def _walk_branches(stmts, path: list[str], params: list[str], kernc,
                     if not _could_be_zero(div) or not _mentions_param(div, params):
                         continue
                     sat_dz = _smt_sat(kernc, params, nguards + [f"(= {div} 0)"])
+                    if sat_dz is True and _is_path_like_name(n.right):
+                        continue
                     if sat_dz is True:
                         found.append(f"[CRASH PATH] {fnname}: строка {n.lineno} — "
                                      f"возможно деление на ноль: {div} == 0")
@@ -5694,6 +6803,9 @@ def _smt_verdict(kernc, params, asserts) -> tuple[str, str | None]:
         _SMT_CALLS[0] += 1
         return _hit
     _rc, out = run_kernc(kernc, smt)
+    if "TIMEOUT" in out and "КОНТРПРИМЕР" not in out and "ДОКАЗАНО" not in out:
+        # #677: решатель не успел — это «НЕ РЕШЕНО», а не SAT и не доказательство.
+        return ("unknown", "solver timeout (--func-timeout)")
     if "КОНТРПРИМЕР" in out:
         for ln in out.splitlines():
             if "КОНТРПРИМЕР" in ln:
@@ -5827,6 +6939,79 @@ def _cond_smt(node, syms: set, env=None):
     node = _LenRewrite(syms).visit(ast.parse(ast.unparse(node), mode="eval").body)
     ast.fix_missing_locations(node)
     return expr_smt(node, dict(env or {}))
+
+
+def _stdlib_postconds(value, target, syms, env) -> list:
+    """ПОСТУСЛОВИЯ СТАНДАРТНОЙ БИБЛИОТЕКИ -> гарды пути (дефект #584).
+
+    ЧТО БЫЛО СЛОМАНО (ИЗМЕРЕНО на TheAlgorithms/Python, `searches/binary_search.py`):
+
+        index = bisect.bisect_left(sorted_collection, item)
+        if index != len(sorted_collection) and sorted_collection[index] == item:
+
+    `bisect_left` ГАРАНТИРУЕТ `0 <= index <= len(a)`, но модель этого не знала:
+    гард `index != len(a)` исключает ТОЛЬКО равенство, поэтому решатель брал
+    `index > len(a)` и выдавал [BOUNDS PATH] на `sorted_collection[index]` —
+    ложное обвинение на корректном коде (живой прогон падения не даёт).
+
+    ЗВУЧНОСТЬ: добавляются только ФАКТЫ, истинные при любом вызове
+    (`bisect_left` возвращает индекс вставки в `[0, len]`). Ничего не
+    выдумывается: если аргумент не переводится в SMT — правила нет.
+    """
+    out: list = []
+    if not (isinstance(value, ast.Call) and isinstance(target, ast.Name)):
+        return out
+    fn = value.func
+    name = fn.attr if isinstance(fn, ast.Attribute) else getattr(fn, "id", "")
+    if name not in ("bisect_left", "bisect_right", "bisect"):
+        return out
+    if not value.args:
+        return out
+    try:
+        idx = expr_smt(ast.Name(id=target.id, ctx=ast.Load()), env)
+        seq = expr_smt(value.args[0], env)
+    except (Unsupported, NoReturn, KeyError, SyntaxError):
+        return out
+    if not idx or not seq:
+        return out
+    out.append(f"(>= {idx} 0)")
+    try:
+        _nd = _LenRewrite(set(syms or ())).visit(
+            ast.parse(f"len({ast.unparse(value.args[0])})", mode="eval").body)
+        ast.fix_missing_locations(_nd)
+        length = expr_smt(_nd, dict(env or {}))
+    except (Unsupported, NoReturn, KeyError, SyntaxError):
+        length = None
+    if length:
+        out.append(f"(<= {idx} {length})")
+    return out
+
+
+def _cond_smt_partial(node, syms: set, env=None) -> list:
+    """Транслируемые КОНЪЮНКТЫ условия (дефект #576).
+
+    `assert (n > 2) and (n & 1) and (2 <= base < n)` — побитовое `n & 1`
+    не переводится в Int-теорию, и раньше из-за ОДНОГО непереводимого
+    конъюнкта терялся ВЕСЬ гард: `x % n` при `n == 0` давал ложный
+    [CRASH PATH]. ИЗМЕРЕНО на more-itertools `_strong_probable_prime`
+    (00383df) — живой прогон `_strong_probable_prime(0, 2)` даёт
+    AssertionError, то есть обвинение было ложным.
+
+    Взять ЧАСТЬ конъюнктов КОРРЕКТНО: из истинности `A and B` следует
+    истинность `A`, поэтому такой гард не выдумывает ограничений — он
+    просто слабее полного. Непереводимый конъюнкт пропускается.
+    """
+    if isinstance(node, ast.BoolOp) and isinstance(node.op, ast.And):
+        conj = node.values
+    else:
+        conj = [node]
+    out: list = []
+    for c in conj:
+        try:
+            out.append(_cond_smt(c, syms, env))
+        except (Unsupported, NoReturn):
+            continue
+    return out
 
 
 def _block_exits(body) -> bool:
@@ -5989,6 +7174,20 @@ def _loop_range_guard(st, syms: set) -> tuple[str, list[str], set] | None:
     var = st.target.id
 
     local = set(syms)
+    # ДЕФЕКТ #588: `for c in range(len(r))` — `r` обязан попасть в символы,
+    # иначе `len(r)` не переписывается в `kern_len_r`, границы счётчика
+    # получают ДРУГОЙ символ (`len__r`) и `r[c]` обвиняется при `c = -1`
+    # (ИЗМЕРЕНО на `conversions/negative_binary_base_to_int.py`, где
+    # `r = negative_binary_str[::-1]`). `kern_len_X` — длина самого `X`,
+    # поэтому факт `0 <= c < kern_len_r` верен при любом содержимом.
+    for _n in (lo, hi) + ((step,) if step is not None else ()):
+        if _n is None:
+            continue
+        for _c in ast.walk(_n):
+            if (isinstance(_c, ast.Call) and isinstance(_c.func, ast.Name)
+                    and _c.func.id == "len" and _c.args
+                    and isinstance(_c.args[0], ast.Name)):
+                local.add(_c.args[0].id)
 
     def _smt(node):
         try:
@@ -6126,6 +7325,11 @@ def _walk_bounds(body, path, params, lens, kernc, found, fname, syms=None,
     # `var = len(arr)` и снимается, как только переменная переназначена.
     alias_path: list[str] = []
     alias_of: dict[str, str] = {}
+    postconds_by_var: dict[str, list] = {}
+    # ДЕФЕКТ #583: ЗНАЧЕНИЯ-КОНСТАНТЫ перед циклом (`low = 0`). Нужны для
+    # доказательства инварианта нижней границы; при любом другом присваивании
+    # имя из словаря удаляется.
+    const_env: dict[str, int] = {}
     for st in body:
         al = _len_alias(st)
         if al is not None:
@@ -6138,7 +7342,29 @@ def _walk_bounds(body, path, params, lens, kernc, found, fname, syms=None,
             if nm in alias_of:
                 del alias_of[nm]
                 alias_path = [c for c in alias_path if not c.startswith(f"(= {nm} ")]
-        eff = path + alias_path
+        # ДЕФЕКТ #584 (BOUNDS-обход): постусловия stdlib (`bisect_left` -> индекс
+        # в [0, len]) живут ровно до ПЕРЕПРИСВАИВАНИЯ переменной. Иначе `index`
+        # обвинялся бы при `index = len(...) + 7`, что уже неверно.
+        if (isinstance(st, ast.Assign) and len(st.targets) == 1
+                and isinstance(st.targets[0], ast.Name)):
+            _pn = st.targets[0].id
+            postconds_by_var.pop(_pn, None)
+            const_env.pop(_pn, None)
+            if isinstance(st.value, ast.Constant) and isinstance(st.value.value, int):
+                const_env[_pn] = st.value.value
+            _pc = _stdlib_postconds(st.value, st.targets[0], syms, {})
+            if _pc:
+                postconds_by_var[_pn] = _pc
+        else:
+            # ВАЖНО (дефект #583): для САМОГО цикла словарь НЕ чистим — иначе
+            # `_assigned_names(While)` стирал `low = 0` ДО доказательства
+            # инварианта, и инвариант не вычислялся никогда (проверено отладкой:
+            # `const_env = {}` в точке обработки `while`).
+            if not isinstance(st, (ast.While, ast.For)):
+                for _pn in _assigned_names(st):
+                    postconds_by_var.pop(_pn, None)
+                    const_env.pop(_pn, None)
+        eff = path + alias_path + [c for _v in postconds_by_var.values() for c in _v]
         # ДЕФЕКТ #468a (assert как ПУТЕВОЙ ГАРД в BOUNDS-обходе): `assert len(x) == 1`
         # — ИСТИННОЕ условие ВСЕГО дальнейшего кода, а не комментарий. В crash-обходе
         # это сделано дефектом #179, но ЗДЕСЬ ветки не было. ИЗМЕРЕНО на охоте:
@@ -6224,20 +7450,29 @@ def _walk_bounds(body, path, params, lens, kernc, found, fname, syms=None,
             _walk_bounds(st.body, eff + ([cond] if cond else []), params, lens,
                          kernc, found, fname, syms, in_while=in_while, notes=notes)
             neg = f"(not {cond})" if cond else None
-            _walk_bounds(st.orelse, eff + ([neg] if neg else []), params, lens,
+            # ДЕФЕКТ #581: если условие — ПРЕДИКАТ с суммаризацией, ветвь else
+            # (и код после выходящей ветви) знает `not cond(arg)`.
+            _pf = _pred_neg_facts(st.test, syms)
+            _walk_bounds(st.orelse, eff + ([neg] if neg else []) + _pf, params, lens,
                          kernc, found, fname, syms, in_while=in_while, notes=notes)
             # ИНДЕКСЫ В УСЛОВИИ `if` (дефект #315): ветка завершается `continue`,
             # поэтому общий `ast.walk` по инструкции до них НЕ доходил — индекс
             # вида `if a[i] == 5:` не проверялся ВООБЩЕ. Условие вычисляется на
             # текущем пути, поэтому сканируем его с тем же `eff`.
-            for sub in [n for n in ast.walk(st.test) if isinstance(n, ast.Subscript)]:
-                _bounds_one(sub, eff, params, lens, kernc, found, fname, syms, in_while, notes)
+            # ДЕФЕКТ #584 (остаток): индексы в условии `if` проверяются с учётом
+            # ЛЕНИВОГО `and` (`A and B` вычисляет B только при истинном A), иначе
+            # `if index != len(x) and x[index] == item` обвиняется при `len(x) = 0`.
+            _kl = {n for n in (set(lens) | set(alias_of.values()) | syms)
+                   if n not in ("", "result")}
+            for _sub, _spath in _subscripts_with_path(st.test, eff, syms, _kl):
+                _bounds_one(_sub, _spath, params, lens, kernc, found, fname, syms,
+                            in_while, notes)
             # ИЗМЕРЕНО: операторы ПОСЛЕ `if` раньше теряли путевое условие, и
             # `get_safe` (с гардами) ЛОЖНО обвинялся в выходе за границы.
             # Если ветка THEN безусловно завершается, то всё последующее
             # выполняется при `NOT cond` -> сужаем путь.
-            if neg and _block_exits(st.body):
-                path = eff + [neg]
+            if _block_exits(st.body) and (neg or _pf):
+                path = eff + ([neg] if neg else []) + _pf
             continue
         # ДЕФЕКТ #314: циклы и `match` по длине не моделировались вовсе — их
         # тела обходились БЕЗ сужения, поэтому индексы, ограниченные идиомой
@@ -6266,6 +7501,12 @@ def _walk_bounds(body, path, params, lens, kernc, found, fname, syms=None,
             for sub in [n for n in ast.walk(st.test) if isinstance(n, ast.Subscript)]:
                 _bounds_one(sub, wpath, params, lens, kernc, found, fname, syms,
                             in_while=True, notes=notes)
+            # ДЕФЕКТ #583: инвариант нижней границы (`low = 0`, растёт в цикле).
+            # Доказан решателем; без него значение переменной терялось вместе с
+            # гардом (#179) и индексы после цикла обвинялись при `low = -2`.
+            _inv = _monotone_loop_guards(st, eff, const_env, syms, kernc, params)
+            if _inv:
+                path = eff + _inv
             continue
         if isinstance(st, ast.For):
             g = _loop_len_guard(st)
@@ -6302,7 +7543,10 @@ def _walk_bounds(body, path, params, lens, kernc, found, fname, syms=None,
             continue
         # ДЕФЕКТ #322: путь учитывает УСЛОВНЫЕ ВЫРАЖЕНИЯ — тернарник
         # (`x[0] if xs else None`) это ГАРД своей ветви, а не общий путь.
-        for sub, spath in _subscripts_with_path(st, eff, syms):
+        # #552: имена с ИЗВЕСТНОЙ длиной проверяются и на ЗАПИСЬ.
+        _known_len = {n for n in (set(lens) | set(alias_of.values()) | syms)
+                      if n not in ("", "result")}
+        for sub, spath in _subscripts_with_path(st, eff, syms, _known_len):
             _bounds_one(sub, spath, params, lens, kernc, found, fname, syms, in_while, notes)
 
 
@@ -6336,7 +7580,229 @@ def _write_targets(root) -> set:
     return out
 
 
-def _subscripts_with_path(st, path: list, syms: set) -> list:
+def _div_lemmas(expr: str) -> list:
+    """ИСТИННЫЕ леммы о `(div X k)` при положительном литеральном `k` (#583).
+
+    Решатель отвечал `unknown` на индуктивный вопрос с Int-`div`, поэтому
+    доказательство инварианта не проходило. Леммы дают ровно тот факт, которого
+    не хватало:
+        X >= 0  =>  div(X, k) >= 0        (k >= 1)
+    Она ВЕРНА для любого X (для отрицательных floor-деление только уменьшает
+    значение, для неотрицательных — тем более), поэтому звучность сохраняется:
+    добавляем не догадку, а теорему.
+    """
+    out: list = []
+    i = 0
+    while True:
+        i = expr.find("(div ", i)
+        if i < 0:
+            break
+        depth, j = 0, i
+        while j < len(expr):
+            if expr[j] == "(":
+                depth += 1
+            elif expr[j] == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            j += 1
+        term = expr[i:j + 1]
+        body = term[len("(div "):-1].rsplit(" ", 1)
+        if len(body) == 2 and body[1].isdigit() and body[1] != "0":
+            x = body[0]
+            out.append(f"(=> (>= {x} 0) (>= {term} 0))")
+        i = j
+    return out
+
+
+def _monotone_loop_guards(loop, path, const_env, syms, kernc, params) -> list:
+    """ИНВАРИАНТ НИЖНЕЙ ГРАНИЦЫ переменной цикла (дефект #583).
+
+    ЧТО БЫЛО СЛОМАНО (ИЗМЕРЕНО на `TheAlgorithms/Python`,
+    `sorts/binary_insertion_sort.py`):
+
+        low = 0
+        while low <= high:
+            mid = (low + high) // 2
+            if ...: high = mid - 1
+            else:   low = mid + 1
+        for j in range(i, low, -1):
+            collection[j] = collection[j - 1]      <- ЛОЖНОЕ [BOUNDS PATH]
+
+    Контрпример был `low = -2`: дефект #179 вычищает ЗНАЧЕНИЕ переменной,
+    изменяемой внутри цикла (иначе `all_good = all_good and res` давало
+    ложные [DEAD BRANCH]). Вместе со значением терялась и НИЖНЯЯ ГРАНИЦА,
+    хотя `low` стартует в 0 и только растёт.
+
+    ЗВУЧНОСТЬ: гард `v >= c` добавляется ТОЛЬКО если решатель доказал, что
+    КАЖДОЕ присваивание внутри цикла сохраняет его при `v >= c` и условии
+    цикла — то есть это настоящий инвариант, а не догадка. Условия ветвлений
+    намеренно ИГНОРИРУЮТСЯ (проверяются все присваивания сразу): требование
+    получается СТРОЖЕ, значит вывод остаётся верным. Если хоть одно
+    присваивание не переводится в SMT — гарда нет (честный отказ).
+    """
+    if not (isinstance(loop, ast.While) and const_env):
+        return []
+    try:
+        wcond = _cond_smt(loop.test, syms)
+    except (Unsupported, NoReturn):
+        return []
+    if not wcond or "havoc" in wcond:
+        return []
+    assigned: set = set()
+    for n in ast.walk(loop):
+        if isinstance(n, ast.Assign):
+            for t in n.targets:
+                if isinstance(t, ast.Name):
+                    assigned.add(t.id)
+        elif isinstance(n, (ast.AugAssign, ast.AnnAssign)):
+            t = getattr(n, "target", None)
+            if isinstance(t, ast.Name):
+                assigned.add(t.id)
+
+    out: list = []
+    for var, init in (const_env or {}).items():
+        if var not in assigned:
+            continue
+        try:
+            init_smt = str(int(init))
+        except (TypeError, ValueError):
+            continue
+        fresh = f"{var}__loop"
+        # Последовательная подстановка присваиваний тела: значение `var` в конце
+        # итерации выражается через значение в начале (`var__loop`).
+        env = {var: fresh}
+        ok = True
+        for st in ast.walk(loop):
+            if isinstance(st, ast.Assign) and len(st.targets) == 1 \
+                    and isinstance(st.targets[0], ast.Name):
+                try:
+                    env[st.targets[0].id] = expr_smt(st.value, env)
+                except (Unsupported, NoReturn):
+                    env[st.targets[0].id] = None
+            elif isinstance(st, (ast.AugAssign,)) and isinstance(st.target, ast.Name):
+                _op = {ast.Add: "+", ast.Sub: "-", ast.Mult: "*"}.get(type(st.op))
+                if _op is None:
+                    ok = False
+                    break
+                try:
+                    env[st.target.id] = f"({_op} {env.get(st.target.id, st.target.id)} " \
+                                        f"{expr_smt(st.value, env)})"
+                except (Unsupported, NoReturn):
+                    ok = False
+                    break
+        if not ok:
+            continue
+        new_expr = env.get(var)
+        if not new_expr:
+            continue
+        # Условие цикла ОБЯЗАНО говорить о том же символе, что и присваивания
+        # (`var__loop`), иначе связка «условие + присваивание» рассыпается и
+        # доказательство не проходит (проверено: контрпример `low#loop = -5`
+        # при условии `low <= high` на ДРУГОМ символе).
+        try:
+            wcond_v = expr_smt(loop.test, {var: fresh})
+        except (Unsupported, NoReturn):
+            wcond_v = wcond
+        viol = path + [wcond_v, f"(>= {fresh} {init_smt})"] + _div_lemmas(new_expr) + [
+            f"(not (>= {new_expr} {init_smt}))"]
+        if _smt_sat(kernc, params, viol) is False:
+            out.append(f"(>= {var} {init_smt})")
+    return out
+
+
+_PRED_SUMMARIES: dict = {}
+
+
+class _SubstParam(ast.NodeTransformer):
+    """Подставить фактический аргумент вместо параметра предиката."""
+
+    def __init__(self, param: str, arg):
+        self.param = param
+        self.arg = arg
+
+    def visit_Name(self, node):  # noqa: N802
+        if node.id == self.param:
+            import copy
+            return copy.deepcopy(self.arg)
+        return node
+
+
+def _predicate_summaries(tree) -> dict:
+    """Суммаризация функций-предикатов (дефект #581).
+
+    ИЗМЕРЕНО (полигон `tb7`/`tb8`): защита в ВЫЗЫВАЕМОЙ функции не сужала путь
+
+        def is_bad(base):
+            if base < 3: return True
+            return False
+        def f(a, base):
+            if is_bad(base): return None      # после этого base >= 3
+            return a // (base - 2)            # деления на ноль быть не может
+
+    и `a // (base - 2)` обвинялось в делении на ноль, тогда как прямая охрана
+    (`if base < 3: return None`) обвинение снимает (tb7 = 0, tb8 = 1).
+
+    ЧТО ИМЕННО ЗВУЧНО. `f(x) == False` означает, что НИ ОДНА ветвь, возвращающая
+    True, не сработала, то есть `not cond` для КАЖДОГО такого условия. Поэтому
+    берётся только направление
+        f(x) == False  =>  not cond[param := x]
+    Обратное (`== True => cond`) НЕЛЬЗЯ: истину может дать другая ветвь.
+    """
+    out: dict = {}
+    for fn in ast.walk(tree):
+        if not isinstance(fn, ast.FunctionDef) or len(fn.args.args) != 1:
+            continue
+        param = fn.args.args[0].arg
+        conds: list = []
+        falses = 0
+        for st in fn.body:
+            if isinstance(st, ast.Return):
+                if isinstance(st.value, ast.Constant) and st.value.value is False:
+                    falses += 1
+                continue
+            if (isinstance(st, ast.If) and len(st.body) == 1
+                    and isinstance(st.body[0], ast.Return)
+                    and isinstance(st.body[0].value, ast.Constant)
+                    and st.body[0].value.value is True):
+                conds.append(st.test)
+        if falses and conds:
+            out[fn.name] = (param, conds)
+    return out
+
+
+def _pred_neg_facts(test, syms) -> list:
+    """Гарды, истинные при `test == False` для суммаризованного предиката."""
+    if not _PRED_SUMMARIES:
+        return []
+    call = test
+    negated = False
+    if isinstance(call, ast.UnaryOp) and isinstance(call.op, ast.Not):
+        call, negated = call.operand, True
+    if not (isinstance(call, ast.Call) and isinstance(call.func, ast.Name)
+            and len(call.args) == 1):
+        return []
+    summ = _PRED_SUMMARIES.get(call.func.id)
+    if not summ:
+        return []
+    param, conds = summ
+    out: list = []
+    for cond_ast in conds:
+        try:
+            sub = _SubstParam(param, call.args[0]).visit(
+                ast.parse(ast.unparse(cond_ast), mode="eval").body)
+            ast.fix_missing_locations(sub)
+            c = _cond_smt(sub, syms)
+        except (Unsupported, NoReturn, SyntaxError):
+            continue
+        if not c or "havoc" in c:
+            continue
+        out.append(c if negated else f"(not {c})")
+    return out
+
+
+def _subscripts_with_path(st, path: list, syms: set,
+                          known_len: set | None = None) -> list:
     """Подвыражения `arr[i]` вместе с условиями, которые их ГАРАНТИРУЮТ.
 
     ДЕФЕКТ #322. Условное ВЫРАЖЕНИЕ (`return x[0] if xs else None`,
@@ -6361,6 +7827,21 @@ def _subscripts_with_path(st, path: list, syms: set) -> list:
     """
     out: list[tuple] = []
     writes = _write_targets(st)      # #476c: записи по ключу не читаются
+    # ДЕФЕКТ #552 (ИЗМЕРЕНО на `audits/cwe_twins/cwe787_bad.py`): исключение
+    # записей было СЛИШКОМ широким. Для СЛОВАРЯ (`d[k] = v`) оно верное —
+    # длины нет, границы бессмысленны (#476c), — но запись в МАССИВ
+    # (`data[i] = v` с известной длиной из литерала/`@kern:len`/`len()`) это
+    # ровно CWE-787, и её НАДО проверять. ЗАМЕР ДО: `write_bad` давал
+    # `checked 0 / 1 (no obligations 1)`, гейт печатал `[FN/TN] CWE-787`.
+    checked_writes: set = set()
+    if known_len:
+        for node in ast.walk(st):
+            if not isinstance(node, ast.Assign):
+                continue
+            for t in node.targets:
+                if (isinstance(t, ast.Subscript) and isinstance(t.value, ast.Name)
+                        and t.value.id in known_len):
+                    checked_writes.add(id(t))
 
     def cond_of(test) -> str | None:
         stripped = _drop_isinstance(test)
@@ -6371,14 +7852,67 @@ def _subscripts_with_path(st, path: list, syms: set) -> list:
         except (Unsupported, NoReturn):
             return None
 
+    def _boolop(node, cond_path: list) -> None:
+        """ЛЕНИВЫЕ гарды `A and B` / `A or B` (дефект #585).
+
+        Второй операнд `A and B` вычисляется ТОЛЬКО при истинном A (`A or B` —
+        только при ложном). Без этого `if index != len(x) and x[index] == item`
+        обвинялся контрпримером `index = 0, len(x) = 0`, хотя при `len(x) == 0`
+        ветка не выполняется вовсе: ложное обвинение на корректном коде.
+        """
+        _lazy = list(cond_path)
+        for _i, _v in enumerate(node.values):
+            if isinstance(_v, ast.Subscript) and (
+                    id(_v) not in writes or id(_v) in checked_writes):
+                out.append((_v, _lazy))
+            walk(_v, _lazy)
+            if _i < len(node.values) - 1:
+                _c = cond_of(_v)
+                if _c:
+                    _lazy = _lazy + ([_c] if isinstance(node.op, ast.And)
+                                     else [f"(not {_c})"])
+
     def walk(node, cond_path: list) -> None:
+        if isinstance(node, ast.BoolOp):
+            _boolop(node, cond_path)
+            return
         for child in ast.iter_child_nodes(node):
+            if isinstance(child, ast.BoolOp):
+                # ДЕФЕКТ #585: ЛЕНИВОЕ вычисление в bounds-обходе — см. `_boolop`.
+                _boolop(child, cond_path)
+                continue
+            if isinstance(child, (ast.ListComp, ast.SetComp, ast.GeneratorExp,
+                                  ast.DictComp)):
+                # ДЕФЕКТ #588: `[int(r[c]) * ... for c in range(len(r))]` —
+                # генератор это ЦИКЛ, и его счётчик имеет те же границы, что
+                # `for c in range(...)`. Без этого `r[c]` внутри генератора
+                # обвинялся при `c = -1` (ИЗМЕРЕНО на TheAlgorithms/Python).
+                _extra: list = []
+                for _gen in child.generators:
+                    _fake = ast.For(target=_gen.target, iter=_gen.iter, body=[], orelse=[])
+                    try:
+                        _g = _loop_range_guard(_fake, syms)
+                    except (Unsupported, NoReturn):
+                        _g = None
+                    if _g is not None:
+                        _extra = _extra + list(_g[1])
+                _ipath = cond_path + _extra
+                _elts = ([child.key, child.value] if isinstance(child, ast.DictComp)
+                         else [child.elt])
+                for _e in _elts:
+                    walk(_e, _ipath)
+                for _gen in child.generators:
+                    for _iff in _gen.ifs:
+                        walk(_iff, _ipath)
+                continue
             if isinstance(child, ast.IfExp):
                 c = cond_of(child.test)
                 walk(child.body, cond_path + ([c] if c else []))
                 walk(child.orelse, cond_path + ([f"(not {c})"] if c else []))
                 continue
-            if isinstance(child, ast.Subscript) and id(child) not in writes:
+            if isinstance(child, ast.Subscript) and (id(child) not in writes
+
+                                                    or id(child) in checked_writes):
                 out.append((child, cond_path))
             walk(child, cond_path)
 
@@ -6513,7 +8047,30 @@ def _bounds_one(sub, path, params, lens, kernc, found, fname, syms, in_while,
         # контрпример был бессмысленным. Приводим индекс к ТОЙ ЖЕ символической
         # длине, что и границы, и требуем неотрицательности новых символов.
         _rw = _LenRewrite(set(syms))
-        _sl = _rw.visit(ast.parse(ast.unparse(sub.slice), mode="eval").body)
+        # ДЕФЕКТ #699 (нашёл `run_time_machine.py` на РЕАЛЬНОМ коде more-itertools):
+        # `ast.unparse` среза даёт `":n"` / `"0:5"` — это НЕ выражение, и
+        # `ast.parse(..., mode="eval")` падал `SyntaxError: invalid syntax` на ЛЮБОМ
+        # срезе (а срезы есть почти в любой функции работы со списками/строками).
+        # Итог: `--xray` обрывался вместо анализа функции, то есть целый класс
+        # Python-кода был слепым. Теперь граница берётся напрямую из AST (deepcopy,
+        # без unparse->parse), а для среза проверяется только верхняя граница —
+        # и это ЯВНО объявлено заметкой, чтобы не выдать частичную проверку за полную.
+        # ДЕФЕКТ #652 (нашёл `--xray` НА СЕБЕ: `tools/live_replay.py:525`): СРЕЗ
+        # ОБВИНЯЛСЯ КАК ИНДЕКС. Ветка #699 брала верхнюю границу среза и
+        # подставляла её в обязательство ИНДЕКСА `0 <= b < len(arr)`, поэтому
+        # `txt[:limit]` при `limit = -1` объявлялся `[BOUNDS PATH]` — хотя в Python
+        # срез НЕ бросает: `txt[:-1]`, `txt[:999]`, `txt[-5:]` легальны при любой
+        # длине, включая пустую строку. Срез нельзя проверять обязательством
+        # индекса НИКОГДА, поэтому здесь только честная заметка (класс N):
+        # что именно НЕ смоделировано, названо, а обвинения нет.
+        if isinstance(sub.slice, ast.Slice):
+            _note(f"[BOUNDS SLICE] {fname}: `{arr}[срез]` (строка {sub.lineno}) — "
+                  f"срез не обвиняется: Python обрезает сам (отрицательная и "
+                  f"превышающая длина границы легальны), шаг и нижняя граница "
+                  f"НЕ моделируются — это НЕОПРЕДЕЛЁННОСТЬ (N), не находка")
+            return
+        else:
+            _sl = _rw.visit(copy.deepcopy(sub.slice))
         ast.fix_missing_locations(_sl)
         idx = expr_smt(_sl, {})
         for _s in _rw.syms:
@@ -6560,6 +8117,21 @@ _LAST_XRAY: dict = {}
 # МУСОРНЫЕ КАТАЛОГИ ЧУЖИХ РЕПОЗИТОРИЕВ. Без этого сканер тратил бы всё время на
 # сторонние зависимости вместо кода проекта (и мог наткнуться на «мины» в них).
 _XRAY_SKIP_DIRS = {".git", ".hg", ".svn",
+                   # #672 (найдено охотой): НЕ-БОЕВЫЕ каталоги. ИЗМЕРЕНО на 5
+                   # корпусах: из 9 находок 5 пришлись на `tests/externals/` —
+                   # сторонний код, положенный в чужие тесты. Обвинение там
+                   # выглядит как находка в библиотеке, хотя ею не является.
+                   # Срез рейда = продакшн-код; тесты можно взять явным путём.
+                   "tests", "test", "testing", "spec", "specs",
+                   "examples", "example", "samples", "demo", "demos",
+                   "externals", "fuzz", "fuzzing", "bench", "benches", "benchmarks",
+                   # #675 (Виток 2, ultrajson): `deps/` — ВЕНДОРЕННЫЙ сторонний код
+                   # (double-conversion целиком положен в lib и не поддерживается
+                   # проектом). 5 из 7 находок ultrajson пришлись ровно туда.
+                   # ВАЖНО (ревью, верно): `libs/` здесь БЫТЬ НЕ ДОЛЖНО — во многих
+                   # C/C++/Rust-репозиториях это СОБСТВЕННЫЙ боевой код проекта
+                   # (`libs/<module>/src/`), и скип создал бы слепую зону с ложным «0».
+                   "deps", "dependencies", "3rdparty", "thirdparty",
                    ".venv", ".venv38", ".venv-evalplus", "venv", "env", "virtualenv",
                    "node_modules", "bower_components",
                    "vendor", "third_party", "third-party", "external",
@@ -6631,6 +8203,65 @@ def _skip_key(exc: object) -> str:
     return txt[:60] or "без описания"
 
 
+_XRAY_DEBUG_SKIP = os.environ.get("KERN_DEBUG_XRAY_SKIP") == "1"
+_FUNNEL_ROWS: list = []
+# Диагностика #658: только под env — дефолтный вывод и ABI --xray-json не меняются.
+_drop_details: dict[str, int] = _collections.Counter()
+
+
+def _classify_cond(cond: str) -> tuple[str, str]:
+    """Метка отказа по ТЕКСТУ условия: (tag, подвыражение).
+
+    Порядок проверок = порядок, в котором парсер C-условий упирается в
+    неподдержанное подвыражение слева направо. Это КЛАССИФИКАЦИЯ ТЕКСТА:
+    она называет, НА ЧЁМ отказ случился бы, а не где именно сработал
+    `return` внутри парсера — для последнего нужна трассировка, и её нет.
+    """
+    c = (cond or "").strip()
+    if not c:
+        return ("empty", "")
+    # указательные сравнения/null: первое, что отсекается в Int-модели
+    m = re.search(r"[!]?\s*\b([A-Za-z_][\w.\->]*)\s*(?:==|!=)\s*(?:NULL|nullptr|0)\b", c)
+    if m:
+        return ("pointer_null_cmp", m.group(0)[:40])
+    if re.match(r"^!\s*[A-Za-z_]", c) and "(" not in c:
+        return ("negated_var", c[:40])
+    if "&&" in c or "||" in c:
+        part = re.split(r"&&|\|\|", c)[0].strip()
+        return ("logical_op", part[:40])
+    if re.search(r"(?:<<|>>|\^|(?<![&])&(?![&])|(?<![|])\|(?![|]))", c):
+        return ("bitwise_op", c[:40])
+    if "->" in c or "." in c:
+        m = re.search(r"[A-Za-z_][\w]*\s*(?:->|\.)\s*[A-Za-z_][\w]*", c)
+        return ("struct_field_access", (m.group(0) if m else c)[:40])
+    if re.search(r"[A-Za-z_]\w*\s*\(", c):
+        m = re.search(r"([A-Za-z_]\w*\s*\([^)]*\))", c)
+        return ("call_in_cond", (m.group(1) if m else c)[:40])
+    if '"' in c or "'" in c:
+        return ("string_literal_cmp", c[:40])
+    return ("other", c[:40])
+
+
+def _skip_attribution(if_blocks, params, first_cond: str) -> str:
+    """ДЕФЕКТ #661: НАСТОЯЩАЯ причина остановки, а не удобная догадка.
+
+    Ветка `_SMT_CALLS == 0` при пустом `skip_why` означала ТРИ разных факта, а
+    печаталась одной ложной фразой «условие не зарегистрировано как путь».
+    Воронка (#660) на cmark-gfm/src: путей зарегистрировано 2386 из 2538 (94 %),
+    функций без единой регистрации — 16 из 182. Значит по умолчанию причина
+    НЕ в регистрации. Три состояния перечислены ниже; порядок проверок важен.
+    """
+    if not if_blocks:
+        return ("условие не зарегистрировано как путь "
+                f"(первое: `{first_cond}`)" if first_cond else
+                "ни одно условие не зарегистрировано (причина не названа)")
+    if not params:
+        return ("нет ЦЕЛОЧИСЛЕННЫХ параметров — пути зарегистрированы, "
+                "но обязательств в Int-модели не возникло")
+    return ("все зарегистрированные ветви отсеяны как НЕВЫВОДИМЫЕ "
+            "(вызов/поле структуры/нет обязательств) — решатель не спрошен")
+
+
 def _xray_report_skip_reasons(reasons: dict[str, int], skipped: int,
                               trivial: int = 0, checked: int = 0,
                               total: int = 0, notes: dict | None = None) -> None:
@@ -6651,8 +8282,17 @@ def _xray_report_skip_reasons(reasons: dict[str, int], skipped: int,
     называется числом, а не замалчивается.
     """
     named = sum(reasons.values())
-    for key, cnt in sorted(reasons.items(), key=lambda kv: (-kv[1], kv[0]))[:10]:
+    ranked = sorted(reasons.items(), key=lambda kv: (-kv[1], kv[0]))
+    for key, cnt in ranked[:10]:
         print(f"    skip: {key} × {cnt}")
+    if len(ranked) > 10:
+        # ДЕФЕКТ #657 (найден сверкой суммы с `skipped`=103 на cmark-gfm/src):
+        # печать молча обрывалась на десяти причинах — 64 названы, 39
+        # отброшены БЕЗ строки о том, что что-то осталось. Хвост обязан быть
+        # назван числом: «сколько причин и сколько пропусков он закрывает».
+        tail_n = sum(cnt for _k, cnt in ranked[10:])
+        print(f"    skip: … и ещё {len(ranked) - 10} причин ({tail_n} пропусков) — "
+              f"полный список: --xray-json")
     if named != skipped:
         # ДЕФЕКТ #407.2: считаем РАЗНОСТЬ ОДНОЙ РАЗМЕРНОСТИ. Если причины уровня
         # ВЕТКИ попали в счёт уровня ФУНКЦИИ, `named` БОЛЬШЕ `skipped`, и старая
@@ -6696,8 +8336,14 @@ def _xray_report_branch_notes(notes: dict[str, int]) -> None:
         return
     print(f"    note: уровень ВЕТКИ (в счётчик `skipped` НЕ входит) × "
           f"{sum(notes.values())}")
-    for key, cnt in sorted(notes.items(), key=lambda kv: (-kv[1], kv[0]))[:10]:
+    ranked_notes = sorted(notes.items(), key=lambda kv: (-kv[1], kv[0]))
+    for key, cnt in ranked_notes[:10]:
         print(f"    note: {key} × {cnt}")
+    if len(ranked_notes) > 10:
+        # тот же дефект #657 на уровне ВЕТВИ: хвост называется числом
+        tail = sum(cnt for _k, cnt in ranked_notes[10:])
+        print(f"    note: … и ещё {len(ranked_notes) - 10} причин ({tail} заметок) — "
+              f"полный список: --xray-json")
 
 
 def _xray_report_skipped(skipped: dict[str, int]) -> None:
@@ -6732,10 +8378,30 @@ _C_CAST = re.compile(
 _RE_CLIKE_LOCAL_RHS = re.compile(
     r"\b(?:const|var|let)\s+(\w+)\s*(?::\s*([\w.\[\]\?\* ]+))?\s*=\s*([^;]+);")
 
+# ДЕФЕКТ #663 (нашёл прогон `--xray` по крейтам `boa`, 2026-12-04): ЧИСЛИТЕЛЬ
+# был обязан быть ИДЕНТИФИКАТОРОМ, поэтому `100 / b` не матчился вовсе — делитель
+# `b` не извлекался, обязательство «делитель ≠ 0» не строилось, и функция
+# попадала в `trivial` (молчание, а не названный пропуск). ИЗМЕРЕНО до правки:
+# `fn base_shape(a,b){a/b}` -> `[CRASH PATH] b == 0`, а `fn const_num(a,b){100/b}`
+# -> 0 находок при `trivial 1`; то же в C (`ratio(100/b)` -> 0). Самый частый в
+# реальном коде вид (`100 / n`, `total / count`, `size / 2`) был невидим.
+# Теперь числитель — идентификатор ИЛИ литерал ИЛИ выражение в скобках; делитель
+# по-прежнему обязан быть именем (делитель-литерал отсеивается ниже как «не 0»).
+_NUM_CLIKE = (r"(?:[A-Za-z_][\w\[\]]*(?:(?:->|\.)[A-Za-z_]\w*)*"
+              r"|\([^()]{1,60}\)"
+              r"|\d+(?:\.\d+)?)")
+_DEN_CLIKE = r"[A-Za-z_][\w\[\]]*(?:(?:->|\.)[A-Za-z_]\w*)*"
+
 _RE_CLIKE_DIV = re.compile(
     r"(?:@divTrunc|@rem|@divFloor|@mod)\s*\(([^,()]+),\s*([^()]+)\)"
-    r"|([A-Za-z_][\w.\[\]]*)\s*/\s*([A-Za-z_][\w.\[\]]*)"
-    r"|([A-Za-z_][\w.\[\]]*)\s*%\s*([A-Za-z_][\w.\[\]]*)")
+    # ДЕФЕКТ #520 (НАЙДЕНО T4 на ПОЛНОМ curl/lib): класс `[\w.\[\]]` НЕ содержит
+    # `->`, поэтому делитель `state->retry_max` обрезался до `state`, и находка
+    # честного поля печаталась как «деление на ноль: state == 0» — ложное
+    # обвинение по УКАЗАТЕЛЮ вместо поля. Теперь `->`/`.` входят в имя.
+    r"|(" + _NUM_CLIKE + r")\s*/\s*"
+    r"(" + _DEN_CLIKE + r")"
+    r"|(" + _NUM_CLIKE + r")\s*%\s*"
+    r"(" + _DEN_CLIKE + r")")
 
 _RE_CLIKE_IF = re.compile(r"\bif\s*\(((?:[^()]|\([^()]*\))*)\)")
 # B2: индекс `buf[i - 1]` и размер в аллокации `malloc(len + 1)`.
@@ -6801,6 +8467,21 @@ def _c_type_key(ty: str) -> str | None:
     if not words:
         return "uint" if unsigned else None
     base = words[-1]
+    # #501b: stdint-типы C не имели ключа в `_CLIKE_RANGES`, поэтому `uint8_t i`
+    # МОЛЧА выпадал из `ranges` и уходил в скип «тип индекса НЕИЗВЕСТЕН».
+    # ВАЖНО: здесь теряется написание (`uint8_t` -> `u8`), поэтому класс диагноза
+    # (B integer promotion vs C wrap-around) определяется НЕ по этому ключу, а по
+    # СЫРОМУ тексту сигнатуры + языку файла — иначе C-шный uint8_t и Rust-овский u8
+    # стали бы неразличимы.
+    _STDINT_KEYS = {
+        "int8_t": "i8", "uint8_t": "u8", "int16_t": "i16", "uint16_t": "u16",
+        "int32_t": "i32", "uint32_t": "u32", "int64_t": "i64", "uint64_t": "u64",
+        "ssize_t": "i64", "ptrdiff_t": "i64", "intptr_t": "i64",
+        "uintptr_t": "u64", "size_t": "size_t",
+    }
+    if not unsigned and base in _STDINT_KEYS:
+        return _STDINT_KEYS[base]
+
     if unsigned:
         return {"int": "uint", "short": "u16", "char": "u8",
                 "long": "u64"}.get(base)
@@ -6848,6 +8529,620 @@ def _split_top_and(expr: str) -> list[str]:
     return out
 
 
+def _clike_pointer_names(praw: str, body: str = "") -> frozenset:
+    """Имена, объявленные УКАЗАТЕЛЯМИ, а не числами (дефект #676).
+
+    ЗАЧЕМ (ИЗМЕРЕНО охотой 2026-12-05, `skvadrik/re2c`). Разность двух
+    указателей на один массив ОПРЕДЕЛЕНА стандартом C (6.5.6/9) и даёт
+    `ptrdiff_t`; переполнения `int` там нет. Экстрактор же снимал `*` с типа
+    (`_clike_param_ranges` делает `ty.replace("*", " ")`) и проверял
+    `end - start` как ЦЕЛОЧИСЛЕННОЕ вычитание по диапазону базового типа —
+    отсюда `[OVERFLOW PATH] ... в `end - start`.
+
+    ГРАНИЦА, НАЗВАННАЯ ЧЕСТНО: арифметика указателей здесь НЕ МОДЕЛИРУЕТСЯ
+    вообще (сдвиг на `n` элементов, `p + n`, `p[i]`). Поэтому выражение с
+    указателем-операндом ПРОПУСКАЕТСЯ с причиной, а не обвиняется. Это
+    заужение: находок не прибавляется, ложных обвинений убавляется —
+    тот же урок #178/#183, что и в остальном детекторе.
+
+    Массив в параметре (`int a[]`) — тоже указатель на первый элемент, и
+    `a` в арифметике ведёт себя как указатель, поэтому `[]` считается так же.
+    """
+    names: set[str] = set()
+    for part in (praw or "").split(","):
+        part = part.strip()
+        if not part:
+            continue
+        # `int a[]`, `char buf[16]` — параметр-массив: имя перед `[`
+        am = re.match(r"^(.+?)\s*([A-Za-z_]\w*)\s*\[[^\]]*\]$", part)
+        if am:
+            names.add(am.group(2))
+            continue
+        if "*" not in part:
+            continue
+        # Имя — последний ИДЕНТИФИКАТОР (звёздочки могут быть приклеены к нему:
+        # `const char *end`, `char*end`, `char **argv`).
+        idents = re.findall(r"[A-Za-z_]\w*", part)
+        if not idents:
+            continue
+        cand = idents[-1]
+        # Указатель, только если `*` стоит ПЕРЕД именем (иначе `int *` без имени).
+        if re.search(r"\*\s*" + re.escape(cand) + r"\s*$", part):
+            names.add(cand)
+    # Указатели, объявленные В ТЕЛЕ (`char *p = ...;`): та же причина.
+    for m in re.finditer(r"\b[A-Za-z_]\w*\s*\*+\s*([A-Za-z_]\w*)\s*=",
+                         body or ""):
+        names.add(m.group(1))
+    return frozenset(names)
+
+
+CALLER_CONST_REASON = ("делитель приходит из ВЫЗЫВАЮЩЕГО кода: все вызовы в этом "
+                       "файле передают ненулевые константы (калибровка CALLER-CONST)")
+_RE_INT_LIT = re.compile(r"^[+-]?\s*(?:0[xX][0-9a-fA-F]+|\d+)\s*[uUlL]*$")
+
+
+def _clike_arg_const_values(arg: str) -> set[int] | None:
+    """Возможные значения аргумента, если он — ЛИТЕРАЛ (или тернарник литералов)."""
+    a = (arg or "").strip()
+    if not a:
+        return None
+    if _RE_INT_LIT.match(a):
+        try:
+            return {int(re.sub(r"[uUlL]+$", "", a.replace(" ", "")), 0)}
+        except ValueError:
+            return None
+    # ДЕФЕКТ #683 (кейс `stb_truetype:3611`): `result->h < 8 ? 15 : 5` —
+    # обе ветви литералы, значит множество значений конечно и известно.
+    m = re.match(r"^\(?\s*[^?()]+\?\s*([^:()]+?)\s*:\s*([^()]+?)\s*\)?$", a)
+    if m:
+        v1, v2 = (_clike_arg_const_values(m.group(1)),
+                  _clike_arg_const_values(m.group(2)))
+        if v1 and v2:
+            return v1 | v2
+    return None
+
+
+def _clike_split_call_args(s: str) -> list[str] | None:
+    """Разбить `(a, b, c)` по запятым ВЕРХНЕГО уровня. None — форма непонятна."""
+    if not s.startswith("("):
+        return None
+    depth, cur, out = 0, "", []
+    for ch in s:
+        if ch == "(":
+            depth += 1
+            if depth == 1:
+                continue
+        elif ch == ")":
+            depth -= 1
+            if depth == 0:
+                out.append(cur)
+                return [x.strip() for x in out]
+        elif ch == "," and depth == 1:
+            out.append(cur)
+            cur = ""
+            continue
+        cur += ch
+    return None
+
+
+def _clike_caller_arg_sets(text: str, fname: str) -> tuple[int, bool, list]:
+    """(вызовов, взят ли адрес, [(позиция, [значения|None по аргументам])]).
+
+    ЗВУЧИМОСТЬ (правила калибровки CALLER-CONST, дефект #683):
+      * считаются ТОЛЬКО вызовы; объявление/прототип в том же файле пропускается;
+      * если имя встречается НЕ как вызов (`= fname`, `{ fname }`, колбэк) —
+        список мест вызова неизвестен -> `addr=True`, подавление запрещено
+        (fail-closed);
+      * непонятная форма аргументов даёт `None` в позиции -> подавление запрещено.
+    """
+    calls: list = []
+    addr = False
+    # ДЕФЕКТ #685 (нашёл `precision_clean/caller_value.c`): поиск шёл по СЫРОМУ
+    # тексту, поэтому упоминание имени в КОММЕНТАРИИ («`cv_bits` вызывается
+    # дважды») считалось «взятием адреса» (`addr=True`), и сужение домена
+    # отключалось на ровном месте — фикстура оставалась обвинённой. Сканируем
+    # МАСКУ (комментарии и содержимое литералов — пробелы, длина сохранена),
+    # а аргументы режем из сырого текста по тем же смещениям.
+    scan = _strip_c_comments_strings(text)
+    for m in re.finditer(r"\b" + re.escape(fname) + r"\b", scan):
+        line_start = text.rfind("\n", 0, m.start()) + 1
+        prefix = text[line_start:m.start()]
+        rest = text[m.end():]
+        k = 0
+        while k < len(rest) and rest[k] in " \t\r\n":
+            k += 1
+        if k < len(rest) and rest[k] == "(":
+            # Объявление/прототип определяем по префиксу строки — но КЛЮЧЕВЫЕ
+            # слова операторов (`return f(...)`, `else f(...)`) тоже выглядят как
+            # «тип + имя», и наивная проверка выбрасывала НАСТОЯЩИЕ вызовы
+            # (ИЗМЕРЕНО: `return helper2(a, k);` давал calls=0, и правило
+            # CALLER-CONST не срабатывало).
+            _first = prefix.strip().split()[0] if prefix.strip() else ""
+            if (_first not in _STMT_CALL_WORDS
+                    and _first not in {"return", "else", "do", "case", "goto",
+                                       "break", "continue", "default"}
+                    and re.match(r"^\s*(?:(?:static|extern|inline)\b\s*)*"
+                                 r"(?:[A-Za-z_]\w*[\s*]+)+$", prefix)):
+                continue                      # объявление/прототип, не вызов
+            args = _clike_split_call_args(rest[k:])
+            if args is None:
+                calls.append((m.start(), None, None))
+            else:
+                calls.append((m.start(), [_clike_arg_const_values(a) for a in args],
+                              args))
+        else:
+            addr = True
+    return len(calls), addr, calls
+
+
+_RE_IF_ANY = re.compile(r"if\s*\((?P<cond>[^()]{1,160})\)")
+
+
+def _clike_caller_guard_nonzero(text: str, call_start: int, argname: str) -> bool:
+    """Доказывает ли гард ВЫЗЫВАЮЩЕГО, что аргумент `argname` ≠ 0 (дефект #683).
+
+    ЗАЧЕМ (ИЗМЕРЕНО на `stb_truetype`): защита часто стоит ОДНОЙ строкой выше —
+        if (prefilter_x > 1)
+           stbtt__h_prefilter(..., prefilter_x);
+    Внутри вызываемой функции этого не видно, поэтому `total / kernel_width`
+    выглядит незащищённым. Здесь проверяется БЛИЖАЙШИЙ `if` перед вызовом.
+
+    ЗВУЧИМОСТЬ: принимаются только отношения, ДОКАЗЫВАЮЩИЕ ненулевость
+    (`x > K`, `x >= K` при `K >= 1`, `x != 0`, `K < x`, `K <= x` при `K >= 1`).
+    Макроконстанта справа не разбирается — возвращается False (fail-closed):
+    её значение неизвестно, и «наверное, больше нуля» здесь недопустимо.
+    """
+    head = text[max(0, call_start - 400):call_start]
+    best = None
+    for mm in _RE_IF_ANY.finditer(head):
+        # Между гардом и вызовом допустимы ТОЛЬКО пробелы, `{` и ключевое слово
+        # `return`/`goto`. Иначе `if (k > 1) ... k = f();` ложно считалось бы
+        # защищённым вызовом.
+        if re.fullmatch(r"\s*\{?\s*(?:(?:return|goto)\b\s*)?", head[mm.end():]):
+            best = mm                          # ПОСЛЕДНИЙ подходящий if
+    if best is None:
+        return False
+    cond = best.group("cond")
+    nm = re.escape(argname)
+    for mm in re.finditer(rf"\b{nm}\s*(>=|>|!=)\s*(-?\s*\d+)\b", cond):
+        try:
+            v = int(mm.group(2).replace(" ", ""), 0)
+        except ValueError:
+            return False
+        if mm.group(1) == "!=" and v == 0:
+            return True
+        if v >= 1:
+            return True
+    for mm in re.finditer(rf"(-?\s*\d+)\s*(<=|<)\s*\b{nm}\b", cond):
+        try:
+            v = int(mm.group(1).replace(" ", ""), 0)
+        except ValueError:
+            return False
+        if v >= 1:
+            return True
+    return False
+
+
+_RE_TYPEDEF = re.compile(r"typedef\s+(?P<ty>[^;{}]{1,80}?)\s+(?P<nm>[A-Za-z_]\w*)\s*;")
+_RE_DECL_PTR = re.compile(
+    r"(?P<ty>(?:(?:const|volatile|static|register|extern|unsigned|signed|"
+    r"struct|enum|union)\s+)*[A-Za-z_]\w*)\s*\*+\s*(?P<nm>[A-Za-z_]\w*)\s*"
+    r"(?=[,;)=\[\s]|\Z)")
+_RE_DECL_VAL = re.compile(
+    r"(?P<ty>(?:(?:const|volatile|static|register|extern|unsigned|signed|"
+    r"struct|enum|union)\s+)*[A-Za-z_]\w*)\s+(?P<nm>[A-Za-z_]\w*)\s*"
+    r"(?=[,;)=\[\s]|\Z)")
+
+
+def _clike_typedef_keys(text: str) -> dict:
+    """`typedef unsigned char stbi_uc;` -> {'stbi_uc': 'u8'} (дефект #684).
+
+    ЗАЧЕМ: `stb_image` объявляет СВОИ имена (`stbi_uc`, `stbi__uint16`); без
+    этой карты диапазон аргумента неизвестен, и сужение домена не срабатывает —
+    ИЗМЕРЕНО: 13 из 17 находок в `stb_image.h` остались бы на месте.
+    """
+    out: dict = {}
+    for m in _RE_TYPEDEF.finditer(text):
+        key = _c_type_key(m.group("ty"))
+        if key and key in _CLIKE_RANGES:
+            out[m.group("nm")] = key
+    return out
+
+
+def _clike_file_decl_ranges(text: str, tmap: dict | None = None) -> dict:
+    """Имя -> диапазон по объявлению в ЭТОМ тексте (дефект #684 CALLER-DOMAIN).
+
+    ЗВУЧИМОСТЬ: берутся только имена, объявленные ОДНИМ диапазоном; при любом
+    расхождении (`int n` в одной функции, `uint8_t n` в другой) имя выпадает
+    целиком — «не знаю» лучше выдуманного сужения. Обе указательные формы
+    (`stbi_uc *src` и `stbi_uc * src`) учитываются.
+
+    `tmap` (typedef-карта) передаётся СНАРУЖИ при разборе ТЕЛА функции: typedef
+    объявлен в файле, а не в теле — ИЗМЕРЕНО, без проброса `stbi_uc *src`
+    остаётся неизвестным.
+    """
+    tmap = _clike_typedef_keys(text) if tmap is None else tmap
+
+    def _key_of(ty: str) -> str | None:
+        base = re.sub(r"\s+", " ", ty).strip()
+        k = _c_type_key(base)
+        if k and k in _CLIKE_RANGES:
+            return k
+        last = base.split()[-1] if base.split() else ""
+        if last in tmap:
+            return tmap[last]
+        return None
+
+    out: dict = {}
+    for pat in (_RE_DECL_PTR, _RE_DECL_VAL):
+        for m in pat.finditer(text):
+            key = _key_of(m.group("ty"))
+            if not key:
+                continue
+            rng = _clamp_range(_CLIKE_RANGES[key])
+            nm = m.group("nm")
+            if nm in out and out[nm] != rng:
+                out[nm] = None                    # неоднозначно -> не сужаем
+            else:
+                out.setdefault(nm, rng)
+    return {k: v for k, v in out.items() if v is not None}
+
+
+def _clike_arg_range(arg: str, tab: dict):
+    """Диапазон значения аргумента ВЫЗОВА (#684). None = НЕИЗВЕСТНО (fail-closed)."""
+    a = (arg or "").strip()
+    if not a:
+        return None
+    v = _clike_arg_const_values(a)
+    if v is not None and len(v) == 1:
+        x = next(iter(v))
+        return (x, x)
+    # ТЕРНАРНИК: диапазон = ОБЪЕДИНЕНИЕ диапазонов обеих ветвей. Это расширение
+    # правила литеральных тернарников из #683: `f ? v : 100` при `uint8_t v`
+    # даёт [0,255] ∪ [100,100] = [0,255]. Звучимо: покрываем ОБА исхода.
+    _m_t = re.match(r"^\(?\s*[^?()]+\?\s*([^:()]+?)\s*:\s*([^()]+?)\s*\)?$", a)
+    if _m_t:
+        _r1 = _clike_arg_range(_m_t.group(1), tab)
+        _r2 = _clike_arg_range(_m_t.group(2), tab)
+        if _r1 is None or _r2 is None:
+            return None
+        return (min(_r1[0], _r2[0]), max(_r1[1], _r2[1]))
+    m = re.match(r"^\(\s*(?P<ty>[A-Za-z_]\w*(?:\s+[A-Za-z_]\w*)*)\s*\*?\s*\)", a)
+    if m:
+        key = _c_type_key(m.group("ty"))
+        if key and key in _CLIKE_RANGES:
+            return _clamp_range(_CLIKE_RANGES[key])
+        return None
+    # ТОЛЬКО чистое lvalue: имя или p[...][...]. Любое выражение (`a+b`,
+    # `v << 1`, `v & 0xff`, вызов) -> НЕИЗВЕСТНО: значение может выйти за тип, и
+    # «наверное, внутри» здесь недопустимо. ИНДЕКСАЦИЯ ТИП ЭЛЕМЕНТА НЕ МЕНЯЕТ,
+    # поэтому уровней скобок может быть сколько угодно: ИЗМЕРЕНО на `stb_image.h`,
+    # `coutput[0][i]` (двумерный массив) отбрасывался однократным шаблоном, и
+    # `stbi__compute_y` оставался в fail-closed (5 лишних находок).
+    _m_lv = re.match(r"^(?P<nm>[A-Za-z_]\w*)", a)
+    if _m_lv and re.fullmatch(r"(?:\[[^\[\]]*\])+", a[_m_lv.end():] or ""):
+        return tab.get(_m_lv.group("nm"))
+    if _m_lv and a[_m_lv.end():].strip() == "":
+        return tab.get(_m_lv.group("nm"))
+    return None
+
+
+def _clike_caller_domain(fname: str, params: list, decl: dict,
+                         spans: list, text: str) -> dict | None:
+    """Домен параметров по ТИПАМ аргументов всех вызовов (#684).
+
+    домен = intersect(объявленный_тип, ∪ диапазонов аргументов). Сужение МОЖЕТ
+    только уменьшать множество значений, поэтому новых находок не рождает.
+
+    Fail-closed: не `static`, вызовов нет, адрес взят, хотя бы один аргумент
+    НЕИЗВЕСТЕН -> None (домен не сужается).
+    """
+    n, addr, calls = _clike_caller_arg_sets(text, fname)
+    if n == 0 or addr or not calls:
+        return None
+
+    def _tab_at(pos: int) -> dict:
+        for _a, _b, _tab in spans:
+            if _a <= pos < _b:
+                return _tab
+        return {}
+
+    narrowed: dict = {}
+    for idx, pname in enumerate(params):
+        lo_acc = hi_acc = None
+        ok = True
+        for _cpos, _vals, _args in calls:
+            if _args is None or idx >= len(_args):
+                ok = False
+                break
+            rng = _clike_arg_range(_args[idx], _tab_at(_cpos))
+            if rng is None:
+                rng = _clike_arg_range(_args[idx], decl)
+            if rng is None:
+                ok = False
+                break
+            lo_acc = rng[0] if lo_acc is None else min(lo_acc, rng[0])
+            hi_acc = rng[1] if hi_acc is None else max(hi_acc, rng[1])
+        if ok and lo_acc is not None:
+            narrowed[pname] = (lo_acc, hi_acc)
+    return narrowed or None
+
+
+_RE_IF_HEAD = re.compile(r"\bif\s*\(")
+_RE_ASSIGN_TO = r"\b{nm}\s*(?:<<=|>>=|[+\-*/%&|^]=|=)(?!=)"
+
+
+def _clike_match_paren(text: str, i: int) -> int:
+    """Индекс `)`, парного `(` в позиции i; -1 если не найден (fail-closed)."""
+    depth = 0
+    for j in range(i, min(len(text), i + 4000)):
+        if text[j] == "(":
+            depth += 1
+        elif text[j] == ")":
+            depth -= 1
+            if depth == 0:
+                return j
+    return -1
+
+
+def _clike_match_brace(text: str, i: int) -> int:
+    """Индекс `}`, парного `{` в позиции i; -1 если не найден."""
+    depth = 0
+    for j in range(i, min(len(text), i + 200000)):
+        if text[j] == "{":
+            depth += 1
+        elif text[j] == "}":
+            depth -= 1
+            if depth == 0:
+                return j
+    return -1
+
+
+def _clike_block_unconditionally_exits(blk: str) -> bool:
+    """Завершается ли блок ПОСЛЕ условия ВСЕГДА (return/break/continue/goto)?
+
+    ДЕФЕКТ #695 (нашёл прогон по `libpng`, `pngset.c::check_location`;
+    минимизировано до 10 строк): блок
+        if (num_chunks_in <= 0) { if (num_chunks_in == 0) return; }
+        if (num_chunks_in < 0) ...            /* ЖИВАЯ ветвь */
+    объявлялся «выводящим», потому что его ПОСЛЕДНИЙ оператор — `return`, хотя
+    он стоит под ВНУТРЕННИМ `if`. После блока добавлялся предикат `x > 0`, и
+    живая ветвь `x < 0` становилась UNSAT -> ЛОЖНЫЙ `[DEAD BRANCH]`.
+
+    ПРАВИЛО: выход засчитывается, только если последний оператор на ГЛУБИНЕ 0
+    внутри блока — это `return`/`break`/`continue`/`goto`. Если он вложен в
+    `if`/цикл, блок выходит НЕ всегда, и предикат выдумывать нельзя
+    (#178/#183: пропуск безопаснее ложного обвинения).
+
+    ЗВУЧИМОСТЬ: разбор консервативен в БЕЗОПАСНУЮ сторону — форму
+    `{ if (a) { return 0; } return 1; }` он выходом не признает (пропуск),
+    но никогда не признает выходом вложенный `return`.
+    """
+    s = blk.lstrip()
+    if s.startswith("{"):
+        s = s[1:]
+        depth = 0
+        for i, ch in enumerate(s):      # отрезать по ПАРНОЙ закрывающей скобке
+            if ch == "{":
+                depth += 1
+            elif ch == "}":
+                if depth == 0:
+                    s = s[:i]
+                    break
+                depth -= 1
+    depth = 0
+    cur: list = []
+    stmts: list = []
+    for ch in s:
+        if ch == "{":
+            depth += 1
+            cur.append(ch)
+        elif ch == "}":
+            depth -= 1
+            cur.append(ch)
+        elif ch == ";" and depth == 0:
+            stmts.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+    tail = "".join(cur).strip()
+    if tail:
+        stmts.append(tail)
+    last = next((x.strip() for x in reversed(stmts) if x.strip()), "")
+    return bool(re.match(r"(?:return|break|continue|goto)\b", last))
+
+
+def _clike_if_blocks(text: str) -> list:
+    """Все `if (cond) { ... }` как (начало тела, конец тела, условие).
+
+    ДЕФЕКТ #685: `_clike_caller_guard_nonzero` (#683) требовал, чтобы между `)`
+    условия и вызовом стояли ТОЛЬКО пробелы и `{`. Этого хватало для однострочной
+    защиты, но НЕ для реального `stb_image`: там вызов стоит ВНУТРИ блока, после
+    объявления (`if (s <= STBI__ZFAST_BITS) { int j = stbi__bit_reverse(...);`).
+    Поэтому условия собираются СТРУКТУРНО, по балансу скобок.
+    """
+    out = []
+    for m in _RE_IF_HEAD.finditer(text):
+        p = m.end() - 1
+        q = _clike_match_paren(text, p)
+        if q < 0:
+            continue
+        k = q + 1
+        while k < len(text) and text[k] in " \t\r\n":
+            k += 1
+        if k >= len(text) or text[k] != "{":
+            continue
+        e = _clike_match_brace(text, k)
+        if e > 0:
+            out.append((k, e, text[p + 1:q]))
+    return out
+
+
+def _clike_reassigned_between(text: str, name: str, lo: int, hi: int) -> bool:
+    """Переназначается ли `name` внутри text[lo:hi]? Тогда гард НЕ действует.
+
+    ЗВУЧИМОСТЬ: `if (s <= 9) { s = f(); use(s); }` — внутри блока `s` уже НЕ тот,
+    что в условии; сужение по условию было бы ЛОЖНЫМ.
+
+    ЛОВУШКА, которую поймала самопроверка: шаблон «оператор + =» не должен
+    включать СРАВНЕНИЯ. Первая версия писала `[+\\-*/%&|^<>]?=` и считала
+    `s <= STBI__ZFAST_BITS` присваиванием — любой гард вида `<=` объявлялся
+    «переписанным», и домен молча терялся.
+    """
+    nm = re.escape(name)
+    seg = text[lo:hi]
+    if re.search(_RE_ASSIGN_TO.format(nm=nm), seg):
+        return True
+    return bool(re.search(rf"(?:\+\+|--)\s*\b{nm}\b|\b{nm}\b\s*(?:\+\+|--)", seg))
+
+
+def _clike_enclosing_guards(text: str, pos: int) -> list:
+    """Условия ВСЕХ `if`, чьи блоки СОДЕРЖАТ позицию `pos` (включая вложенные).
+
+    Возвращает [(условие, имя|None)]; имя — если условие говорит про одно имя и
+    это имя НЕ переписано между началом блока и `pos` (иначе None).
+    """
+    out = []
+    for b0, b1, cond in _clike_if_blocks(text):
+        if not (b0 < pos < b1):
+            continue
+        c = cond.strip()
+        nm = None
+        for mm in re.finditer(r"[A-Za-z_]\w*", c):
+            if mm.group(0) not in {"int", "unsigned", "const", "char", "short",
+                                   "long", "sizeof", "true", "false", "signed"}:
+                nm = mm.group(0)
+                break
+        if nm and _clike_reassigned_between(text, nm, b0 + 1, pos):
+            nm = None
+        out.append((c, nm))
+    return out
+
+
+def _clike_guard_interval(conds: list, name: str,
+                          lo_t: int, hi_t: int) -> tuple | None:
+    """[lo,hi] по условиям охватывающих гардов для имени `name`, или None.
+
+    Признаются: `s` и `s != 0` (=> s >= 1), `s > K`, `s >= K`, `s < K`, `s <= K`
+    и зеркальные формы. Макроконстанта справа не разбирается -> граница остаётся
+    типовой (её значение неизвестно).
+
+    ПУСТОЙ интервал (lo > hi) НЕ возвращается: противоречие или ошибка разбора
+    -> None, то есть домен НЕ сужается (безопаснее, чем пустота).
+    """
+    lo, hi = lo_t, hi_t
+    used = False
+    nm = re.escape(name)
+    for cond, cname in conds:
+        if cname != name:
+            continue
+        for mm in re.finditer(rf"(?<![\w.]){nm}\s*(>=|>)\s*(-?\s*\d+)\b", cond):
+            v = int(mm.group(2).replace(" ", ""), 0)
+            lo = max(lo, v if mm.group(1) == ">=" else v + 1)
+            used = True
+        for mm in re.finditer(rf"(?<![\w.]){nm}\s*(<=|<)\s*(-?\s*\d+)\b", cond):
+            v = int(mm.group(2).replace(" ", ""), 0)
+            hi = min(hi, v if mm.group(1) == "<=" else v - 1)
+            used = True
+        for mm in re.finditer(rf"(-?\s*\d+)\s*(<=|<)\s*{nm}\b", cond):
+            v = int(mm.group(1).replace(" ", ""), 0)
+            lo = max(lo, v if mm.group(2) == "<=" else v + 1)
+            used = True
+        for mm in re.finditer(rf"(-?\s*\d+)\s*(>=|>)\s*{nm}\b", cond):
+            v = int(mm.group(1).replace(" ", ""), 0)
+            hi = min(hi, v if mm.group(2) == ">=" else v - 1)
+            used = True
+        if re.fullmatch(rf"\s*{nm}\s*", cond) or re.search(rf"\b{nm}\s*!=\s*0\b", cond):
+            lo = max(lo, 1)
+            used = True
+    if not used or lo > hi:
+        return None
+    return (lo, hi)
+
+
+def _clike_caller_union_domain(fname: str, params: list, decl: dict,
+                               text: str) -> dict | None:
+    """Домен параметра: интервал ПО МЕСТУ ВЫЗОВА, затем ОБЪЕДИНЕНИЕ (#685).
+
+    ЗАЧЕМ. `#684` сужал домен ТИПОМ аргумента. Этого не хватает, когда значения
+    приходят не из одного типа, а из ГАРДОВ и КОНСТАНТ:
+        stbi__bit_reverse(next_code[s], s)      // внутри if (s) и if (s <= K)
+        stbi__bit_reverse(a->code_buffer, 16)   // литерал
+    По отдельности ни один источник не даёт домен: тип-домен не знает про гарды,
+    а «все вызовы — литералы» здесь не выполняется. Вместе: `s` даёт [1, 2^31-1],
+    литерал — [16,16], ОБЪЕДИНЕНИЕ — [1, 2^31-1], и `16 - bits` перестаёт
+    переполняться (ИЗМЕРЕНО на `stb_image.h`: находка исчезает).
+
+    ПОЧЕМУ ОБЪЕДИНЕНИЕ, а не пересечение: места вызова — ВЗАИМОИСКЛЮЧАЮЩИЕ
+    варианты значения, их интервалы складываются, а не пересекаются.
+
+    Fail-closed: нет вызовов, взят адрес, или ХОТЬ ОДНО место не дало интервала
+    -> None (домен не сужается).
+    """
+    n, addr, calls = _clike_caller_arg_sets(text, fname)
+    if n == 0 or addr or not calls:
+        return None
+    out: dict = {}
+    for idx, pname in enumerate(params):
+        lo_t, hi_t = decl.get(pname, (-2 ** 31, 2 ** 31 - 1))
+        lo_acc = hi_acc = None
+        ok = True
+        for cpos, vals, args in calls:
+            iv = None
+            if vals and idx < len(vals) and vals[idx]:
+                iv = (min(vals[idx]), max(vals[idx]))          # A: константа
+            elif args and idx < len(args):
+                arg = (args[idx] or "").strip()
+                if re.fullmatch(r"[A-Za-z_]\w*", arg):
+                    iv = _clike_guard_interval(                 # B: гарды
+                        _clike_enclosing_guards(text, cpos), arg, lo_t, hi_t)
+            if iv is None or iv[0] > iv[1]:
+                ok = False
+                break
+            lo_acc = iv[0] if lo_acc is None else min(lo_acc, iv[0])
+            hi_acc = iv[1] if hi_acc is None else max(hi_acc, iv[1])
+        if ok and lo_acc is not None:
+            out[pname] = (max(lo_t, lo_acc), min(hi_t, hi_acc))
+    return out or None
+
+
+def _clike_guard_body_at(body: str, pos: int) -> tuple | None:
+    """(начало, конец) ТЕЛА конструкции, в чьём УСЛОВИИ лежит `pos`, или None.
+
+    ДЕФЕКТ #693 (нашёл `libpng/pngrutil.c`, `png_handle_iTXt`): правило #190
+    брало ЛЮБОЕ `var <= len/size` и ЛЮБОЕ `[var]` в функции и связывало их.
+    ИЗМЕРЕНО: `if (compressed == 0 && prefix_length <= length)
+    uncompressed_length = length - prefix_length;` охраняет ВЫЧИТАНИЕ, а
+    `buffer[prefix_length]` читается в циклах выше под `< length` — обвинение
+    ложное. Границей индекса может быть только та конструкция, в чьём условии
+    стоит само `<=`.
+    """
+    for m in re.finditer(r"\b(?:if|for|while)\s*\(", body):
+        p = m.end() - 1
+        q = _clike_match_paren(body, p)
+        if q < 0 or not (p < pos < q):
+            continue
+        k = q + 1
+        while k < len(body) and body[k] in " \t\r\n":
+            k += 1
+        if k < len(body) and body[k] == "{":
+            e = _clike_match_brace(body, k)
+            if e > 0:
+                return (k, e)
+        e = body.find(";", k)
+        if e > 0:
+            return (k, e)
+    return None
+
+
+def _clike_index_guarded_by_cond(body: str, cond_pos: int, var: str) -> bool:
+    """Индексируется ли `var` ВНУТРИ тела конструкции с условием в `cond_pos`."""
+    blk = _clike_guard_body_at(body, cond_pos)
+    if blk is None:
+        return False
+    return bool(re.search(rf"\[\s*{re.escape(var)}\s*\]", body[blk[0]:blk[1]]))
+
+
 def _clike_param_ranges(praw: str) -> dict:
     """Диапазоны параметров по их объявленным типам (Zig/Rust/Go/C/TS)."""
     out: dict = {}
@@ -6869,7 +9164,7 @@ def _clike_param_ranges(praw: str) -> dict:
         ty = ty.replace("&", " ").strip().lower()
         key = _c_type_key(ty) if ty else None
         if key and key in _CLIKE_RANGES:
-            out[name] = _CLIKE_RANGES[key]
+            out[name] = _clamp_range(_CLIKE_RANGES[key])
     return out
 
 
@@ -6902,13 +9197,84 @@ def _clike_functions(path: Path):
     lines = src.splitlines()
     _raw_lines = raw_text.splitlines()
     out = []
+    _go_no_numeric: list[str] = []
+
+    _joined: dict[int, str] = {}
+    _skip_cont: set[int] = set()
+    # ДЕФЕКТ #682: склейку начинаем ТОЛЬКО со строки, похожей на объявление
+    # (`static bool`, `const char *`, `size_t`). Иначе продолжение предыдущего
+    # оператора съедало СЛЕДУЮЩУЮ функцию и помечало её строку продолжением —
+    # ИЗМЕРЕНО: `mxml-file.c` давал 201 «функцию» с дублями, а после наивного
+    # пропуска продолжений — 11 вместо ~30 настоящих.
+    _DECL_HEAD = re.compile(r"^\s*(?:(?:static|inline|const|extern|unsigned|signed|"
+                            r"struct|enum|union|volatile)\s+)*"
+                            r"(?:(?:[A-Za-z_]\w*[\s*]+)+[A-Za-z_]\w*\s*(?:\(|$)"
+                            # ДЕФЕКТ #682 (форма `mxml`): строка состоит ТОЛЬКО из
+                            # типа — `static bool`, `const char *`, `int` — а имя и
+                            # параметры идут следующими строками. Без этой ветви
+                            # склейка не начиналась вовсе.
+                            r"|[A-Za-z_]\w*[\s*]*$)")
+    for _i in range(len(lines)):
+        if _i in _skip_cont or ";" in lines[_i]:
+            continue
+        if not _DECL_HEAD.match(lines[_i]):
+            continue
+        _acc = lines[_i]
+        _k = _i
+        while _k + 1 < len(lines) and _k - _i < 12:
+            if ";" in _acc:
+                break                 # оператор закончился — это не сигнатура
+            if _acc.count("(") and _acc.count("(") <= _acc.count(")"):
+                break                 # скобки закрыты — сигнатура собрана
+            # ДЕФЕКТ #732 (ИЗМЕРЕНО на charmbracelet/crush, Go): склейка,
+            # начатая строкой вида `package p` (она подходит под `_DECL_HEAD`),
+            # шла ВПЕРЁД до баланса скобок и проглатывала строку `func … int {`
+            # как «продолжение». Итог: функция не регистрировалась вовсе
+            # (`checked 0 / 0` = «чисто»), а когда заголовок собирался из
+            # склейки, параметры брались из чужого текста — и рождалось ложное
+            # DEAD BRANCH (`renderPlanBox`: `if !needsCellLayout`).
+            # Замер до правки: `func f(a int) int {…}` -> 0 функций,
+            #                `func f(a int) (int, error) {…}` -> 1 (уцелела случайно).
+            _nxt = lines[_k + 1]
+            if (re.match(r"^\s*func\s", _nxt) or RE_FN_FN.match(_nxt)
+                    or RE_FN_C.match(_nxt)):
+                break                 # следующая строка — НОВАЯ функция
+            _k += 1
+            _acc = _acc.rstrip() + " " + lines[_k].strip()
+        if _k > _i:
+            _joined[_i] = _acc
+            _skip_cont.update(range(_i + 1, _k + 1))
+
     for i, line in enumerate(lines):
+        if i in _skip_cont:
+            # ДЕФЕКТ #682: продолжение уже склеенной сигнатуры. Без этого
+            # пропуска одна функция матчилась на КАЖДОЙ строке сигнатуры —
+            # ИЗМЕРЕНО: `ratio_of` 6 раз, `autolink_delim_fixture` 9 раз.
+            continue
         _ts = path.suffix in {".ts", ".js"}
         m = RE_FN_TS.match(line) if _ts else None
         _via_c = False
-        if m is None:
+        if m is None and path.suffix == ".rs":
+            # ДЕФЕКТ #740 (ИЗМЕРЕНО на `anomalyco/opencode`,
+            # `packages/cli-rs/crates/tui/src/tabs/pulse.rs`): в Rust функции
+            # объявляются ТОЛЬКО словом `fn`. C-подобная ветка (`тип *имя(`)
+            # принимала за объявление строку-УМНОЖЕНИЕ
+            #         peak * smootherstep(clamp(progress / attack))
+            # и создавала ФАНТОМНУЮ «функцию smootherstep» с телом чужой строки.
+            # Отсюда ложный `[CRASH PATH] smootherstep: деление на ноль: attack == 0`
+            # и обход правила #472 (в фантомной сигнатуре нет `f64`, поэтому
+            # float-защита не срабатывала). Для `.rs` — только `fn`.
+            m = RE_FN_FN.match(line)
+            if m is None and i in _joined:
+                m = RE_FN_FN.match(_joined[i])
+        elif m is None:
             m = (RE_FN_FN.match(line) or RE_FN_GO.match(line)
                  or RE_FN_C.match(line))
+            # ДЕФЕКТ #682: многострочная сигнатура — склейка продолжений.
+            if m is None and i in _joined:
+                m = (RE_FN_FN.match(_joined[i])
+                     or RE_FN_GO.match(_joined[i])
+                     or RE_FN_C.match(_joined[i]))
             _via_c = m is not None and m.re is RE_FN_C
         if not m:
             continue
@@ -6933,7 +9299,13 @@ def _clike_functions(path: Path):
         if name in _STMT_CALL_WORDS:
             continue
         params = []
-        for part in praw.split(","):
+        if path.suffix == ".go":
+            # #537: Go — `имя тип`, группы `a, b int`; нечисловые типы
+            # (string/error/срезы) в целочисленную модель не входят.
+            params = _go_int_param_names(praw)
+            if not params:
+                _go_no_numeric.append(name)
+        for part in ([] if path.suffix == ".go" else praw.split(",")):
             part = part.strip()
             if not part or part.startswith("comptime") or "type" in part.split(":")[-1]:
                 continue
@@ -6979,7 +9351,8 @@ def _clike_functions(path: Path):
             if rm:
                 req_parts.extend(_split_top_and(rm.group(1).strip()))
         out.append((name, params, "\n".join(body), i + 1,
-                    _clike_param_ranges(praw), req_parts))
+                    _clike_param_ranges(praw), req_parts,
+                    _clike_pointer_names(praw, "\n".join(body))))
     return out
 
 
@@ -7073,6 +9446,29 @@ def _assigned_between(body: str, start: int, end: int) -> set:
 
 
 _NULL_WORDS = r"(?:nil|null|NULL|None|undefined)"
+
+# ДЕФЕКТ #666 (нашёл прогон по всему дереву `boa`, 2026-12-04): в JS/TS `null`,
+# `undefined`, `false` и `0` РАЗЛИЧНЫ под `===`, а Int-модель сводит все
+# null-слова к одному нулю (`_null_to_zero` ниже). Поэтому цепочка
+# `if (o === null) … else if (o === undefined) …` получает гард `o != 0`, и
+# условие второй ветви `(= o 0)` становится UNSAT -> ЛОЖНЫЙ `[DEAD BRANCH]`.
+# ИЗМЕРЕНО: `benches/scripts/v8-benches/earley-boyer.js` — `sc_hash`,
+# `sc_toWriteString`, `sc_toDisplayString`, 3 из 4 находок прогона.
+#
+# Почему это НЕЛЬЗЯ починить разными константами: `if (o)` — это `o != 0`, и все
+# три значения обязаны быть falsy одновременно, то есть модель физически не
+# различает их. Единственный честный исход — названный отказ, а не приговор.
+_FALSY_JS = re.compile(r"\b(?:null|undefined|false)\b")
+
+
+def _falsy_collapse_unsound(cond_raw: str, lang: str) -> bool:
+    """JS/TS: сравнение с falsy-литералом — недостижимость НЕДОКАЗУЕМА (#666).
+
+    Возвращает True, если приговор о мёртвой ветви был бы следствием схлопывания
+    `null`/`undefined`/`false` в один ноль, а не свойством кода.
+    """
+    return lang in ("js", "ts") and bool(_FALSY_JS.search(cond_raw or ""))
+
 
 
 def _null_to_zero(cond: str):
@@ -7212,8 +9608,74 @@ def _clike_stmt_start(body: str, pos: int) -> int:
     return j + 1
 
 
+def _clike_early_return_conds_at(pos: int, body: str, names: set[str],
+                                 env_names: set[str] | None = None) -> list[str]:
+    """Отрицания условий РАННИХ ВЫХОДОВ верхнего уровня перед `pos` (#681).
+
+    ЗАЧЕМ (ИЗМЕРЕНО 2026-12-05 на `nothings/stb`, `stbi__mul2shorts_valid`):
+        if (b == 0 || b == -1) return 1;   // защита от SHRT_MIN/b
+        ...
+        if ((a >= 0) == (b >= 0)) return a <= SHRT_MAX/b;
+    Гард стоит строкой выше деления, но активные условия собирались только из
+    ОБЪЕМЛЮЩИХ `if`, поэтому делитель `b` считался незащищённым и приходило
+    ЛОЖНОЕ `[CRASH PATH] ... b == 0`. Прежний `_early_return_guard_before`
+    (#667) эту форму не закрывал: он видит только `name op const`, а здесь
+    ДИЗЪЮНКЦИЯ.
+
+    ЗВУЧИМОСТЬ (почему не глушим настоящие находки):
+      * только ВЫХОДЫ ВЕРХНЕГО УРОВНЯ функции (глубина скобок 1). Выход внутри
+        вложенного `if (x) { if (b == 0) return; }` гарантии НЕ даёт, и
+        принимать его за гард значило бы терять настоящий дефект;
+      * все имена условия обязаны быть известны (`names ∪ env_names`) — иначе
+        в SMT попал бы свободный символ;
+      * ни одно имя НЕ ПЕРЕНАЗНАЧЕНО между выходом и `pos` (SSA-ловушка #667):
+        после `b = f();` гарантия `b != 0` снята;
+      * непереводимое условие гарда не даёт — лучше меньше гардов, чем
+        выдуманный.
+    """
+    out: list[str] = []
+    if not body or not names:
+        return out
+    known = set(names) | set(env_names or ())
+    head = body[:pos]
+    pat = re.compile(
+        r"\bif\s*\((?P<cond>[^;{}]{1,160})\)\s*(?P<brace>\{)?\s*(?:return|goto)\b")
+    for m in pat.finditer(head):
+        # ТОЛЬКО верхний уровень функции: иначе выход условен по внешнему `if`.
+        if head[:m.start()].count("{") - head[:m.start()].count("}") > 1:
+            continue
+        cond = m.group("cond").strip()
+        idents = set(re.findall(r"[A-Za-z_]\w*", cond))
+        if not idents or any(i not in known for i in idents):
+            continue
+        tail = head[m.end():]
+        if m.group("brace"):
+            # закрывающая скобка блока выхода — ищем её и смотрим ТОЛЬКО дальше
+            depth, j = 1, 0
+            while j < len(tail):
+                if tail[j] == "{":
+                    depth += 1
+                elif tail[j] == "}":
+                    depth -= 1
+                    if depth == 0:
+                        break
+                j += 1
+            tail = tail[j + 1:]
+        if any(re.search(rf"(?<![=!<>])\b{re.escape(nm)}\s*=(?!=)", tail)
+               for nm in idents):
+            continue                     # переназначение сняло гарантию
+        try:
+            smt = expr_smt(clike_to_python(_unwrap_zig_builtins(cond)))
+        except (Unsupported, NoReturn, SyntaxError, KeyError):
+            continue
+        if smt and "__" not in smt:
+            out.append(f"(not {smt})")
+    return out
+
+
 def _clike_while_conds_at(pos: int, body: str, lang: str = "") -> list[str]:
     """Условия ОБЪЕМЛЮЩИХ `while` для позиции `pos` (ДЕФЕКТ #471b).
+
 
     ЗАЧЕМ. `_xray_clike_file` регистрирует в `if_blocks` ТОЛЬКО `if (...)`,
     поэтому тело цикла анализировалось БЕЗ условия цикла. ИЗМЕРЕНО на
@@ -7245,21 +9707,33 @@ def _clike_while_conds_at(pos: int, body: str, lang: str = "") -> list[str]:
         elif ch == "{":
             if depth == 0:
                 head = body[:i].rstrip()
+                # ДЕФЕКТ #565 (ИЗМЕРЕНО на полном корпусе Go): в Go НЕТ ключевого
+                # слова `while` — цикл пишется `for b != 0 {` (без точек с запятой).
+                # Помощник искал только `while`, поэтому условие цикла не попадало
+                # в путь, и `a % b` под гардом `for b != 0` обвинялось в делении на
+                # ноль (2 ложных на `gcditerative.go`/`extendedgcd.go`).
+                # Берём ПОСЛЕДНИЙ из `while`/`for` и принимаем `for` как while-цикл
+                # ТОЛЬКО если в заголовке нет `;` (иначе это трёхчастный `for`) и нет
+                # `range` (иначе итерируем коллекцию, а не условие).
                 wm = None
-                for wm in re.finditer(r"\bwhile\b", head):
-                    pass  # последнее вхождение `while` в заголовке блока
+                for m in re.finditer(r"\b(while|for)\b", head):
+                    wm = m
+                raw = ""
                 if wm is not None:
                     raw = head[wm.end():].strip()
-                    # Условие обязано быть «плоским»: без операторов и блоков.
-                    if raw and not re.search(r"[;{}]", raw):
-                        if raw.startswith("(") and raw.endswith(")"):
-                            raw = raw[1:-1]
-                        if raw:
-                            _names = set(re.findall(r"[A-Za-z_]\w*", raw))
-                            if not (_names & _assigned_between(body, i, stmt_start)):
-                                _c = _clike_cond_text_to_smt(raw, lang)
-                                if _c:
-                                    out.append(_c)
+                    if wm.group(1) == "for":
+                        if ";" in raw or re.search(r"\brange\b", raw):
+                            raw = ""
+                # Условие обязано быть «плоским»: без операторов и блоков.
+                if raw and not re.search(r"[;{}]", raw):
+                    if raw.startswith("(") and raw.endswith(")"):
+                        raw = raw[1:-1]
+                    if raw:
+                        _names = set(re.findall(r"[A-Za-z_]\w*", raw))
+                        if not (_names & _assigned_between(body, i, stmt_start)):
+                            _c = _clike_cond_text_to_smt(raw, lang)
+                            if _c:
+                                out.append(_c)
             else:
                 depth -= 1
         i -= 1
@@ -7357,6 +9831,206 @@ def _in_multicase_switch(body: str, pos: int) -> bool:
     return any(b < pos < e and cases >= 2 for b, e, cases in _switch_spans(body))
 
 
+def _clike_loop_assigned(body: str) -> set[str]:
+    """Имена, которым ТЕЛО ЦИКЛА присваивает значение (дефект #526).
+
+    ЗАЧЕМ. Циклы моделируются ОДНОЙ итерацией, поэтому значение, записанное
+    в теле цикла, не является инвариантом для последующих проверок: решатель,
+    взявший НАЧАЛЬНОЕ значение (`var count: i64 = 0;`), объявит `count > 0`
+    мёртвым, хотя цикл его увеличивает. ИЗМЕРЕНО на `tigerbeetle/src`:
+    `vsr/marzullo.zig::smallest_interval` (`(> 0 0)`) и
+    `vsr/replica.zig::on_prepare_timeout` (`(= (+ 0 1) 0)`) — два ложных
+    `[DEAD BRANCH]` на 338 файлах.
+
+    Разбор нарочно ПРОСТОЙ и консервативный: тело цикла — текст между парными
+    скобками после `for`/`while`, включая `do { … } while`. Если скобки не
+    парятся, возвращаем пустое множество (тогда правила #526 не будет — лучше
+    промолчать, чем выдумать).
+    """
+    out: set[str] = set()
+    for m in re.finditer(r"\b(?:for|while)\s*\(", body):
+        i = m.end() - 1
+        depth = 0
+        # найти закрывающую скобку условия
+        while i < len(body):
+            if body[i] == "(":
+                depth += 1
+            elif body[i] == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            i += 1
+        # тело: либо `{ … }`, либо оператор до `;`
+        j = i + 1
+        while j < len(body) and body[j] in " \t\r\n":
+            j += 1
+        if j < len(body) and body[j] == "{":
+            k, d2 = j, 0
+            while k < len(body):
+                if body[k] == "{":
+                    d2 += 1
+                elif body[k] == "}":
+                    d2 -= 1
+                    if d2 == 0:
+                        break
+                k += 1
+            chunk = body[j:k]
+        else:
+            semi = body.find(";", j)
+            chunk = body[j:semi if semi != -1 else len(body)]
+            if not chunk:
+                continue
+        for a in re.finditer(r"\b([A-Za-z_]\w*)\s*(?:(?:<<|>>|[+\-*/%&|^])=|=(?!=))", chunk):
+            out.add(a.group(1))
+        for a in re.finditer(r"\b([A-Za-z_]\w*)\s*(?:\+\+|--)", chunk):
+            out.add(a.group(1))
+    # `do { … } while (...)` — тело ПЕРЕД while
+    for m in re.finditer(r"\bdo\s*\{", body):
+        k, d = m.end() - 1, 0
+        while k < len(body):
+            if body[k] == "{":
+                d += 1
+            elif body[k] == "}":
+                d -= 1
+                if d == 0:
+                    break
+            k += 1
+        for a in re.finditer(r"\b([A-Za-z_]\w*)\s*(?:(?:<<|>>|[+\-*/%&|^])=|=(?!=))",
+                             body[m.end() - 1:k]):
+            out.add(a.group(1))
+    return out
+
+
+def _exiting_spans(if_blocks: list, lo: int, hi: int, body: str) -> list:
+    """Спаны ВЫШЕДШИХ блоков внутри `[lo, hi)`, чьи присваивания до `hi` НЕ ДОХОДЯТ.
+
+    ДЕФЕКТ #522 (ИЗМЕРЕНО на `lg/src/util/tsort.c::collapse`: 3 ЛОЖНЫХ
+    `[BOUNDS PATH]`). Гард `if (stack_curr <= 1) break;` даёт предикат
+    `stack_curr > 1`. Но между концом этого блока и точкой анализа лежат блоки,
+    которые ТОЖЕ безусловно выходят и внутри себя делают `stack_curr--;`.
+    Проверка «имя переприсвоено между гардом и позицией» видела эти присваивания
+    как обычные и ВЫБРАСЫВАЛА действующий предикат — после чего
+    `stack[stack_curr - 3]` объявлялся отрицательным индексом.
+
+    ПРИНЦИП. Присваивание в блоке, который безусловно уводит управление
+    (`return`/`break`/`continue` в конце блока), на путь, доходящий до `hi`, не
+    попадает — его нельзя считать переприсваиванием.
+
+    ПОЧЕМУ СКАН ТЕКСТА, А НЕ `if_blocks` (проверено замером). Блоки с условием,
+    которое не переводится в SMT (`(stack_curr == 2) && (stack[0].length + …)`),
+    в `if_blocks` НЕ РЕГИСТРИРУЮТСЯ — именно они и терялись: после первой
+    версии правки `tsort.c` по-прежнему давал 6 находок, хотя минимальная
+    фикстура (`/tmp/col.c`) уходила 1 → 0. Для МАСКИ нужен только СПАН, а не
+    предикат, поэтому спаны собираются по тексту тем же шаблоном `if (...)`,
+    которым пользуется регистрация.
+
+    ЗВУЧИМОЕ ОГРАНИЧЕНИЕ. Маскировать можно только блок, который НЕ вложен в
+    цикл или `switch`, НАЧИНАЮЩИЙСЯ внутри `[lo, hi)`: `break` оттуда `hi` не
+    уводит, и присваивание там исполняется ДО `hi`. Такой блок не маскируется —
+    лучше сохранить консервативный пропуск, чем выдумать предикат (урок
+    #178/#183).
+    """
+    spans = []
+    for m in _RE_CLIKE_IF.finditer(body, lo, hi):
+        ce = m.end()
+        be = _clike_block_end(body, ce, "")
+        if be <= lo or be > hi:
+            continue
+        blk = body[ce:be]
+        # ДЕФЕКТ #695: выход засчитывается, только если он БЕЗУСЛОВНЫЙ
+        # (последний оператор на глубине 0). Прежний разбор смотрел на
+        # последний оператор ВООБЩЕ и принимал вложенный `return` под
+        # внутренним `if` за безусловный выход из блока.
+        exits = _clike_block_unconditionally_exits(blk)
+        if exits:
+            spans.append((ce, be))
+    for (_ce, _be, _c, _e) in if_blocks:
+        if _e and lo <= _ce and _be <= hi:
+            spans.append((_ce, _be))
+    if not spans:
+        return []
+    # Области циклов и `switch`, начинающихся ВНУТРИ [lo, hi).
+    loops = []
+    for m in re.finditer(r"\b(?:for|while|switch)\s*\(", body[lo:hi]):
+        _p = lo + m.end() - 1
+        depth, j = 0, _p
+        while j < len(body):
+            if body[j] == "(":
+                depth += 1
+            elif body[j] == ")":
+                depth -= 1
+                if depth == 0:
+                    break
+            j += 1
+        if depth == 0:
+            loops.append((_p, _clike_block_end(body, j + 1, "")))
+    out = []
+    for s0, s1 in spans:
+        if any(l0 < s0 and s1 <= l1 for l0, l1 in loops):
+            continue          # выход из вложенного цикла: присваивание ДОЙДЁТ
+        if (s0, s1) not in out:
+            out.append((s0, s1))
+    return out
+
+
+
+def _clike_loop_spans(masked: str) -> list[tuple[int, int]]:
+    """Интервалы ТЕЛ циклов `for`/`while` в маскированном теле (#733).
+
+    Нужны, чтобы не применять правила, верные только для БЕЗУСЛОВНО выполняемого
+    оператора, к строкам ВНУТРИ цикла: тело `for … range` не моделируется, цикл
+    может не выполниться ни разу, поэтому «после этой строки x != 0» неверно.
+
+    Границы ищутся по балансу скобок от `{` заголовка; `for` без `{` (одна
+    строка тела) расширяется до конца строки. Возвращает [(start, end)].
+    """
+    out: list[tuple[int, int]] = []
+    for m in re.finditer(r"\b(?:for|while)\b", masked):
+        i = m.end()
+        # заголовок: до первой `{` или до перевода строки (тело без скобок)
+        j = i
+        while j < len(masked) and masked[j] not in "{\n":
+            j += 1
+        if j >= len(masked):
+            break
+        if masked[j] == "\n":
+            out.append((m.start(), j))
+            continue
+        depth, k = 0, j
+        while k < len(masked):
+            if masked[k] == "{":
+                depth += 1
+            elif masked[k] == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            k += 1
+        out.append((m.start(), min(k + 1, len(masked))))
+    return out
+
+
+def _clike_truthy_default(rhs: str) -> bool:
+    """`K` в `x = x || K` ЗАВЕДОМО не 0 в Int-модели (#733)?
+
+    Правило #196 («после `x = x || K` имя не 0») верно только тогда, когда сам
+    `K` не может быть нулём. Литерал-число ≠ 0, строка, `{}`, `[]`, `new …`,
+    `&…`, `true` — да. Сравнение (`a != b`), произвольное имя, вызов, арифметика
+    — НЕТ: `a == b` даёт 0, и тогда x остаётся прежним (возможно нулём).
+    """
+    k = rhs.strip()
+    if not k:
+        return False
+    if re.fullmatch(r"[-+]?\d+", k):
+        return int(k) != 0
+    if re.fullmatch(r"true|True", k):
+        return True
+    if re.fullmatch(r"""["'](?:[^"'\\]|\\.)*["']""", k):
+        return True
+    if k in ("{}", "[]"):
+        return True
+    return bool(re.match(r"^(?:new\s|&|make\()", k))
+
+
 def _clike_conds_at(pos: int, if_blocks: list, body: str = "") -> list[str]:
     """Условия, действующие В ПОЗИЦИИ `pos` (дефекты #318 и #401).
 
@@ -7420,7 +10094,19 @@ def _clike_conds_at(pos: int, if_blocks: list, body: str = "") -> list[str]:
         # fe->mask = …; if (fd == L->maxfd && fe->mask == 0)` -> ЛОЖНЫЙ
         # `[DEAD BRANCH]` (UNSAT). Та же ошибка давала 3 из 5 FP на слепом
         # замере (redis: ae.c, acl.c; tigerbeetle: samples/main.c).
-        _mut = _assigned_between(body, be, pos)
+        # ДЕФЕКТ #522: присваивания ВНУТРИ выведших блоков до `pos` не доходят —
+        # см. `_exiting_spans`. Без этой маски предикат от предыдущего гарда
+        # выбрасывался, и `tsort.c::collapse` давал 3 ЛОЖНЫХ `[BOUNDS PATH]`.
+        _spans = _exiting_spans(if_blocks, be, pos, body)
+        _mut_region = body
+        if _spans:
+            _buf = list(body)
+            for _s0, _s1 in _spans:
+                for _k in range(_s0, min(_s1, len(_buf))):
+                    if _buf[_k] != "\n":
+                        _buf[_k] = " "
+            _mut_region = "".join(_buf)
+        _mut = _assigned_between(_mut_region, be, pos)
         if _mut and (_mut_names_for(set(re.findall(r"[A-Za-z_]\w*", cond))) & _mut):
             continue
         par = _parent(i)
@@ -7449,6 +10135,55 @@ _WRAP_MARKERS = ("+%", "-%", "*%", "+|", "-|", "wrapping_", "saturating_",
                  "addWithOverflow", "mulWithOverflow", "subWithOverflow")
 
 
+_DOMAIN_NOTICE_SHOWN = [False]
+
+
+def _domain_notice() -> None:
+    """ЧЕСТНОСТЬ: если домен сужен, «находок 0» — это НЕ «код чист».
+
+    Без этой строки сужение домена превращалось бы в молчаливое ослабление:
+    читатель увидел бы «findings 0» и решил, что проверка ничего не нашла.
+    """
+    cl = _domain_clamp()
+    if cl is not None and not _DOMAIN_NOTICE_SHOWN[0]:
+        _DOMAIN_NOTICE_SHOWN[0] = True
+        print(f"[i] домен сужен: KERN_DOMAIN_CLAMP={cl[0]}:{cl[1]} — "
+              "«находок 0» означает «в этом домене», а не «для всех Int»")
+
+
+def _domain_clamp() -> tuple[int, int] | None:
+    """`KERN_DOMAIN_CLAMP="0:1000"` — сузить поиск контрпримеров до РАБОЧЕГО домена.
+
+    ЗАЧЕМ. Без контракта анализатор обязан рассмотреть крайние значения типа
+    (`INT_MIN`/`INT_MAX`), поэтому `--xray` даёт подсказки, которые нельзя
+    предъявлять как баг. Реалистичный домен отсекает такие подсказки целиком:
+    класс «придирка к 2^31» исчезает, остаются падения на нормальных входах.
+
+    ЧЕСТНОСТЬ. Это НЕ ослабление проверки: сужение домена только УМЕНЬШАЕТ
+    множество контрпримеров. «Доказано в домене» никогда не выдаётся за
+    «доказано для всех Int».
+    """
+    raw = os.environ.get("KERN_DOMAIN_CLAMP", "").strip()
+    if not raw:
+        return None
+    try:
+        lo_s, hi_s = raw.split(":")
+        lo, hi = int(lo_s, 0), int(hi_s, 0)
+    except (ValueError, TypeError):
+        return None
+    return (lo, hi) if lo <= hi else None
+
+
+def _clamp_range(rng: tuple[int, int]) -> tuple[int, int]:
+    """Пересечь диапазон типа с доменом из `KERN_DOMAIN_CLAMP` (если задан)."""
+    cl = _domain_clamp()
+    if cl is None:
+        return rng
+    lo = max(rng[0], cl[0])
+    hi = min(rng[1], cl[1])
+    return (lo, hi) if lo <= hi else rng
+
+
 def _clike_local_ranges(body: str) -> dict[str, tuple[int, int]]:
     """Объявленные в теле локальные переменные -> границы их типов.
 
@@ -7465,7 +10200,7 @@ def _clike_local_ranges(body: str) -> dict[str, tuple[int, int]]:
             continue
         rng = _CLIKE_RANGES.get(key) or TYPE_RANGE.get(key)
         if rng:
-            out.setdefault(nm, rng)
+            out.setdefault(nm, _clamp_range(rng))
     return out
 
 
@@ -7717,6 +10452,10 @@ def _clike_incdec_findings(name: str, body: str, var_ranges: dict,
 
 
 FREE_PATH_REASON = "путь зависит от неизвестной константы (SAT не решаем: #178/#183)"
+PTR_ARITH_REASON = ("операнд объявлен УКАЗАТЕЛЕМ: арифметика указателей не "
+                    "моделируется как целочисленная (#676)")
+SZ64_REASON = ("размер аллокации 64-битный: заворот требует >= 2^63 байт — "
+               "не достижимый вход, обвинение не выносится (#678)")
 
 
 def _free_syms_in_path(asserts: list, params) -> list:
@@ -7759,10 +10498,58 @@ def _smt_sat_guarded(kernc, params, asserts, why: list):
     return _smt_sat(kernc, params, asserts)
 
 
+def _early_return_guard_before(body: str, expr_txt: str, names: set[str]) -> str | None:
+    """Действует ли ПЕРЕД выражением безусловный ранний выход `if (name op const) return;`?
+
+    ДЕФЕКТ #667 (zlib `inflateReset2`): `if (windowBits < -15) return Z_STREAM_ERROR;`
+    делает `-windowBits` при `INT_MIN` НЕДОСТИЖИМЫМ (функция уже вернулась), а модель
+    переполнения про этот выход не знает и объявляет UB. Проверено санитайзером: UB нет.
+
+    СБРОС ГАРДА (обязательный третий случай регрессии): если между гардом и выражением
+    переменной что-то ПРИСВАИВАЛИ (`w = y;`), гарантия кода снята — гарда нет.
+    """
+    if not body or not names:
+        return None
+    pos = body.find(expr_txt)
+    if pos < 0:
+        pos = len(body)          # текстовой формы не нашли — смотрим весь префикс
+    head = body[:pos]
+    pat = re.compile(
+        # Константа справа может быть не только числом: zlib-ng пишет
+        # `if (windowBits < -MAX_WBITS)` — МАКРОКОНСТАНТА. Шаблон с `(-?\d+)`
+        # такой гард не видел, и `-windowBits` объявлялся переполнением (#675).
+        r"if\s*\(?\s*([A-Za-z_]\w*)\s*(<=|>=|<|>)\s*"
+        r"(-?\d+|-?[A-Z_][A-Z0-9_]*)\s*\)?\s*:?\s*\{?\s*(?:return|goto)")
+    for m in pat.finditer(head):
+        nm = m.group(1)
+        if nm not in names:
+            continue
+        # ГРАНИЧНЫЙ СЛУЧАЙ (ревью, верно): `UPPER_CASE` подходит и для предельных
+        # минимумов. Гард `if (w < INT_MIN)` МЁРТВ (сравнение с самим минимумом), и
+        # принимать его за защиту нельзя: `-w` при `w = INT_MIN` — реальное UB.
+        # Такие токены НИКОГДА не гасят проверку.
+        _BOUND_TOKENS = {"INT_MIN", "INT32_MIN", "INT64_MIN",
+                         "LONG_MIN", "LLONG_MIN", "SIZE_MAX", "UINT_MAX"}
+        if m.group(3).lstrip("-") in _BOUND_TOKENS:
+            continue
+        # SSA-ЛОВУШКА (измерено): `w = -w;` — присваивание, чья ПРАВАЯ часть и есть
+        # проверяемое выражение. Если считать его «перетиранием», гард снимается за
+        # миллисекунду до проверки `-w`, и обвинение выносится ложно. Поэтому хвост,
+        # оканчивающийся на `<name> =` (правая часть = наше выражение), отбрасываем:
+        # сначала проверяем RHS под СТАРЫМ гардом, и только потом гард инвалидируется.
+        rem = head[m.end():].rstrip()
+        rem = re.sub(rf"\b{re.escape(nm)}\s*=\s*$", "", rem)
+        if re.search(rf"(?<![=!<>])\b{re.escape(nm)}\s*=(?!=)", rem):
+            continue             # настоящее перетирание сбросило гард
+        return m.group(0).strip()[:60]
+    return None
+
+
 def _clike_overflow_findings(name: str, params, body: str, ranges: dict,
                              path_conds: list[str], if_blocks: list,
                              local_smt: dict, kernc,
-                             skip_why: list | None = None) -> list[str]:
+                             skip_why: list | None = None,
+                             ptr_names: frozenset = frozenset()) -> list[str]:
     """[OVERFLOW PATH] для ЛЮБОЙ арифметики `+ - *` в C-like теле.
 
     ПОЧЕМУ ЭТО НУЖНО (дефект #367). До этой правки `--xray` для C имел
@@ -7804,6 +10591,12 @@ def _clike_overflow_findings(name: str, params, body: str, ranges: dict,
     mask = _strip_c_comments_strings(body)
     var_ranges = dict(ranges or {})
     var_ranges.update(_clike_local_ranges(mask))
+    # ДЕФЕКТ #590: литералы с суффиксом `U` делают арифметику БЕЗЗНАКОВОЙ, а
+    # переполнение беззнакового в C ОПРЕДЕЛЕНО (заворачивание), то есть НЕ UB.
+    # ИЗМЕРЕНО на `attractivechaos/klib` (`cpp/khashl.hpp:46`):
+    #     return hash * 11400714819323198485ULL >> (64 - bits);
+    # давало `[OVERFLOW PATH] __kh_h2b: переполнение типа i64` — ЛОЖНОЕ.
+    _u_lits = {int(m.group(1)) for m in re.finditer(r"\b(\d+)[uU][lL]{0,2}\b", mask)}
     consts = _clike_const_locals(body, mask)
     if not var_ranges:
         return _clike_incdec_findings(name, mask, var_ranges, consts)
@@ -7825,7 +10618,38 @@ def _clike_overflow_findings(name: str, params, body: str, ranges: dict,
                              mode="eval").body
         except (SyntaxError, ValueError, Unsupported):
             continue
-        for node in ast.walk(tree):
+        # ДЕФЕКТ #670 (нашёл прогон `--xray` по `libuv`): `ast.walk` СТИРАЕТ
+        # структуру тернарного оператора, поэтому `-x` в `x <= 0 ? x : -x`
+        # проверялся как БЕЗУСЛОВНЫЙ, и приходил контрпример `x = INT_MIN`, который
+        # до ветви `else` физически не доходит (`x <= 0` истинно -> вернётся `x`).
+        # ИЗМЕРЕНО на `libuv/src/unix/core.c:1518` (`uv_translate_sys_error`):
+        # `sys_errno <= 0 ? sys_errno : -sys_errno` -> ложный [OVERFLOW PATH].
+        # Теперь обход НАКАПЛИВАЕТ условия ветвей: для `then` — `cond`, для `else`
+        # — `(not cond)`. Тот же приём, что `_early_return_guard_before` (#667):
+        # гард снимает достижимость, но не отменяет проверку.
+        # Если условие не переводится — НАЗВАННЫЙ пропуск, а не приговор.
+        _pairs: list[tuple[ast.AST, list[str]]] = []
+
+        def _walk_guarded(nd, guards):
+            if isinstance(nd, ast.IfExp):
+                try:
+                    g = expr_smt(nd.test, local_smt)
+                except (Unsupported, NoReturn, SyntaxError):
+                    if skip_why is not None:
+                        _r670 = ("условие тернарного оператора не переводится — "
+                                 "обвинение не выносится (#670)")
+                        if _r670 not in skip_why:
+                            skip_why.append(_r670)
+                    return
+                _walk_guarded(nd.body, guards + [g])
+                _walk_guarded(nd.orelse, guards + [f"(not {g})"])
+                return
+            _pairs.append((nd, guards))
+            for _ch in ast.iter_child_nodes(nd):
+                _walk_guarded(_ch, guards)
+
+        _walk_guarded(tree, [])
+        for node, _branch_guards in _pairs:
             # Проверяются и БИНАРНЫЕ операции, и УНАРНЫЙ МИНУС. Второе — не
             # украшение: `UnaryMinus.c` из SV-COMP это ровно `-minInt - 23`, где
             # переполняется ПОДвыражение `-minInt` (`-(-2147483648) = 2147483648`),
@@ -7844,6 +10668,11 @@ def _clike_overflow_findings(name: str, params, body: str, ranges: dict,
             # (`long x = -2147483648 - 1` НЕ переполняется), переменная -> по
             # объявленному типу, результат -> по ШИРОЧАЙШЕМУ операнду.
             names = {n.id for n in ast.walk(node) if isinstance(n, ast.Name)}
+            # ДЕФЕКТ #676: УКАЗАТЕЛЬ — не число (см. `_clike_pointer_names`).
+            if ptr_names and any(nm in ptr_names for nm in names):
+                if skip_why is not None and PTR_ARITH_REASON not in skip_why:
+                    skip_why.append(PTR_ARITH_REASON)
+                continue
             if any(nm not in var_ranges for nm in names):
                 continue        # неизвестный символ дал бы свободную переменную
             op_ranges = [_operand_range(o, var_ranges) for o in operands]
@@ -7880,7 +10709,21 @@ def _clike_overflow_findings(name: str, params, body: str, ranges: dict,
                         f"({op} вне диапазона) — UB до возврата")
                 continue
             try:
-                whole = expr_smt(node, local_smt)
+                # ДЕФЕКТ #728 (нашёл живой экзамен, карточка 3 «polyglot QF_BV»):
+                # `expr_smt` бросает `Unsupported("нелинейное умножение")` для
+                # `count * stride`, поэтому произведение ДВУХ ПЕРЕМЕННЫХ молча
+                # пропускалось, а `count * 4` ловилось. ИЗМЕРЕНО: модель написала
+                # `return count * stride <= cap;`, gcc подтвердил `65536*65536
+                # <= 1000 -> 1` (перекрут через 2^32), KERN молчал.
+                # Включаем нелинейность ТОЛЬКО на эту обязанность: нам нужен
+                # контрпример (SAT), а он тут же подтверждается исполнением;
+                # UNSAT/unknown по-прежнему НЕ обвинение.
+                _prev_nia = _ALLOW_NIA[0]
+                _ALLOW_NIA[0] = True
+                try:
+                    whole = expr_smt(node, local_smt)
+                finally:
+                    _ALLOW_NIA[0] = _prev_nia
             except (Unsupported, NoReturn, SyntaxError, KeyError):
                 continue
             if "__" in whole or not whole:
@@ -7897,7 +10740,23 @@ def _clike_overflow_findings(name: str, params, body: str, ranges: dict,
             # ветка выше (`_const_eval`), и она точнее решателя.
             if any(nm not in set(params) for nm in names):
                 continue
+            # ДЕФЕКТ #591: БЕЗЗНАКОВОСТЬ ОТ ТИПА. Если объявленный диапазон
+            # начинается с 0 и достигает 2^31, тип беззнаковый (`unsigned`,
+            # `uint32_t`, `size_t`, `khint_t`): его переполнение ОПРЕДЕЛЕНО
+            # (заворачивание), UB нет -> обвинять нельзя. Знаковые типы всегда
+            # имеют lo < 0, поэтому проверка lo == 0 их не задевает.
+            _uns = [nm for nm in names
+                    if (var_ranges.get(nm) or (0, 0))[0] == 0
+                    and (var_ranges.get(nm) or (0, 0))[1] >= 2 ** 31]
+            if _uns:
+                continue
+            if _u_lits and any(isinstance(_c, ast.Constant)
+                               and isinstance(_c.value, int)
+                               and _c.value in _u_lits
+                               for _c in ast.walk(node)):
+                continue
             _ov_path = (path_conds + _clike_conds_at(pos, if_blocks, body)
+                        + list(_branch_guards)   # ДЕФЕКТ #670: условия ветвей `?:`
                         + [f"(or (> {whole} {hi}) (< {whole} {lo}))"])
             # ФЛАГ `free_syms_in_path` (шаг 4 плана). Свободная константа в ПУТИ
             # делает запрос `∃c. path(c) ∧ overflow` СЛАБЕЕ реальности, и Z3 берёт
@@ -7912,6 +10771,23 @@ def _clike_overflow_findings(name: str, params, body: str, ranges: dict,
                 _replay_soft(_kern_e_ov, "kern_contracts.py:ov")
                 continue
             if kind == "sat":
+                # ДЕФЕКТ #667: ранний выход `if (w < -15) return ...;` снимает
+                # достижимость `-w` при `INT_MIN` (функция уже вернулась). Модель
+                # переполнения про выход не знает -> ложное обвинение (измерено на
+                # zlib `inflateReset2`, санитайзер UB не подтвердил).
+                # Имена берём из ВЫРАЖЕНИЯ, а не из `var_ranges`: параметр может
+                # отсутствовать в карте локальных (именно так первая версия стража
+                # молчала — `w` не находился и помощник сразу возвращал None).
+                _expr_txt = ast.unparse(node)
+                _names_all = set(re.findall(r"\b([A-Za-z_]\w*)\b", _expr_txt))
+                _guard = _early_return_guard_before(body, _expr_txt, _names_all)
+                if _guard:
+                    if skip_why is not None:
+                        _r = (f"ранний выход `{_guard}` делает переполнение "
+                              f"недостижимым — обвинение не выносится (#667)")
+                        if _r not in skip_why:
+                            skip_why.append(_r)
+                    continue
                 out.append(
                     f"[OVERFLOW PATH] {name}: переполнение типа `{tyname}` "
                     f"([{lo}, {hi}]) в `{ast.unparse(node)}` — UB до возврата; "
@@ -7920,6 +10796,361 @@ def _clike_overflow_findings(name: str, params, body: str, ranges: dict,
         if _id_msg not in out:
             out.append(_id_msg)
     return out
+
+
+def _callsite_consts(src: str, fn: str, suffix: str) -> dict:
+    """Параметры, получающие ЛИТЕРАЛ во ВСЕХ вызовах файла (дефект #617, Б).
+
+    Возвращает {param: {значения}} для приватных функций, у которых все
+    параметры-кандидаты литеральны во всех вызовах; {} — если правило не
+    применимо (публичная функция, нелитеральный вызов, вызовов нет).
+    """
+    if not src or not fn:
+        return {}
+    pat_def = r"(^|[\n;}])\s*([^\n;{}]*?)\b" + re.escape(fn) + r"\s*\(([^)]*)\)"
+    if suffix == ".rs":
+        # ДЕФЕКТ #741 (третья грань): `pat_def` ловил ПЕРВОЕ упоминание имени, а
+        # в Rust это обычно ВЫЗОВ (`self.scroll_page(host, 1, 1)`), не определение.
+        # Тогда «параметрами» становились аргументы вызова, и правило умирало.
+        # Определение в Rust — всегда `fn`, с необязательным `pub`.
+        m_def = re.search(r"(pub(?:\([^)]*\))?\s+)?fn\s+" + re.escape(fn)
+                          + r"\s*\(([^)]*)\)", src)
+        if not m_def:
+            return {}
+        head, params_txt = m_def.group(1) or "", m_def.group(2) or ""
+        if "pub" in head:
+            return {}
+    else:
+        m_def = re.search(pat_def, src)
+        if not m_def:
+            return {}
+        head, params_txt = m_def.group(2) or "", m_def.group(3) or ""
+    if suffix == ".rs":
+        private = "pub" not in head
+    elif suffix == ".go":
+        private = fn[:1].islower()
+    elif suffix == ".py":
+        private = fn.startswith("_")
+    else:
+        private = bool(re.search(r"\bstatic\b", head))
+    if not private:
+        return {}
+    params = [p.strip().split(" ")[-1].lstrip("*")
+              for p in params_txt.split(",") if p.strip()]
+    if suffix == ".rs":
+        # ДЕФЕКТ #741 (ИЗМЕРЕНО на `anomalyco/opencode`,
+        # `plugins/diffs/viewer.rs::scroll_page`): у Rust параметр пишется
+        # `имя: тип`, и «последний токен» даёт ТИП (`i32`), а не имя. Тогда
+        # сужение по вызывающим не срабатывало вовсе, и `viewport / divisor`
+        # объявлялось делением на ноль, хотя все 4 вызова передают 1 или 2.
+        params = [re.split(r"\s*:\s*", p.strip())[0].split()[-1].lstrip("&*")
+                  for p in params_txt.split(",") if ":" in p]
+    if not params:
+        return {}
+    out = {p: set() for p in params}
+    calls = 0
+    for m in re.finditer(r"\b" + re.escape(fn) + r"\s*\(", src):
+        # ДЕФЕКТ #741 (вторая половина): вызовы, стоящие в файле ДО определения,
+        # молча игнорировались (`m.start() < m_def.end(0)`), а в Rust реализация
+        # и вызовы живут в одном `impl` и порядок произволен: у `scroll_page`
+        # все 4 вызова идут на строках 415–418, определение — на 477, и правило
+        # вызывающих не видело НИ ОДНОГО вызова. Пропускаем только совпадение,
+        # которое само является определением.
+        if m_def.start() <= m.start() < m_def.end(0):
+            continue
+        i = m.end(0)
+        depth, j = 1, i
+        while j < len(src) and depth:
+            if src[j] == "(":
+                depth += 1
+            elif src[j] == ")":
+                depth -= 1
+            j += 1
+        if depth:
+            return {}
+        args = [a.strip() for a in src[i:j - 1].split(",")]
+        calls += 1
+        for k, p in enumerate(params):
+            a = args[k] if k < len(args) else ""
+            if not re.fullmatch(r"-?\d+", a):
+                out[p].add(None)          # нелитеральный вызов
+            else:
+                out[p].add(int(a))
+    if calls == 0:
+        return {}
+    return {p: v for p, v in out.items() if v and None not in v}
+
+
+def _reachability_tag(src: str, fn: str, suffix: str) -> str:
+    consts = _callsite_consts(src, fn, suffix)
+    if not consts:
+        return ""
+    return "  [LATENT / CALLER-CONST: " + ", ".join(sorted(consts)) + "]"
+
+
+def _divisor_makes_empty_range(body: str, pos: int, d: str) -> bool:
+    """`d == 0` делает диапазон итерации ПУСТЫМ -> тело не выполняется.
+
+    ДЕФЕКТ #621 (НАЙДЕНО на живом `emieks/pencil-puzzles`, Rust):
+        (0..rows * cols).map(|i| { let (r, c) = (i / cols, i % cols); ... })
+    при `cols == 0` граница `rows * cols` равна нулю, диапазон пуст, и деление
+    НЕ ВЫПОЛНЯЕТСЯ. Проверено живым rustc: `neighbours(3, 0) -> []`, exit=0.
+    Прежний классификатор выдавал 11 `[CRASH PATH]` на корректном коде.
+
+    Правило узкое и проверяемое: делитель обязан быть МНОЖИТЕЛЕМ в шапке
+    итерации (`for (…)`, `range(…)`, `a..b`, `.map(`), ближайшей перед делением.
+    """
+    head = body[:pos]
+    # ОКНО, а не «после последнего якоря»: в Rust граница стоит ДО `.map(`:
+    #   (0..rows * cols).map(|i| i / cols)
+    # поэтому ищем якорь итерации и произведение в одном окне перед делением.
+    window = head[-260:]
+    if not re.search(r"(?:\.\.|range\s*\(|for\s*\()", window):
+        return False
+    pat = rf"(?<![\w.]){re.escape(d)}\s*\*|\*\s*{re.escape(d)}(?![\w])"
+    return bool(re.search(pat, window))
+
+
+# =============================================================================
+# ТАКТ OPTIONAL-XRAY (окно №9): ДЕТЕКЦИЯ РАЗЫМЕНОВАНИЯ None.
+#
+# ИЗМЕРЕНО: `--xray` кодирует None сентинелом-`Int`, поэтому `x + 1` и `x.attr`
+# в SMT ТОТАЛЬНЫ, и класс падений TypeError/AttributeError на None невидим
+# (три пилота физически падают, `--xray` даёт findings 0).
+#
+# ПРИНЦИП: переменная nullable ТОЛЬКО при ЯВНОМ свидетельстве в AST —
+# аннотация `Optional[...]`/`| None`, дефолт `= None`, либо `is None`/`is not None`.
+#
+# ОБЯЗАТЕЛЬСТВО: на пути без None-гарда значение != сентинел перед арифметикой
+# (+ - * / // %), сравнением порядка, атрибутом и подпиской. SAT -> находка.
+#
+# FLOW-SENSITIVE (ИЗМЕРЕНО как ложное срабатывание): `if x is None: x = 0`
+# делает x не-None после ветки; переприсваивание снимает nullable-источник.
+# Без этого правила корректный код обвинялся.
+#
+# ЧЕСТНАЯ ГРАНИЦА: локальные `v = d.get(k)` пока НЕ проверяются (`dict.get` вне
+# SMT-подмножества: функция уходит в «no obligations»).
+# =============================================================================
+
+_NONE_ARITH = (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod)
+_NONE_ORDER = (ast.Lt, ast.LtE, ast.Gt, ast.GtE)
+
+
+def _nullable_params(fn):
+    out = set()
+    a = fn.args
+    names = {x.arg for x in list(a.args) + list(a.kwonlyargs)}
+    for arg in list(a.args) + list(a.kwonlyargs):
+        if arg.annotation is not None:
+            try:
+                txt = ast.unparse(arg.annotation)
+            except Exception as e:                                # noqa: BLE001
+                _replay_soft(e, "annotation")     # класс #198: наш баг обязан быть виден
+                txt = ""
+            if "None" in txt:
+                out.add(arg.arg)
+    if a.defaults:
+        for arg, d in zip(a.args[len(a.args) - len(a.defaults):], a.defaults):
+            if isinstance(d, ast.Constant) and d.value is None:
+                out.add(arg.arg)
+    for arg, d in zip(a.kwonlyargs, a.kw_defaults):
+        if isinstance(d, ast.Constant) and d.value is None:
+            out.add(arg.arg)
+    for n in ast.walk(fn):
+        if (isinstance(n, ast.Compare) and len(n.ops) == 1
+                and isinstance(n.ops[0], (ast.Is, ast.IsNot))):
+            sides = [n.left] + list(n.comparators)
+            # ИЗМЕРЕНО НА ЖИВОМ КОДЕ (packaging/pylock `expected_type is int`):
+            # `is` с НЕ-None константой — НЕ свидетельство nullable.
+            has_none = any(isinstance(s, ast.Constant) and s.value is None for s in sides)
+            if not has_none:
+                continue
+            for side in sides:
+                if isinstance(side, ast.Name) and side.id in names:
+                    out.add(side.id)
+    return out
+
+
+def _none_guard_name(test):
+    """Имя, None-обработка которого выражена гардом (is None / not x / x / x and ...)."""
+    # ИЗМЕРЕНО НА ЖИВОМ КОДЕ (dateutil/rrule: `if until and not isinstance(...)`):
+    # BoolOp-гард (`x and ...`) тоже исключает None в THEN-ветви.
+    if isinstance(test, ast.BoolOp) and isinstance(test.op, ast.And) and test.values:
+        return _none_guard_name(test.values[0])
+    if isinstance(test, ast.UnaryOp) and isinstance(test.op, ast.Not):
+        inner = test.operand
+        return inner.id if isinstance(inner, ast.Name) else None
+    if isinstance(test, ast.Name):
+        return test.id
+    if (isinstance(test, ast.Compare) and len(test.ops) == 1
+            and isinstance(test.ops[0], (ast.Is, ast.IsNot))):
+        sides = [test.left] + list(test.comparators)
+        if any(isinstance(s, ast.Constant) and s.value is None for s in sides):
+            for s in sides:
+                if isinstance(s, ast.Name):
+                    return s.id
+    return None
+
+
+def _none_reset_after_if(st, nullable):
+    name = _none_guard_name(st.test)
+    if not name or name not in nullable:
+        return set()
+    for body_st in st.body:
+        for n in ast.walk(body_st):
+            if isinstance(n, (ast.Assign, ast.AnnAssign)):
+                tgts = n.targets if isinstance(n, ast.Assign) else [n.target]
+                for tg in tgts:
+                    if isinstance(tg, ast.Name) and tg.id == name:
+                        return {name}
+    return set()
+
+
+def _none_nodes(node):
+    """Узлы выражения БЕЗ спуска во ВЛОЖЕННЫЕ ветви: их гарды обрабатывает
+    `_none_walk`. ИЗМЕРЕНО на dateutil/rrule: обход `ast.walk` заходил в
+    `if until and ...:` и обвинял `until.tzinfo` — ложное срабатывание.
+    """
+    if isinstance(node, (ast.Try, ast.If)):
+        return
+    stack = [node]
+    while stack:
+        n = stack.pop()
+        yield n
+        for ch in ast.iter_child_nodes(n):
+            if isinstance(ch, (ast.If, ast.FunctionDef, ast.AsyncFunctionDef,
+                               ast.Lambda, ast.For, ast.While, ast.Try, ast.IfExp)):
+                continue
+            stack.append(ch)
+
+def _none_scan(stmts, path, live, params, kernc, found, fnname):
+    for st in stmts:
+        for n in _none_nodes(st):
+            targets = []
+            kind = ""
+            if isinstance(n, ast.BinOp) and isinstance(n.op, _NONE_ARITH):
+                targets = [n.left, n.right]
+                kind = "TypeError (арифметика)"
+            elif isinstance(n, ast.Compare) and any(isinstance(o, _NONE_ORDER) for o in n.ops):
+                targets = [n.left] + list(n.comparators)
+                kind = "TypeError (сравнение порядка)"
+            elif isinstance(n, ast.Attribute):
+                targets = [n.value]
+                kind = "AttributeError"
+            elif isinstance(n, ast.Subscript):
+                targets = [n.value]
+                kind = "TypeError (подписка)"
+            if not targets:
+                continue
+            for t in targets:
+                if not isinstance(t, ast.Name) or t.id not in live:
+                    continue
+                try:
+                    sym = expr_smt(t, {})
+                except (Unsupported, NoReturn):
+                    continue
+                sat = _smt_sat(kernc, params, path + [f"(= {sym} {_NONE_SENTINEL})"])
+                if sat is True:
+                    found.append(f"[CRASH PATH] {fnname}: строка {n.lineno} — "
+                                 f"разыменование None ({t.id}): {kind}")
+
+
+def _none_facts_after_chain(st, live):
+    """Факты x != None после if/elif-цепочки, где ветвь выходит."""
+    facts = []
+    cur = st
+    while True:
+        nm = _none_guard_name(cur.test)
+        if nm and nm in live and _block_exits(cur.body):
+            t = cur.test
+            if isinstance(t, ast.Compare) and isinstance(t.ops[0], ast.Is):
+                facts.append((nm, "ne"))
+            elif isinstance(t, ast.Compare) and isinstance(t.ops[0], ast.IsNot):
+                facts.append((nm, "eq"))
+            elif isinstance(t, ast.UnaryOp):
+                facts.append((nm, "ne"))
+        if len(cur.orelse) == 1 and isinstance(cur.orelse[0], ast.If):
+            cur = cur.orelse[0]
+            continue
+        break
+    return facts
+
+def _none_walk(stmts, path, live, params, kernc, found, fnname, depth=0):
+    if depth > 64:
+        return
+    for st in stmts:
+        if isinstance(st, (ast.Assign, ast.AnnAssign)):
+            _none_scan([st], path, live, params, kernc, found, fnname)
+            tgts = st.targets if isinstance(st, ast.Assign) else [st.target]
+            for tg in tgts:
+                if isinstance(tg, ast.Name) and tg.id in live:
+                    live.discard(tg.id)
+            continue
+        if isinstance(st, ast.If):
+            cond = None
+            gname = _none_guard_name(st.test)
+            if gname and gname in live:
+                try:
+                    gsym = expr_smt(ast.Name(id=gname, ctx=ast.Load()), {})
+                except (Unsupported, NoReturn):
+                    gsym = None
+                if gsym:
+                    if isinstance(st.test, ast.BoolOp):
+                        cond = f"(distinct {gsym} 0)"
+                    elif isinstance(st.test, ast.Name):
+                        # `if x:` — истинность: в THEN x != 0 и != sentinel
+                        cond = f"(distinct {gsym} 0)"
+                    elif isinstance(st.test, ast.UnaryOp):
+                        # `if not x:` — THEN x ложен (может быть None!), ELSE x != 0
+                        cond = f"(or (= {gsym} 0) (= {gsym} {_NONE_SENTINEL}))"
+                    else:
+                        cond = f"(= {gsym} {_NONE_SENTINEL})" if isinstance(
+                            st.test.ops[0], ast.Is) else f"(distinct {gsym} {_NONE_SENTINEL})"
+            if cond is None:
+                try:
+                    cond = _cond_smt(st.test, set())
+                except (Unsupported, NoReturn, Exception):
+                    cond = None
+            if cond and "havoc" not in cond:
+                _none_scan(st.body, path + [cond], live, params, kernc, found, fnname)
+                _none_scan(st.orelse, path + [f"(not {cond})"], live, params, kernc, found, fnname)
+                _none_walk(st.body, path + [cond], set(live), params, kernc, found, fnname, depth + 1)
+                _none_walk(st.orelse, path + [f"(not {cond})"], set(live), params, kernc,
+                           found, fnname, depth + 1)
+                for _nm in _none_reset_after_if(st, live):
+                    live.discard(_nm)
+                for _nm, _pol in _none_facts_after_chain(st, live):
+                    try:
+                        _s = expr_smt(ast.Name(id=_nm, ctx=ast.Load()), {})
+                    except (Unsupported, NoReturn):
+                        continue
+                    if _pol == "eq":
+                        path = path + [f"(= {_s} {_NONE_SENTINEL})"]
+                    else:
+                        path = path + [f"(distinct {_s} {_NONE_SENTINEL})"]
+                if not st.orelse and _block_exits(st.body):
+                    path = path + [f"(not {cond})"]
+                continue
+            _none_scan([st], path, live, params, kernc, found, fnname)
+            _none_walk(st.body, path, set(live), params, kernc, found, fnname, depth + 1)
+            _none_walk(st.orelse, path, set(live), params, kernc, found, fnname, depth + 1)
+            continue
+        _none_scan([st], path, live, params, kernc, found, fnname)
+
+
+def cmd_xray_none(path: str, kernc) -> int:
+    """ТАКТ OPTIONAL-XRAY: делегирование в `tools/xray_none.py` (окно №13).
+
+    Мини-CFG (решётка состояний, сужение на уровне выражений, слияние
+    живых ветвей) живёт в отдельном модуле; здесь только проводка SMT.
+    """
+    import xray_none
+
+    rc, lines = xray_none.run(
+        path, lambda params, asserts: _smt_sat(kernc, params, asserts))
+    for ln in lines:
+        print(ln)
+    return rc
 
 
 def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[str, int], dict[str, int]]:
@@ -7998,8 +11229,142 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
     _full_src = _strip_c_comments_strings(_full)
     if path.suffix in {".ts", ".js"}:
         _full_src = _strip_js_regex(_full_src)
-    for name, params, body, _ln, ranges, reqs in funcs:
+    # ДЕФЕКТ #617, ПРАВИЛО А: параметр, используемый КАК ИНДЕКС МАССИВА
+    # (`arr[l]`, `arr[mid]`), в домене функции НЕОТРИЦАТЕЛЕН: индекс
+    # массива в классическом коде не бывает < 0. ИЗМЕРЕНО на реальном
+    # `binarysearch1(arr, l, r, x)` (TheAlgorithms/C): без этого правила
+    # `r - l` обвинялось в переполнении при `l = INT_MIN` — ЛОЖНО, такого
+    # вызова не существует (заявка #1598 закрыта как недействительная).
+    # СЛЕДСТВИЕ: при `l >= 0` и `r >= 0` выражения `r - l` и `l + (r-l)/2`
+    # в домене int безопасны, а классический баг `(l + r) / 2` остаётся.
+    # ДЕФЕКТ #683: КАЛИБРОВКА `CALLER-CONST`. В C-библиотеках защита часто живёт
+    # в ВЫЗЫВАЮЩЕМ коде: `static` -хелпер делит на параметр, а все вызовы в том же
+    # файле передают литерал (`if (prefilter_x > 1) __h_prefilter(..., prefilter_x)`
+    # в `stb_truetype`, `helper(a, 10)` в tinyexpr, `jq`, `lz4`, `libuv`).
+    # Анализ идёт ПО ФУНКЦИЯМ, поэтому изнутри такой гард не виден, и приходило
+    # ложное «деление на ноль». Здесь строится карта вызовов по файлу — с
+    # fail-closed во всех неизвестных случаях (см. `_clike_caller_arg_sets`).
+    _file_src = _strip_c_comments_strings(
+        path.read_text(encoding="utf-8", errors="replace"))
+    _static_names = {nm for nm in (f[0] for f in funcs)
+                     if re.search(rf"(?m)^\s*(?:[A-Za-z_]\w*\s+){{0,3}}static\b[^;{{}}]{{0,240}}?"
+                                  rf"\b{re.escape(nm)}\s*\(", _file_src)}
+    # ДЕФЕКТ #684: СТРУКТУРНАЯ привязка вызова к функции — по БАЛАНСУ СКОБОК от
+    # строки объявления, а НЕ поиском подстроки тела. ИЗМЕРЕНО: `txt.find(body)`
+    # давал неустойчивые диапазоны (таблица символов вызывающего выходила пустой,
+    # домен = None), из-за чего первая версия #684 была откачена.
+    _tmap_file = _clike_typedef_keys(_file_src)
+    _decl_rng_file = _clike_file_decl_ranges(_file_src, _tmap_file)
+    _line_off = [0]
+    for _lt in _file_src.splitlines(True):
+        _line_off.append(_line_off[-1] + len(_lt))
+
+    def _span_of(_lineno: int) -> tuple[int, int]:
+        _start = _line_off[min(max(_lineno - 1, 0), len(_line_off) - 1)]
+        _i = _file_src.find("{", _start)
+        if _i < 0:
+            return (-1, -1)
+        _d, _j = 0, _i
+        while _j < len(_file_src):
+            if _file_src[_j] == "{":
+                _d += 1
+            elif _file_src[_j] == "}":
+                _d -= 1
+                if _d == 0:
+                    return (_start, _j + 1)
+            _j += 1
+        return (_start, len(_file_src))
+
+    _fn_spans: list = []
+    for _f3 in funcs:
+        _a3, _b3 = _span_of(_f3[3])
+        if _a3 < 0:
+            continue
+        _body3 = _file_src[_a3:_b3]
+        _tab3 = dict(_f3[4] or {})
+        try:
+            _tab3.update(_clike_local_ranges(_body3))
+            for _k3, _v3 in _clike_file_decl_ranges(_body3, _tmap_file).items():
+                _tab3.setdefault(_k3, _v3)
+        except Exception as _e3:  # noqa: BLE001 — домен недоказан = честный отказ
+            # ДЕФЕКТ #691 (нашёл полный контур): здесь стоял ГОЛЫЙ
+            # `except Exception: pass` (класс #198/#456) — он спрятал бы и НАШИ
+            # ошибки (`NameError`/`AttributeError`/`SyntaxError`), и битый
+            # индекс символов выглядел бы как «домена нет». Ожидаемые отказы
+            # разбора молчат внутри `_replay_soft`, наши — печатаются.
+            _replay_soft(_e3, "CALLER-DOMAIN: таблица символов")
+        _fn_spans.append((_a3, _b3, _tab3))
+    for name, params, body, _ln, ranges, reqs, ptrs in funcs:
         total += 1
+        _body = body or ""
+        # а) параметр индексируется напрямую: `arr[l]`
+        _idx_params = {p for p in params
+                       if re.search(r"\[\s*[^\]]*\b" + re.escape(p) + r"\b[^\]]*\]",
+                                   _body)}
+        # б) параметр определяет ИНДЕКСНУЮ переменную: `mid = l + (r - l) / 2`,
+        #    а затем `arr[mid]` — значит `l` и `r` из того же домена (индексы).
+        #    ИЗМЕРЕНО на binarysearch1/binarysearch2: без этого пункта FP остаётся.
+        for _loc in set(re.findall(r"\[\s*([A-Za-z_]\w*)\s*\]", _body)):
+            _mdef = re.search(rf"\b{_loc}\s*=\s*([^;]+);", _body)
+            if _mdef:
+                _idx_params |= {p for p in params
+                                if re.search(rf"\b{re.escape(p)}\b", _mdef.group(1))}
+        # ДЕФЕКТ #672 (нашёл прогон по libtomcrypt; изолирован 12 строками):
+        # зажим `max(0, lo)` больше НЕ применяется к общим `ranges`. Раньше он
+        # менял ТИП переменной на всё тело, попадал в `path_conds` и действовал
+        # РЕТРОСПЕКТИВНО: `if (len < 0)` ВЫШЕ индекса объявлялось мёртвым, хотя
+        # ветвь первая (libtomcrypt `rand_prime`, где отрицательная длина —
+        # законный BBS-режим). ИЗМЕРЕНО: в запросе достижимости стояло
+        # `(>= len 0)` для знакового `long`.
+        # Зажим нужен ТОЛЬКО проверке границ — там он и применяется, локально.
+        _idx_nonneg = set(_idx_params) if ranges else set()
+        # ДЕФЕКТ #672: зажатые диапазоны нужны ДВУМ обязанностям — границам
+        # массива и переполнению `r - l` (контроль #617: у индексов домен
+        # 0 <= l <= r, поэтому разность НЕ переполняется). Достижимость ветвей
+        # (`path_conds`) их НЕ получает — иначе ветвь выше индекса «мертвеет».
+        _rng_idx = ({_k: (max(0, _v[0]), _v[1]) if _k in _idx_nonneg else _v
+                    for _k, _v in ranges.items()} if ranges else {})
+        # ДЕФЕКТ #684 (CALLER-DOMAIN): домен параметра сужается ТИПОМ аргумента
+        # в местах вызова — только для `static`, без взятия адреса, и только когда
+        # ВСЕ вызовы дают известный диапазон. Сужение может лишь УМЕНЬШАТЬ
+        # множество значений, поэтому новых находок не рождает (монотонность).
+        # ИЗМЕРЕНО на `stb_image.h`: 13 из 17 находок — `int`-параметры, в которые
+        # все вызовы передают `stbi_uc` (0..255).
+        if _rng_idx and name in _static_names:
+            _dom = _clike_caller_domain(name, params, _decl_rng_file,
+                                        _fn_spans, _file_src)
+            # ДЕФЕКТ #685 (CALLER-VALUE): домен из ГАРДОВ и КОНСТАНТ мест вызова
+            # (охватывающие `if`, баланс скобок; объединение по местам). Два
+            # источника суть два ДОКАЗАННЫХ надмножества значений, поэтому они
+            # пересекаются между собой; пустое пересечение = противоречие -> не
+            # сужаем вовсе (fail-closed, не «пустой домен»).
+            _udom = _clike_caller_union_domain(name, params, _decl_rng_file,
+                                               _file_src)
+            if _udom and _dom:
+                _both = {}
+                for _k in set(_dom) | set(_udom):
+                    if _k in _dom and _k in _udom:
+                        _lo = max(_dom[_k][0], _udom[_k][0])
+                        _hi = min(_dom[_k][1], _udom[_k][1])
+                        # пустое пересечение = противоречие -> тип-домен
+                        _both[_k] = (_lo, _hi) if _lo <= _hi else _dom[_k]
+                    elif _k in _dom:
+                        _both[_k] = _dom[_k]    # гарды про него молчат
+                    else:
+                        _both[_k] = _udom[_k]   # тип-домен про него молчит
+                _dom = _both
+            elif _udom:
+                _dom = _udom
+            if _dom:
+                _rng_new = {}
+                for _k, _v in _rng_idx.items():
+                    if _k in _dom:
+                        _lo = max(_v[0], _dom[_k][0])
+                        _hi = min(_v[1], _dom[_k][1])
+                        _rng_new[_k] = (_lo, _hi) if _lo <= _hi else _v
+                    else:
+                        _rng_new[_k] = _v
+                _rng_idx = _rng_new
         # ДЕФЕКТ #405 (найден при правке): счётчик вызовов решателя ОБЯЗАН
         # обнуляться на КАЖДУЮ функцию. Он глобальный, и без сброса первая же
         # функция с обязательством делала `_SMT_CALLS[0] > 0` для ВСЕХ
@@ -8010,6 +11375,13 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
         # накопление «после» цикла давало 2031 при независимо измеренных 2032.
         _smt_calls_file += _SMT_CALLS[0]
         _SMT_CALLS[0] = 0
+        # ДЕФЕКТ #669 (нашёл разбор флакистости, 2026-12-05): ТАЙМАУТ ВЫГЛЯДЕЛ КАК
+        # «ЧИСТО». ИЗМЕРЕНО: тот же файл с двумя настоящими находками при
+        # `--func-timeout 1` давал `находок 0`, а сводка всё равно печатала
+        # `проверено 2 / 2` — то есть нерешённый запрос сливался с отсутствием
+        # находок. По трёхзначной логике это N (неизвестно), и оно обязано быть
+        # НАЗВАНО (правило проекта #184).
+        _tmo_before = _SMT_TIMEOUTS[0]
         proven = 0
         # ДЕФЕКТ #400: причина, по которой функция НЕ попала в `checked`.
         skip_why: list[str] = []
@@ -8060,6 +11432,12 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
         # в redis/config.c пропадало при подмешивании).
         path_conds: list[str] = [f"(and (>= {p} {lo}) (<= {p} {hi}))"
                                  for p, (lo, hi) in (ranges or {}).items()]
+        _n_range_conds = len(path_conds)   # #672: первые N — диапазоны типов
+        # Те же диапазоны, но в виде УСЛОВИЙ — для запросов границ и переполнения.
+        # Остальные условия пути (requires/assert) сохраняются как есть.
+        _path_bounds = ([f"(and (>= {_p} {_lo}) (<= {_p} {_hi}))"
+                         for _p, (_lo, _hi) in (_rng_idx or {}).items()]
+                        + path_conds[_n_range_conds:])
         # ДЕФЕКТ #318: `path_conds` — условия БЕЗ привязки к позиции (диапазоны
         # типов, requires, assert). Условия из `if` зависят от ПОЗИЦИИ, поэтому
         # хранятся отдельно: `if_blocks` (границы блоков и позиционные условия).
@@ -8098,10 +11476,51 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
                     local_smt)
             except (Unsupported, NoReturn, SyntaxError):
                 continue
+        # ДЕФЕКТ #521 (НАЙДЕНО T4 на ПОЛНОМ curl/lib, `curl_sha512_256.c`).
+        # СОСТАВНЫЕ ПРИСВАИВАНИЯ В МОДЕЛИ. Выше `local_smt` собирается только из
+        # ОБЪЯВЛЕНИЙ (`тип имя = rhs`), поэтому `bits %= 64;` не влияло ни на что:
+        # `bits` оставался СВОБОДНЫМ входом, решатель брал -2147483584, и
+        # `64 - bits` объявлялось переполнением — хотя `%=` это исключает, а ниже
+        # стоит `if(bits == 0) return value;`. ИЗМЕРЕНО на 8-строчном репро:
+        # `x %= 64; return 100 - x;` -> `findings 1`, `skipped 0`.
+        # Теперь `nm op= rhs` ПРИМЕНЯЕТСЯ к модели (`(op base rhs)`), но только
+        # когда присваивание в теле РОВНО ОДНО (иначе порядок и ветвления делают
+        # композицию незвучимой — тогда честнее промолчать, чем гадать).
+        for _am2 in re.finditer(r"\b([A-Za-z_]\w*)\s*(<<|>>|[+\-*/%&|^])=\s*([^;{}]+)", body_mask):
+            _anm, _aop, _arhs = _am2.group(1), _am2.group(2), _am2.group(3).strip()
+            if len(re.findall(rf"\b{re.escape(_anm)}\s*(?:(?:<<|>>|[+\-*/%&|^])=|=(?!=))",
+                              body_mask)) != 1:
+                continue
+            _abase = local_smt.get(_anm, _anm)
+            try:
+                _aval = expr_smt(ast.parse(clike_to_python(_unwrap_zig_builtins(
+                    _literals_to_numbers(_arhs))), mode="eval").body, local_smt)
+            except (Unsupported, NoReturn, SyntaxError):
+                continue
+            local_smt[_anm] = f"({_aop} {_abase} {_aval})"
         # ДЕФЕКТ #196 (полевой прогон axios): `x = x || K` — после этой строки
-        # x гарантированно НЕ 0 (значение по умолчанию). Без учёта этого
-        # `i % x` выглядел как деление на ноль.
-        for dm2 in re.finditer(r"\b([A-Za-z_]\w*)\s*=\s*\1\s*\|\|", body_mask):
+        # x гарантированно НЕ 0 (значение по умолчанию).
+        # ДЕФЕКТ #733 (ИЗМЕРЕНО на charmbracelet/crush, `renderPlanBox`): правило
+        # было НЕЗВУЧНЫМ в двух местах сразу.
+        #  (1) ОНО НЕ ЗНАЕТ ПРО ЦИКЛ. В Go
+        #        flag := false
+        #        for _, it := range items { flag = flag || w != size(it) }
+        #        if !flag { … }
+        #  строка лежит ВНУТРИ `for … range`, а тело цикла не моделируется:
+        #  цикл может НЕ ВЫПОЛНИТЬСЯ ни разу, и `flag` остаётся false. Безусловный
+        #  путь `(not (= flag 0))` делал `if !flag` НЕВЫПОЛНИМЫМ -> ложный
+        #  `[DEAD BRANCH]` (в исходнике ветка очевидно достижима).
+        #  (2) `K` МОЖЕТ БЫТЬ НУЛЁМ. `x = x || (a != b)` при `a == b` даёт 0.
+        #  Правило #196 писалось под JS-дефолты (`x = x || {}`), где объект/строка
+        #  в Int-модели — заведомо ненулевой указатель. Поэтому теперь требуем,
+        #  чтобы `K` был ЗАВЕДОМО истинным литералом/конструкцией, а сравнение
+        #  или произвольное имя — отказ (молчание лучше обвинения).
+        _loop_spans = _clike_loop_spans(body_mask)
+        for dm2 in re.finditer(r"\b([A-Za-z_]\w*)\s*=\s*\1\s*\|\|\s*([^;{}\n]*)", body_mask):
+            if any(_a <= dm2.start() < _b for _a, _b in _loop_spans):
+                continue                      # внутри немоделируемого цикла (#733)
+            if not _clike_truthy_default(dm2.group(2)):
+                continue                      # K может быть 0 (#733)
             path_conds.append(f"(not (= {dm2.group(1)} 0))")
         pos = 0
         # ДЕФЕКТ #400: список `if` вычисляется ОДИН раз — им же проверяется,
@@ -8109,13 +11528,28 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
         # ДЕФЕКТ #412: поиск `if` — по МАСКЕ (мнимый `if` внутри строки дал бы
         # ЛОЖНУЮ мёртвую ветвь), а ТЕКСТ условия берётся из сырого тела.
         _ifs = list(_clike_ifs(body_mask))
+        # ДЕФЕКТ #537 (ИЗМЕРЕНО на `TheAlgorithms/Go`: 50 из 62 пропусков были
+        # «условие отсеяно без названной причины»): если целочисленных
+        # параметров НЕТ, то условиям нечего символизировать — это НАЗВАННАЯ
+        # граница, а не молчание инструмента. Чаще всего это Go с `string`/
+        # `error`/срезами и получателем `(r T)`.
+        if _ifs and not params and not skip_why:
+            skip_why.append(
+                "нет ЦЕЛОЧИСЛЕННЫХ параметров — условиям нечего символизировать "
+                "(параметры вне Int-модели: string/error/срез/получатель)")
         # ШАГ 4b (BV): BV-форма каждого ЗАРЕГИСТРИРОВАННОГО условия — параллельно
         # `if_blocks`. Заполняется ТАМ ЖЕ, где `if_blocks.append`, поэтому
         # индексы совпадают, а BV-запрос собирается ЦЕЛИКОМ из BV-форм (сорта не
         # смешиваются: Int-запрос не меняется ни на байт).
         _bv_forms: list = []      # BV-форма условий, зарегистрированных в if_blocks
         _bv_only: list = []       # блоки, переводимые ТОЛЬКО в BV (в Int их нет)
-        _w, _signed = _bv_shape(_rng)
+        _w, _signed = _bv_shape(_rng, lang)
+        # ВОРОНКА РЕГИСТРАЦИИ if_blocks (#660). Печатается только под
+        # KERN_DEBUG_XRAY_SKIP=1 и отвечает на единственный вопрос, на котором
+        # мы дважды обожглись: ГДЕ именно условие теряется. Пять ступеней —
+        # найдено / не nil-null / не `!` / переведено / зарегистрировано.
+        _fn_funnel = {"found": len(_ifs), "null": 0, "bang": 0,
+                      "untranslated": 0, "registered": 0}
         for m in _ifs:
             raw_cond = body[m.start(1):m.end(1)]
             # ДЕФЕКТ #197 (полевой прогон gin): `err != nil` — указательное
@@ -8141,6 +11575,7 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
             if _has_null or _has_bang:
                 _rw = _null_to_zero(raw_cond)
                 if _rw is None:
+                    _fn_funnel["null" if _has_null else "bang"] += 1
                     skip_why.append(
                         "указательное сравнение nil/null (вне Int-модели)" if _has_null
                         else "логическое отрицание `!` в форме, которую не переводим")
@@ -8171,13 +11606,46 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
                 r"os\.Exit|process\.exit|std::process::exit|sys\.exit)\s*\(", _blk))
             exits = hard_exit or bool(re.match(
                 r"\s*\{?\s*(return|break|continue)\b", tail))
+            # ДЕФЕКТ #580: ВЫХОД ЧЕРЕЗ ФИГУРНЫЙ БЛОК. Проверка выше видит только
+            # ТЕКСТ СРАЗУ после `if (...)`, поэтому в
+            #     if (argc < 2) { printf("..."); return 0; }
+            # после `{` стоит `printf`, и `return` НЕ находился — гард терялся,
+            # и `argc - 1` обвинялось при `argc = INT_MIN` (ИЗМЕРЕНО на
+            # `TheAlgorithms/C/numerical_methods/durand_kerner_roots.c`).
+            # Здесь смотрим ПОСЛЕДНИЙ оператор блока. Вложенность безопасна:
+            # `{ printf(...); if (x) return; }` даёт последний оператор
+            # `if (x) return`, он НЕ совпадает с шаблоном — гарда нет (пропуск
+            # лучше выдуманного ограничения, урок #178/#183).
+            # ДЕФЕКТ #695 (нашёл прогон по `libpng`, `pngset.c::check_location`):
+            # здесь текст блока делился по `[;}\n]`, и `return` НА ОТДЕЛЬНОЙ
+            # СТРОКЕ под ВНУТРЕННИМ `if` оказывался «последним оператором»:
+            #     if (num_chunks_in <= 0) { if (num_chunks_in == 0) return; }
+            #     if (num_chunks_in < 0) …        <- ЖИВАЯ ветвь, объявлялась мёртвой
+            # Комментарий #580 обещал, что вложенность безопасна, но деление по
+            # `\n` ломало это обещание. Теперь выход засчитывается ТОЛЬКО когда
+            # последний оператор на ГЛУБИНЕ 0 — `return`/`break`/`continue`/`goto`.
+            if not exits and _blk.lstrip().startswith("{"):
+                exits = _clike_block_unconditionally_exits(_blk)
             # ДЕФЕКТ #318: запоминаем ГРАНИЦЫ блока, чтобы позже вычислить
             # условия ПО ПОЗИЦИИ, а не накоплением «только not cond».
             # ДЕФЕКТ #318: блок регистрируется ВСЕГДА — условие действует
             # ВНУТРИ него; наружу оно превращается в `not cond` ПО ПОЗИЦИИ.
-            _bend = _clike_block_end(body_mask, m.end(), lang)
+            # #566 (ИЗМЕРЕНО): `_RE_CLIKE_IF_BARE` (Go/Rust) ВКЛЮЧАЕТ открывающую
+            # `{` в совпадение (`\bif\s+(?!\()([^{};\n]+?)\s*\{`), поэтому `m.end()`
+            # стоит УЖЕ ЗА скобкой, а `_clike_block_end` ждёт позицию ПЕРЕД `{`.
+            # Не увидев `{`, он считал это бесскобочным однострочником и обрубал
+            # блок на первом `;` — из-за чего `if b > 0 { d := 1; return a / b }`
+            # терял гард после `d := 1;` и деление обвинялось в нуле (FP на
+            # Go `extendedgcd`). Передаём позицию САМОЙ скобки.
+            _open = m.end() - 1 if body_mask[m.end() - 1:m.end()] == "{" else m.end()
+            _bend = _clike_block_end(body_mask, _open, lang)
+            global _GUARD_DEPTH
             try:
-                cond = expr_smt(ast.parse(clike_to_python(raw_cond), mode="eval").body, local_smt, lang)
+                _GUARD_DEPTH += 1
+                try:
+                    cond = expr_smt(ast.parse(clike_to_python(raw_cond), mode="eval").body, local_smt, lang)
+                finally:
+                    _GUARD_DEPTH -= 1
             except (Unsupported, NoReturn, SyntaxError) as _u400:
                 # ШАГ 4b (BV): БИТОВОЕ условие в Int-модели не переводится — это
                 # ОЖИДАЕМО (`& | ^ << >> ~` вне Int-теории), а не повод молча
@@ -8196,6 +11664,7 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
                     continue
                 # ДЕФЕКТ #400: причина сохраняется — иначе сводка печатала
                 # «skipped N with explicit reasons», не выводя НИ ОДНОЙ.
+                _fn_funnel["untranslated"] += 1
                 skip_why.append(_skip_key(_u400))
                 pos = m.end()
                 continue
@@ -8205,9 +11674,114 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
             # ВЗАИМОИСКЛЮЧАЮЩИХ ветвей и делало путь UNSAT (ложный DEAD BRANCH).
             # ДЕФЕКТ #503: внутри `switch` с несколькими `case` НЕ ЗАЯВЛЯЕМ —
             # ветви там ВЗАИМОИСКЛЮЧАЮЩИЕ, а модель их склеивает.
-            if _in_multicase_switch(body_mask, m.end()):
+            # ДЕФЕКТ #522 (НАЙДЕНО T4 на ПОЛНОМ curl/lib, `progress.c::max6out`):
+            # `break`/`continue`/`goto` НЕ моделируются как выход из цикла.
+            # ИЗМЕРЕНО (репро 12 строк: `do { nbytes = bytes/1024;
+            # if(nbytes < 1000) break; bytes = nbytes; } while(0);
+            #  if(nbytes <= 99) …`): ветвь объявлялась МЁРТВОЙ, хотя она
+            # достижима (`bytes = 100000` → `nbytes = 97`). Причина: `break`
+            # оставлял в пути ОТРИЦАНИЕ своего условия, то есть «из цикла вышли
+            # потому, что условие ЛОЖНО». Теперь при таком потоке управления
+            # мёртвая ветвь НЕ заявляется — пропуск НАЗВАН.
+            # ДЕФЕКТ #525 (извлечение имён): `kind` в `r->kind` — это ПОЛЕ, а не
+            # самостоятельная величина. Проверять его на «выводимость» нельзя,
+            # иначе настоящая мёртвая ветвь `dead_after_kind.c` (обратный контроль
+            # гейта #500) глушится — ИЗМЕРЕНО: 0 находок вместо 1.
+            _cond_all_names = re.findall(r"[A-Za-z_]\w*", cond)
+            _cond_words = [w for w in _cond_all_names
+                           if not re.search(rf"(?:->|\.)\s*{re.escape(w)}\b", cond)
+                           and "__" not in w]
+            # ДЕФЕКТ #526 (НАЙДЕНО T4b на ПОЛНОМ `tigerbeetle/src`): ЛОКАЛЬНАЯ,
+            # ПЕРЕПИСЫВАЕМАЯ ВНУТРИ ЦИКЛА. ИЗМЕРЕНО: `marzullo.zig::
+            # smallest_interval` — `var count: i64 = 0;` затем `count += 1`
+            # внутри цикла, и условие `if (count > 0)` объявлялось мёртвым как
+            # `(> 0 0)`: модель взяла НАЧАЛЬНОЕ значение, хотя цикл его меняет.
+            # То же в `replica.zig::on_prepare_timeout` (`(= (+ 0 1) 0)`).
+            # Циклы моделируются ОДНОЙ итерацией, поэтому начальное значение не
+            # инвариант: обвинять по такой величине нельзя — пропуск НАЗВАН.
+            _loop_assigned = _clike_loop_assigned(body_mask)
+            if not _cond_all_names:
+                # ДЕФЕКТ #526b (ИЗМЕРЕНО там же): условие СВЕРНУЛОСЬ В КОНСТАНТЫ
+                # (`(> 0 0)`), потому что локальную мы «вывели» из неполной
+                # модели. Настоящая мёртвая ветвь в коде выглядит как сравнение
+                # ИМЁН; сравнение двух литералов — почти всегда артефакт
+                # подстановки. Поэтому не обвиняем, а НАЗЫВАЕМ причину.
+                _bump_note("условие свернулось в КОНСТАНТЫ (значение выведено из "
+                           "величины, которую модель не отслеживает) — ветвь не "
+                           "объявляется мёртвой (#526b)")
+                sat_then = None
+            elif any(w in _loop_assigned for w in _cond_words):
+                _bump_note("условие зависит от переменной, которую переписывает "
+                           "ЦИКЛ — ветвь не объявляется мёртвой (#526)")
+                sat_then = None
+            elif _in_multicase_switch(body_mask, m.end()):
                 _bump_note("`switch` не моделируется (`case` склеены) — "
                            "ветвь не объявляется мёртвой (#503)")
+                sat_then = None
+            elif re.search(r"\b(break|continue|goto)\b", body_mask):
+                _bump_note("`break`/`continue`/`goto` не моделируются — "
+                           "ветвь не объявляется мёртвой (#522)")
+                sat_then = None
+            # ДЕФЕКТ #524 (НАЙДЕНО T4 на ПОЛНОМ `redis/src`): условие зависит от
+            # ПОЛЯ СТРУКТУРЫ (`server.current_client`, `server__current_client`)
+            # или от переменной, которую ТЕЛО переписывает (в т.ч. через
+            # указатель: `lpGetIntegerIfValid(p, &valid_record)`). Значение такой
+            # величины код задаёт сам, а модель его не выводит — значит
+            # «недостижимо» здесь НЕДОКАЗУЕМО. ИЗМЕРЕНО: `server.c::processCommand`
+            # (`server.current_client == NULL` — и код САМ ставит его в NULL на
+            # строке 3103) и `t_stream.c::streamValidateListpackIntegrity`
+            # (`!valid_record` после вызова по указателю). Два ложных
+            # `[DEAD BRANCH]`. Объявляем НАЗВАННЫЙ пропуск.
+            elif (re.search(r"(->|(?<![\d.])\.[A-Za-z_])", cond) or "__" in cond) and \
+                    any((_nm2.split("__")[0] in str(body_mask))
+                        for _nm2 in re.findall(r"[A-Za-z_]\w*", cond)):
+                _field_names = [w for w in re.findall(r"[A-Za-z_]\w*", cond)
+                                if "__" in w
+                                or re.search(rf"\b{re.escape(w)}\s*(?:->|\.)", body_mask)]
+                _rewritten = [w for w in re.findall(r"[A-Za-z_]\w*", cond)
+                              if re.search(rf"\b{re.escape(w)}\s*(?:<<|>>|[+\-*/%&|^])?=(?!=)",
+                                           body_mask)
+                              or re.search(rf"&\s*{re.escape(w)}\b", body_mask)]
+                if _field_names or _rewritten:
+                    # УТОЧНЕНИЕ (#524, ИЗМЕРЕНО на гейте `xray-precision`): нельзя
+                    # глушить ВСЕ условия по полям — обратный контроль
+                    # `precision_dead_field/dead_after_kind.c` (поле НЕ
+                    # переписывается, вызовов нет) обязан оставаться находкой,
+                    # иначе мы теряем настоящую мёртвую ветвь.
+                    # ЗВУЧИМОЕ ПРАВИЛО: поле может изменить ВЫЗОВ функции
+                    # (указатель уходит в чужой код). Поэтому обвиняем по полю
+                    # ТОЛЬКО когда в теле нет вызовов, кроме assert-подобных и
+                    # ключевых слов. ИЗМЕРЕНО: `server.c::processCommand`
+                    # (`server.current_client` меняется чужими функциями) —
+                    # пропуск; `dead_after_kind.c` — находка (как было).
+                    _calls = [c for c in re.findall(r"\b([A-Za-z_]\w*)\s*\(", body_mask)
+                              if c not in ("if", "for", "while", "switch", "sizeof",
+                                           "return", "assert", "serverAssert",
+                                           "serverAssertWithInfo", "Assert", "ASSERT",
+                                           "redisAssert", "bug_on", name)]
+                    if _rewritten or (_field_names and _calls):
+                        _bump_note("условие зависит от поля структуры, которое "
+                                   "может изменить вызов, или от переписываемой "
+                                   "величины — ветвь не объявляется мёртвой (#524)")
+                        sat_then = None
+                    elif any(_w2 not in set(params) and _w2 not in local_smt
+                             and not re.search(rf"\b{re.escape(_w2)}\s*(?:<<|>>|[+\-*/%&|^])?=(?!=)",
+                                               body_mask)
+                             for _w2 in _cond_words):
+                        _bump_note("условие зависит от НЕВЫВОДИМОЙ величины "
+                                   "(capture/map-lookup) — ветвь не объявляется "
+                                   "мёртвой (#525)")
+                        sat_then = None
+                    else:
+                        sat_then = _smt_sat(kernc, params,
+                                            path_conds + _clike_conds_at(m.end(), if_blocks, body)
+                                            + [cond])
+            elif any(_w2 not in set(params) and _w2 not in local_smt
+                     and not re.search(rf"\b{re.escape(_w2)}\s*(?:<<|>>|[+\-*/%&|^])?=(?!=)",
+                                       body_mask)
+                     for _w2 in _cond_words):
+                _bump_note("условие зависит от НЕВЫВОДИМОЙ величины — "
+                           "ветвь не объявляется мёртвой (#525)")
                 sat_then = None
             else:
                 sat_then = _smt_sat(kernc, params,
@@ -8224,6 +11798,11 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
                         kernc, params, if_blocks, _bv_forms, _bv_only, body,
                         m.end(), _cond_bv, _w) is False:
                     _bump_note("ветка достижима в BV32 (перенос) — обвинение снято")
+                elif _falsy_collapse_unsound(body[m.start(1):m.end(1)], lang):
+                    # ДЕФЕКТ #666: приговор был бы следствием схлопывания
+                    # null/undefined/false в один ноль, а не свойством кода.
+                    _bump_note("JS/TS: Int-модель схлопывает null/undefined/false "
+                               "в 0 — недостижимость не доказуема (#666)")
                 else:
                     found.append(f"[DEAD BRANCH] {name}: условие НЕДОСТИЖИМО (UNSAT): {cond}")
             # REDUNDANT GUARD для C-like НЕ заявляется: без полного моделирования
@@ -8238,11 +11817,16 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
             # (НАЙДЕНО на std Zig `nextafter.zig: nextAfterInt`: без этого правила
             # `else if (y < x)` после `else if (y > x)` давал ЛОЖНЫЙ [DEAD BRANCH],
             # потому что путь ошибочно считался «y > x».)
+            _fn_funnel["registered"] += 1
             if_blocks.append((m.end(), _bend, cond, exits))
             # ШАГ 4b: BV-форма — в ТОМ ЖЕ порядке, что `if_blocks` (индексы
             # совпадают, иначе BV-путь соберётся из чужих условий).
             _bv_forms.append(_cond_bv)
             pos = m.end()
+        if _XRAY_DEBUG_SKIP and _fn_funnel["found"]:
+            _fn_funnel["file"] = Path(path).name
+            _fn_funnel["fn"] = name
+            _FUNNEL_ROWS.append(dict(_fn_funnel))
         # ДЕФЕКТ #179 (C-like): `assert(cond);` — истинное условие для
         # дальнейшего кода. Без этого zls `alternate(..., len: u32)` с
         # `assert(@backingInt(index) < len)` давал ложный [CRASH PATH].
@@ -8252,6 +11836,29 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
         # неизвестного типа мы не можем — поэтому НЕ обвиняем (ложное
         # обвинение хуже пропуска).
         guarded_divs: set[str] = set()
+        # ДЕФЕКТ #523 (НАЙДЕНО T4 на ПОЛНОМ `redis/src`, `iothread.c`):
+        # `serverAssert(start >= 1 && end < server.io_threads_num && start <= end)`.
+        # Это ТО ЖЕ, что `assert`, но с именем проекта. Без учёта такого гарда
+        # `pauseIOThreadsRange`/`resumeIOThreadsRange`/`hashTypeTryConversion`
+        # обвинялись в off-by-one (`i <= end`), хотя `end` ДОКАЗАННО меньше
+        # длины массивом выше. ИЗМЕРЕНО: 3 ложных `[BOUNDS PATH]` из 43 находок.
+        # Берём только аргументы, которые являются СРАВНЕНИЕМ/логикой: у
+        # `serverAssertWithInfo(client, cond)` первый аргумент — клиент, и
+        # добавлять его в путь как булево было бы выдумкой.
+        for _aname in ("serverAssert", "serverAssertWithInfo", "Assert", "ASSERT",
+                       "redisAssert", "bug_on"):
+            for _aarg in _iter_call_args(body_mask, _aname, raw=body):
+                try:
+                    _anode = ast.parse(clike_to_python(_unwrap_zig_builtins(
+                        _literals_to_numbers(_aarg))), mode="eval").body
+                except (Unsupported, NoReturn, SyntaxError):
+                    continue
+                if not isinstance(_anode, (ast.Compare, ast.BoolOp, ast.UnaryOp)):
+                    continue
+                try:
+                    path_conds.append(expr_smt(_anode, local_smt, lang))
+                except (Unsupported, NoReturn, SyntaxError):
+                    continue
         for am2_body in _iter_call_args(body_mask, "assert", raw=body):
             try:
                 ac = expr_smt(ast.parse(clike_to_python(_unwrap_zig_builtins(
@@ -8284,6 +11891,13 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
         if float_names or re.search(r"\b[0-9]+\.[0-9]+", body_mask):
             float_names |= {m2.group(1) for m2 in _RE_CLIKE_LOCAL.finditer(body_mask)}
         for dm in _RE_CLIKE_DIV.finditer(body_mask):
+            # ДЕФЕКТ #667: вещественный каст в операндах -> деление IEEE-754, а НЕ
+            # целочисленное: деление на ноль даёт inf/NaN, падения нет. Приговор
+            # снимается НАЗВАННОЙ заметкой, а не молчанием.
+            if "__kern_fcast__" in dm.group(0):
+                _bump_note("вещественное деление (каст к `double`/`float`) — "
+                           "деление на ноль даёт inf/NaN, а не падение (#667)")
+                continue
             if dm.group(1) is not None:
                 den = body[dm.start(2):dm.end(2)]
             elif dm.group(3) is not None:
@@ -8299,6 +11913,64 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
                 continue  # константа/макрос — не 0
             if d.strip() in guarded_divs:
                 continue  # явный assert на делитель — не обвиняем (см. #183)
+            # ДЕФЕКТ #683 (КАЛИБРОВКА `CALLER-CONST`): делитель — ПАРАМЕТР
+            # `static`-функции, и ВСЕ вызовы в этом файле передают ненулевые
+            # константы (литерал или тернарник литералов) -> это защита
+            # вызывающего кода, а не дефект. Fail-closed: адрес функции взят,
+            # вызовов нет, форма аргументов неясна, не static, хотя бы один
+            # вызов передаёт 0 или не-константу — обвинение ОСТАЁТСЯ.
+            if d.strip() in params and name in _static_names:
+                _idx_k = params.index(d.strip())
+                _ncalls, _addr, _calls = _clike_caller_arg_sets(_file_src, name)
+                if _ncalls == 0:
+                    _bump_note(f"делитель `{d.strip()}`: у `static` `{name}` нет "
+                               "вызовов в этой единице трансляции "
+                               "[NO-IN-TU-CALLERS] — обвинение остаётся")
+                elif not _addr:
+                    _ok_cc = True
+                    _vals_cc: set = set()
+                    _guarded_cc = 0
+                    for _cpos, _cvals, _cargs in _calls:
+                        if _cvals is None or _idx_k >= len(_cvals):
+                            _ok_cc = False
+                            break
+                        if _cvals[_idx_k] is None:
+                            # ДЕФЕКТ #683: аргумент — не литерал. Принимаем его
+                            # ТОЛЬКО если гард ВЫЗЫВАЮЩЕГО доказывает `!= 0`
+                            # (`if (prefilter_x > 1) __h_prefilter(..., prefilter_x)`).
+                            _aname = (_cargs[_idx_k] or "").strip()
+                            if (re.fullmatch(r"[A-Za-z_]\w*(?:\s*(?:->|\.)\s*"
+                                            r"[A-Za-z_]\w*)*", _aname)
+                                    and _clike_caller_guard_nonzero(
+                                        _file_src, _cpos, _aname)):
+                                _guarded_cc += 1
+                                continue
+                            _ok_cc = False
+                            break
+                        if 0 in _cvals[_idx_k]:
+                            _ok_cc = False
+                            break
+                        _vals_cc |= _cvals[_idx_k]
+                    if _ok_cc and (_vals_cc or _guarded_cc):
+                        if skip_why is not None and CALLER_CONST_REASON not in skip_why:
+                            _desc = ", ".join(str(x) for x in sorted(_vals_cc))
+                            if _guarded_cc:
+                                _desc = (f"{_desc}; " if _desc else "") + \
+                                    f"{_guarded_cc} вызов(ов) под гардом вызывающего"
+                            skip_why.append(
+                                f"{CALLER_CONST_REASON}: `{d.strip()}` — {_desc}")
+                        continue
+            # ДЕФЕКТ #670 (вторая половина, нашёл гейт `xray-precision`):
+            # деление в ELSE-ветви ЗАЩИТНОГО тернарника — `b == 0 ? 0 : a / b`.
+            # Условие `b != 0` действует ровно в той ветви, где стоит деление,
+            # поэтому обвинение ложное. Берём ТОЛЬКО случаи, где деление стоит
+            # ПОСЛЕ `:` (то есть действительно в else): `b == 0 ? a / b : 0` —
+            # это деление в THEN, и оно остаётся находкой.
+            _m670 = re.search(re.escape(d.strip()) + r"[ 	]*==[ 	]*0[ 	]*\?", body_mask)
+            if _m670 and _m670.end() <= dm.start() and ":" in body_mask[_m670.end():dm.start()]:
+                _bump_note("деление в else-ветви защитного тернарника "
+                           "(`b == 0 ? 0 : a / b`) — обвинение не выносится (#670)")
+                continue
             # ДЕФЕКТ #183: делитель, НЕ зависящий от входных параметров — это
             # comptime-поле/константа структуры (`shard_bits`, `slot_count`
             # в tigerbeetle). Значение задано в типе, а не приходит извне;
@@ -8318,8 +11990,31 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
             # «что было бы без гарда», но НЕ как находка в их коде.
             if _RE_LEN_LIKE.match(d.strip()):
                 continue
-            if "__" in d:
-                continue  # поле структуры (self.x -> self__x): значение неизвестно
+            # #622: имя-ПУТЬ (`rel`, `path`, `file`) — в Python это склейка путей.
+            if _RE_PATH_LIKE.match(d.strip()):
+                if skip_why is not None:
+                    _why = (f"делитель `{d}` — имя-ПУТЬ: в Python `/` это склейка путей "
+                            "(тип неизвестен, не обвиняем)")
+                    if _why not in skip_why:
+                        skip_why.append(_why)
+                continue
+            if "__" in d or "->" in d or re.search(r"[A-Za-z_]\w*\s*\.\s*[A-Za-z_]\w*", d):
+                # ДЕФЕКТ #520 (НАЙДЕНО T4 на ПОЛНОМ curl/lib, `tftp.c`): здесь
+                # стояло ТОЛЬКО `"__" in d`, то есть исключалась одна запись
+                # поля — `self.x` -> `self__x`. Но делитель в тексте C выглядит
+                # как `state->retry_max` (стрелка) или `cfg.limit` (точка), и
+                # такие делители НЕ исключались: значение поля не выводится,
+                # решатель брал 0 → ЛОЖНОЕ «деление на ноль: state == 0».
+                # ИЗМЕРЕНО на `tftp_set_timeouts` из curl (делитель
+                # `state->retry_max`, в теле ограничен `[3,50]`) и на 8-строчном
+                # репро. Поле структуры — это НЕ вход функции: его значение
+                # задаёт код, а код мы здесь не моделируем.
+                if skip_why is not None:
+                    _why = ("делитель — ПОЛЕ структуры: значение задаётся кодом, "
+                            "модель его не выводит (не обвиняем)")
+                    if _why not in skip_why:
+                        skip_why.append(_why)
+                continue
             try:
                 # ДЕФЕКТ #318: условия берутся ПО ПОЗИЦИИ делителя.
                 _pos_d = dm.start()
@@ -8332,15 +12027,37 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
                 for _pos_c, _neg_c in _el:
                     if _pos_c in _ifc:
                         _ifc.remove(_pos_c)
+                # ДЕФЕКТ #681: РАННИЕ ВЫХОДЫ верхнего уровня — тоже гарды.
+                # ИЗМЕРЕНО на `nothings/stb` (`stbi__mul2shorts_valid`):
+                # `if (b == 0 || b == -1) return 1;` стоял строкой выше деления
+                # `SHRT_MAX/b`, но условия собирались только из ОБЪЕМЛЮЩИХ `if`,
+                # и приходило ЛОЖНОЕ «возможно деление на ноль: b == 0».
+                _early = _clike_early_return_conds_at(
+                    _pos_d, body, set(re.findall(r"[A-Za-z_]\w*", d)), set(params))
                 sat_dz = _smt_sat_guarded(kernc, params,
                                           path_conds + _ifc
                                           + _clike_while_conds_at(_pos_d, body, lang)
                                           + [_neg_c for _p2, _neg_c in _el]
+                                          + _early
                                           + [f"(= {d} 0)"], skip_why)
             except Exception as _kern_e_3982:  # noqa: BLE001
                 _replay_soft(_kern_e_3982, "kern_contracts.py:3982")
                 continue
             if sat_dz is True:
+                # ДЕФЕКТ #621a: в JS/TS `1/0 === Infinity` — исключения нет
+                # (измерено `node`), поэтому класс «краш» неприменим.
+                if lang == "ts":
+                    skip_why.append(
+                        f"делитель `{d}`: в JS/TS деление на 0 даёт Infinity, "
+                        "а не падение — класс `[CRASH PATH]` неприменим (проверено node)")
+                    continue
+                # ДЕФЕКТ #621b: делитель — множитель границы ПУСТОЙ итерации.
+                if _divisor_makes_empty_range(body, _pos_d, d):
+                    skip_why.append(
+                        f"делитель `{d}` — множитель границы итерации: при `{d} == 0` "
+                        "диапазон пуст и тело не выполняется "
+                        "(проверено rustc: neighbours(rows, 0) -> [] без паники)")
+                    continue
                 found.append(f"[CRASH PATH] {name}: возможно деление на ноль: {d} == 0")
 
         # ===== B2: [BOUNDS PATH] и [OVERFLOW PATH] для C-like =====
@@ -8414,13 +12131,69 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
             # корректное заворачивание). Диапазоны типов уже известны: у
             # беззнаковых `lo == 0`, у знаковых — отрицательный `lo`.
             _idxs_names = set(re.findall(r"[A-Za-z_]\w*", idxs))
-            _unsigned = {nm for nm, (lo_i, _hi_i) in (ranges or {}).items() if lo_i == 0}
-            if _idxs_names and _idxs_names <= _unsigned:
-                skip_why.append(
-                    "индекс построен ТОЛЬКО из беззнаковых значений "
-                    f"({sorted(_idxs_names)}): «отрицательный» невозможен, "
-                    "Int-модель не переносит заворачивание (#501)")
-                continue
+            # ДЕФЕКТ #632 (нашёл `make xray-check`, гейт был ВНЕ CI): условие
+            # «lo == 0» считало беззнаковым и ПАРАМЕТР-ИНДЕКС, которому выше
+            # намеренно зажали низ до нуля (`max(0, lo)`) — чтобы не обвинять
+            # `buf[i-1]` при отрицательном `i`... и детектор СЛЕП на `int get(
+            # int *buf, int i){ return buf[i-1]; }`: `[BOUNDS PATH]` не выдавался.
+            # РАЗДЕЛЯЕМ понятия: беззнаковый ТИП даёт `lo == 0` И ВЕРХНИЙ предел
+            # диапазона беззнакового типа (>= 2^31); зажатый знаковый `int`
+            # имеет `hi == INT_MAX`, поэтому беззнаковым больше не считается.
+            # #632b (РЕВЬЮ, СПРАВЕДЛИВО): знаковость — свойство ОБЪЯВЛЕННОГО типа, а не
+            # границ после клэмпа. Эвристика `lo == 0 and hi >= 2**31` ломалась в обе
+            # стороны: uint8_t (0..255) и uint16_t (0..65535) переставали считаться
+            # беззнаковыми, а ЗАЖАТЫЙ знаковый `int64_t` (hi = 2**63-1) притворялся
+            # беззнаковым. Теперь берём имена из СИГНАТУРЫ с беззнаковым типом:
+            # u8/u16/u32/u64/usize/size_t/unsigned/uint8_t…uint64_t.
+            _decl_unsigned: set[str] = set()
+            _sig_m = re.match(r"[^{;]*\(([^)]*)\)", body or "")
+            if _sig_m:
+                for _pt in _sig_m.group(1).split(","):
+                    if re.search(r"(u8|u16|u32|u64|usize|size_t|unsigned|uint8_t|uint16_t|uint32_t|uint64_t)",
+                                 _pt):
+                        _nm = re.search(r"([A-Za-z_]\w*)\s*(?:\[\s*\])?\s*$", _pt.strip())
+                        if _nm:
+                            _decl_unsigned.add(_nm.group(1))
+            _unsigned = _decl_unsigned
+            # ДЕФЕКТ #501b (ИСПРАВЛЕН). Раньше ВСЕ беззнаковые индексы пропускались
+            # слепо: «отрицательный невозможен». Это неверно в двух классах:
+            #   B (только C/C++): uint8_t/uint16_t/unsigned char/short проходят
+            #     INTEGER PROMOTION до знакового int (C11 §6.3.1.1) -> (uint8_t)0 - 1
+            #     == -1 -> b[-1] — чтение ДО буфера;
+            #   C (широкие C + ВСЕ беззнаковые Rust/Zig): при i == 0 вычитание i - 1
+            #     даёт unsigned underflow/wrap (UINT32_MAX / SIZE_MAX) или panic.
+            # Язык закодирован в НАПИСАНИИ типа (uint8_t пишут только в C, u8 —
+            # только в Rust/Zig), поэтому детекция языка не нужна.
+            # ПРЕДИКАТ ПРОБОЯ ОДИН ДЛЯ ВСЕХ КЛАССОВ: index_expr < 0 в Int-модели.
+            # Поэтому чистый `buf[i]`/`buf[i + 1]` (i >= 0) не обвиняется никогда —
+            # ложных срабатываний на безобидной индексации не возникает.
+            _NARROW_C = {"uint8_t", "uint16_t", "unsigned char", "unsigned short",
+                         "unsigned char ", "unsigned short "}
+            _WIDE_ANY = {"uint32_t", "uint64_t", "size_t", "unsigned", "unsigned int",
+                         "unsigned long", "uintptr_t", "u8", "u16", "u32", "u64",
+                         "usize"}
+            _cls_by_name: dict[str, str] = {}
+            if _sig_m:
+                for _pt2 in _sig_m.group(1).split(","):
+                    _pt2s = _pt2.strip()
+                    _nm2 = re.search(r"([A-Za-z_]\w*)\s*(?:\[\s*\])?\s*$", _pt2s)
+                    if not _nm2:
+                        continue
+                    _ty2 = _pt2s[: _pt2s.rfind(_nm2.group(1))].strip()
+                    _ty2 = re.sub(r"\b(const|volatile|static|register)\b", "", _ty2).strip()
+                    if _ty2 in _NARROW_C or (lang == "c" and _ty2 in {"u8", "u16"}):
+                        # В C `typedef uint8_t u8;` встречается в системном коде
+                        # (ядро, драйверы): там `u8` — тоже КЛАСС B (promotion),
+                        # а в Rust/Zig `u8` — класс C (wrap). Различает язык файла.
+                        _cls_by_name[_nm2.group(1)] = "promo"
+                    elif _ty2 in _WIDE_ANY:
+                        _cls_by_name[_nm2.group(1)] = "wrap"
+            # Класс индекса: самый «опасный» из участвующих имён.
+            _idx_cls = None
+            for _nm3 in sorted(_idxs_names):
+                _c3 = _cls_by_name.get(_nm3)
+                if _c3 == "promo" or (_c3 == "wrap" and _idx_cls is None):
+                    _idx_cls = _c3
             # ДЕФЕКТ #501b (СЛЕПОЙ ЗАМЕР, расширенный срез curl/lib, минимизировано
             # до 6 строк). ТИП НЕИЗВЕСТЕН — обвинять нельзя. В curl параметр
             # объявлен МАКРО-ТИПОМ (`GETHOSTNAME_TYPE_ARG2 namelen`, раскрывается в
@@ -8436,16 +12209,36 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
                 continue
             try:
                 # ДЕФЕКТ #318 (та же причина, секция границ): условия — ПО ПОЗИЦИИ.
+                # ДЕФЕКТ #672: неотрицательность ИНДЕКСНЫХ параметров добавляем
+                # ЛОКАЛЬНО, только в запрос границ (раньше это приходило через
+                # общий `path_conds` и убивало ветви выше индекса).
+                # ДЕФЕКТ #672: воспроизводим ПРЕЖНЕЕ поведение границ ТОЧНО —
+                # нижняя граница индексных параметров зажата в 0, — но только
+                # в ЭТОМ запросе. Общие `path_conds` (достижимость ветвей) при
+                # этом остаются с ИСТИННЫМИ диапазонами типа.
+                # ИЗМЕРЕНО: замена на `(>= p 0)` для параметров НЕ покрывала
+                # случай, когда индекс — ЛОКАЛЬНАЯ, производная от них
+                # (эталонный бинарный поиск, контроль #617).
                 sat_neg = _smt_sat_guarded(kernc, params,
-                                           path_conds + _clike_conds_at(im.start(), if_blocks, body)
+                                           (_path_bounds or path_conds)
+                                           + _clike_conds_at(im.start(), if_blocks, body)
                                            + [f"(< {idxs} 0)"], skip_why)
             except Exception as _kern_e_4052:  # noqa: BLE001
                 _replay_soft(_kern_e_4052, "kern_contracts.py:4052")
                 continue
             if sat_neg is True:
-                found.append(
-                    f"[BOUNDS PATH] {name}: индекс может быть отрицательным: "
-                    f"{idx_raw.strip()} -> {idxs} < 0")
+                if _idx_cls == "promo":
+                    _diag = (f"[BOUNDS PATH] {name}: индекс может быть отрицательным "
+                             f"ЧЕРЕЗ INTEGER PROMOTION (C11 §6.3.1.1): "
+                             f"{idx_raw.strip()} -> {idxs} < 0 (b[-1] — чтение до буфера)")
+                elif _idx_cls == "wrap":
+                    _diag = (f"[BOUNDS PATH] {name}: unsigned underflow/wrap-around "
+                             f"(UINT32_MAX/SIZE_MAX или panic) при отрицательном "
+                             f"{idx_raw.strip()} -> {idxs} < 0")
+                else:
+                    _diag = (f"[BOUNDS PATH] {name}: индекс может быть отрицательным: "
+                             f"{idx_raw.strip()} -> {idxs} < 0")
+                found.append(_diag)
 
         for am in _RE_CLIKE_ALLOC.finditer(body):
             call, args_raw = am.group(1), am.group(2)
@@ -8463,11 +12256,30 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
                     continue
                 if not _mentions_param(size_smt, params) or "__" in size_smt:
                     continue
+                # ДЕФЕКТ #678 (ИЗМЕРЕНО охотой 2026-12-05, `kgabis/parson` и
+                # `orangeduck/mpc`): граница размера была ВСЕГДА 2^31-1, то есть
+                # 32-битный знаковый int, независимо от объявленного типа.
+                # `mpc_input_new_nstring(const char *, size_t length)` давало
+                # `размер в malloc() может переполнить 32-битный знаковый int:
+                #  (+ length 1) > 2147483647` — ЛОЖНОЕ: выражение считается в
+                # `size_t`, и заворот требует length = SIZE_MAX.
+                # Теперь граница берётся из ШИРИНЫ объявленного типа:
+                #   * 32-битный (int/uint32_t) — как раньше (2^31-1 / 2^32-1);
+                #   * 64-битный (size_t/long long) — ПРОПУСК с причиной: заворот
+                #     требует >= 2^63 байт, это не достижимый вход, а арифметика.
+                _sz_names = [nm for nm in re.findall(r"[A-Za-z_]\w*", one)
+                             if nm in _rng]
+                _sz_hi = max((_rng[nm][1] for nm in _sz_names),
+                             default=2147483647)
+                if _sz_hi >= 2 ** 63:
+                    if skip_why is not None and SZ64_REASON not in skip_why:
+                        skip_why.append(SZ64_REASON)
+                    continue
                 try:
                     # ДЕФЕКТ #318: то же — условия ПО ПОЗИЦИИ вызова аллокации.
                     sat_ov = _smt_sat_guarded(kernc, params,
                                               path_conds + _clike_conds_at(am.start(), if_blocks, body)
-                                              + [f"(> {size_smt} 2147483647)"], skip_why)
+                                              + [f"(> {size_smt} {_sz_hi})"], skip_why)
                 except Exception as _kern_e_4077:  # noqa: BLE001
                     _replay_soft(_kern_e_4077, "kern_contracts.py:4077")
                     continue
@@ -8501,6 +12313,27 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
             head = body[:m2.start()]
             if re.search(r"UINT16_MAX|65535|0xFFFF", head):
                 continue  # граница проверяется — не обвиняем
+            # ДЕФЕКТ #671 (нашёл прогон `--xray` по `nng`): ПЕРЕНОС ПО КРУГУ — это
+            # не переполнение. ИЗМЕРЕНО на `nng/src/sp/transport/udp/udp.c`:
+            #   ring->head++;  if (ring->head == ring->size) { ring->head = 0; }
+            # давало ЛОЖНЫЙ [OVERFLOW PATH]. Кольцевой буфер — стандартная идиома
+            # сетевых и системных библиотек; сброс ПОСЛЕ инкремента (или `% size`)
+            # делает переполнение невозможным. Проверяем ОКНО после инкремента —
+            # симметрично проверке границы ДО него.
+            _win = body[m2.end():m2.end() + 400]
+            _wraps = False
+            if "if" in _win:
+                _after_if = _win[_win.find("if"):]
+                if re.search(re.escape(fld) + r"[ 	]*=[ 	]*0", _after_if) or \
+                        re.search(re.escape(fld) + r"[ 	]*=[^;]{0,80}%", _after_if):
+                    _wraps = True
+            if _wraps:
+                if skip_why is not None:
+                    _r671 = (f"поле `{fld}` переносится по кругу (сброс/`%` после "
+                             f"инкремента) — обвинение не выносится (#671)")
+                    if _r671 not in skip_why:
+                        skip_why.append(_r671)
+                continue
             _subj_c.add(fld)
             found.append(
                 f"[OVERFLOW PATH] {name}: поле `{fld}` ({ty}) инкрементируется без "
@@ -8524,10 +12357,10 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
         # ДЕФЕКТ #190: OFF-BY-ONE по ВЕРХНЕЙ границе.
         # `if (i <= len)` разрешает `i == len`, а `buf[i]` при длине `len` — уже
         # за концом (валидные индексы 0..len-1). Именно так была устроена
-        # историческая уязвимость `198669d` в cmark-gfm (`numdelims <= max_delims`).
+        # ИСТОРИЧЕСКАЯ УЯЗВИМОСТЬ `198669d` В cmark-gfm (`numdelims <= max_delims`).
         # Заявляем ТОЛЬКО когда: (а) сравнение именно `<=`, (б) правая часть —
         # имя, похожее на длину, (в) этот же счётчик используется как индекс.
-        for gm in re.finditer(r"\b([A-Za-z_]\w*)\s*(<=|<)\s*(len|length|size|end)\b", body):
+        for gm in re.finditer(r"\b([A-Za-z_]\w*)\s*(<=|<)\s*(len|length|size)\b", body):
             var, op, lname = gm.group(1), gm.group(2), gm.group(3)
             if op != "<=":
                 continue
@@ -8535,6 +12368,67 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
                 continue
             if not _mentions_param(lname, params):
                 continue  # длина не из входа — не наш случай
+            # ДЕФЕКТ #693 (нашёл `libpng/pngrutil.c`, `png_handle_iTXt`, 1-я находка
+            # прогона по 65 функциям): связка «`var <= len` где угодно» + «`[var]`
+            # где угодно» даёт ЛОЖНОЕ обвинение, когда `<=` охраняет ВЫЧИТАНИЕ
+            # (`length - prefix_length`), а индекс читается в другой конструкции
+            # под `< length`. Границей индекса может быть только та конструкция,
+            # в чьём УСЛОВИИ стоит `<=`.
+            if not _clike_index_guarded_by_cond(body, gm.start(), var):
+                if skip_why is not None:
+                    _why693 = (f"`{var} <= {lname}` не охраняет индексацию `{var}` "
+                               f"в той же конструкции (сравнение для вычитания?) — "
+                               f"обвинение не выносится (#693)")
+                    if _why693 not in skip_why:
+                        skip_why.append(_why693)
+                continue
+            # ДЕФЕКТ #523 (НАЙДЕНО T4 на ПОЛНОМ `redis/src`): разработчик мог
+            # ЗАЯВИТЬ отношение АССЕРТОМ. ИЗМЕРЕНО на `iothread.c`:
+            #   serverAssert(start >= 1 && end < server.io_threads_num && start <= end);
+            #   for (i = start; i <= end; i++) io_threads[i]…
+            # Здесь `end` ДОКАЗАННО меньше длины массива, и `i <= end` корректно.
+            # Без этой проверки — 3 ложных `[BOUNDS PATH]` (iothread.c ×2,
+            # t_hash.c ×1). Ассерт — заявление, которое мы не можем ни доказать,
+            # ни опровергнуть, поэтому НЕ обвиняем (ложное обвинение хуже пропуска).
+            _guarded = False
+            for _aname2 in ("assert", "serverAssert", "serverAssertWithInfo", "Assert",
+                            "ASSERT", "redisAssert", "bug_on"):
+                for _aarg2 in _iter_call_args(body_mask, _aname2, raw=body):
+                    if re.search(rf"\b{re.escape(lname)}\b", _aarg2) and \
+                            re.search(r"(<=|<|>=|>)", _aarg2):
+                        _guarded = True
+                        break
+                if _guarded:
+                    break
+            if _guarded:
+                if skip_why is not None:
+                    _why523 = (f"`{var} <= {lname}` защищено АССЕРТОМ — "
+                               f"обвинение снято (#523)")
+                    if _why523 not in skip_why:
+                        skip_why.append(_why523)
+                continue
+            # ДЕФЕКТ #687 (ИЗМЕРЕНО на `google/brotli`, `BrotliOptimizeHuffmanCountsForRle`):
+            # ЦИКЛ-СТРАЖ. Классический идиом sentinel-обхода:
+            #     for (i = 0; i <= length; ++i)
+            #       if (i == length || counts[i] != symbol)   /* counts[i] НЕ читается */
+            # Прибор видел `i <= length` и `counts[i]` и объявлял выход за границу,
+            # не замечая SHORT-CIRCUIT: обращение стоит СПРАВА от `||`, чей левый
+            # операнд — `i == length`, то есть при `i == length` оно не вычисляется.
+            # Требуем именно такую форму в ОДНОМ операторе: равенство/неравенство
+            # индекса с длиной, `||`, и только потом `var[`.
+            _g687 = re.search(
+                rf"(?:\b{re.escape(var)}\s*(?:==|>=)\s*\b{re.escape(lname)}\b"
+                rf"|\b{re.escape(lname)}\s*(?:==|<=)\s*\b{re.escape(var)}\b)"
+                rf"\s*\|\|[^;{{}}]{{0,240}}?\[\s*{re.escape(var)}\s*\]", body)
+            if _g687:
+                if skip_why is not None:
+                    _why687 = (f"`{var} <= {lname}` — цикл-СТРАЖ: обращение "
+                               f"`{var}[…]` стоит справа от `||` под `{var} == "
+                               f"{lname}`, поэтому при `{var} == {lname}` оно НЕ "
+                               f"вычисляется (short-circuit) — обвинение снято (#687)")
+                    if _why687 not in skip_why:
+                        skip_why.append(_why687)
+                continue
             found.append(
                 f"[BOUNDS PATH] {name}: off-by-one: `{var} <= {lname}` разрешает "
                 f"индекс == длине ({var} = {lname}), а {var}[{lname}] уже за концом")
@@ -8546,8 +12440,8 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
         # Теперь проверяется КАЖДАЯ бинарная операция под текущим путём —
         # то есть свойство `no-overflow`, а не только итог возврата.
         for _ov_msg in _clike_overflow_findings(
-                name, params, body, ranges, path_conds, if_blocks,
-                local_smt, kernc, skip_why):
+                name, params, body, _rng_idx or ranges, _path_bounds or path_conds, if_blocks,
+                local_smt, kernc, skip_why, ptr_names=ptrs):
             if _ov_msg not in found:
                 found.append(_ov_msg)
         # ТРИ КОРЗИНЫ (дефект #405). Разделение идёт по ФАКТУ РАБОТЫ, а не по
@@ -8561,6 +12455,9 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
         # ИЗМЕРЕНО до правки: `ratio` и `add32` из `audits/codecheck` (НОЛЬ
         # ветвлений) ДАВАЛИ находки, но числились `skipped` — воронка занижала
         # охват на 126 (C) и 337 (TS) функций.
+        if _SMT_TIMEOUTS[0] > _tmo_before:
+            _bump_note(f"решатель не решил {_SMT_TIMEOUTS[0] - _tmo_before} "
+                       f"запрос(ов) за отведённое время — вердикт НЕ «чисто» (N, #669)")
         if _SMT_CALLS[0] > 0:
             checked += 1
             if skip_why:
@@ -8572,7 +12469,31 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
         elif not _ifs:
             trivial += 1
         else:
-            _bump("условие отсеяно без названной причины (дефект инструмента)")
+            # ДЕФЕКТ #537 (часть 2): даже «инструмент не разобрал» обязан быть
+            # НАЗВАН. ИЗМЕРЕНО на Go: конъюнкция `if x > 0 && y > 0` (и C-аналог
+            # `if (x > 0 && y > 0)`) не регистрировалась как путь, функция
+            # получала молчаливый пропуск, и в воронке появлялась безымянная
+            # строка «дефект инструмента» без функции и условия — по ней нельзя
+            # было ни найти, ни починить причину.
+            _first_cond = ""
+            if _ifs:
+                _first_cond = body[_ifs[0].start(1):_ifs[0].end(1)].strip()[:60]
+            if _XRAY_DEBUG_SKIP and _first_cond:
+                # ДИАГНОСТИКА (#658): под KERN_DEBUG_XRAY_SKIP=1 называем НЕ
+                # только текст условия, но и структурную метку, по которой
+                # отказ случился. ЧЕСТНАЯ ОГОВОРКА: метка выводится из ТЕКСТА
+                # условия (первое неподдержанное подвыражение слева направо),
+                # а не из точки возврата парсера — поэтому поле называется
+                # `tag_from_text`, и его нельзя выдавать за трассировку.
+                _tag, _sub = _classify_cond(_first_cond)
+                _drop_details[f"{_tag} | {_sub[:40]}"] += 1
+            # ДЕФЕКТ #661 (ИЗМЕРЕН ВОРОНКОЙ, cmark-gfm/src 7fe8904): прежняя
+            # строка утверждала «условие не зарегистрировано как путь» — ЛОЖНО.
+            # Воронка (#660): найдено 2538 условий, зарегистрировано 2386 (94 %),
+            # функций без единой регистрации — 16 из 182. Значит в этой ветке
+            # (`_SMT_CALLS == 0`, `skip_why` пуст) регистрация как раз ПРОШЛА,
+            # а решателю не задали вопроса. Три фактических состояния:
+            _bump(_skip_attribution(if_blocks, params, _first_cond))
         # Файловый итог вызовов решателя (дефект #411) накапливается ПЕРЕД
         # сбросом в начале следующей итерации — здесь добавлять НЕЧЕГО.
     # Файловый уровень: правила, недостижимые внутри функции.
@@ -8606,6 +12527,23 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
         head = _full_src[:m2.start()]
         if "UINT16_MAX" in head or "65535" in head:
             continue  # граница проверяется — не обвиняем
+        # ДЕФЕКТ #671 (файловый уровень, тот же класс, что в пофункциональном
+        # правиле): ПЕРЕНОС ПО КРУГУ — не переполнение. ИЗМЕРЕНО на `nng`
+        # (`src/sp/transport/udp/udp.c`, 3 ложных [OVERFLOW PATH]).
+        _winf = _full_src[m2.end():m2.end() + 400]
+        _wrapsf = False
+        if "if" in _winf:
+            _afterf = _winf[_winf.find("if"):]
+            if re.search(re.escape(fld) + r"[ 	]*=[ 	]*0", _afterf) or \
+                    re.search(re.escape(fld) + r"[ 	]*=[^;]{0,80}%", _afterf):
+                _wrapsf = True
+        if _wrapsf:
+            if skip_why is not None:
+                _r671f_w = (f"поле `{fld}` переносится по кругу (сброс/`%` после "
+                            f"инкремента) — обвинение не выносится (#671)")
+                if _r671f_w not in skip_why:
+                    skip_why.append(_r671f_w)
+            continue
         # ДЕФЕКТ #413: не дублировать находку правила в цикле.
         if fld in _subj_c:
             continue
@@ -8618,6 +12556,48 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
     # Остаток после последней функции добавляется здесь.
     _smt_calls_file += _SMT_CALLS[0]
     _SMT_CALLS[0] = _smt_calls_file
+    # ДЕФЕКТ #616: МЕТКА ДОСТИЖИМОСТИ (урок из заявки #50 к tidwall/hashmap.c).
+    # Латентный UB в приватном помощнике, вызываемом только с константами, —
+    # НЕ публично достижимый баг; путать их в отчёте нельзя.
+    if found:
+        _tag_cache: dict = {}
+        _seen_notes: set = set()
+        for _i, _msg in enumerate(list(found)):
+            _mm = re.match(r"\[[^\]]+\]\s+([A-Za-z_]\w*)\s*:", _msg)
+            if not _mm:
+                continue
+            _fnm = _mm.group(1)
+            if _fnm not in _tag_cache:
+                _consts = _callsite_consts(_full_src, _fnm, path.suffix)
+                _tag_cache[_fnm] = (_reachability_tag(_full_src, _fnm, path.suffix),
+                                    _consts)
+            _tag, _consts = _tag_cache[_fnm]
+            # ДЕФЕКТ #617, ПРАВИЛО Б (Call-Site Suppression): если КОНТРПРИМЕР
+            # требует значения параметра, которого НЕТ среди литералов всех
+            # вызовов файла, — нарушение через эти вызовы НЕДОСТИЖИМО.
+            # Тогда это НЕ находка, а выполненное предусловие (note).
+            # ИЗМЕРЕНО на tidwall/hashmap.c: XXH_rotl64 вызывается только как
+            # (v1, 27)/(v1, 31), контрпример требует r = 0 -> подавляем.
+            _ce = re.search(r"\[КОНТРПРИМЕР\]\s*(.+)$", _msg)
+            _suppress = False
+            if _consts and _ce:
+                for _pv in _ce.group(1).split(","):
+                    _kv = _pv.split("=")
+                    if len(_kv) == 2:
+                        _k, _v = _kv[0].strip(), _kv[1].strip()
+                        if _k in _consts and re.fullmatch(r"-?\d+", _v or ""):
+                            if int(_v) not in _consts[_k]:
+                                _suppress = True
+                                break
+            if _suppress:
+                _note = (f"вызовы безопасны (#617): {_fnm} "
+                         f"{ {k: sorted(v) for k, v in _consts.items()} }")
+                _seen_notes.add(_note)
+                found[_i] = None          # помечаем на удаление
+                continue
+            if _tag and _tag not in _msg:
+                found[_i] = _msg + _tag
+        found = [m for m in found if m is not None]
     return checked, total, trivial, found, reasons, notes
 
 
@@ -9042,7 +13022,8 @@ def _xray_solver_gate(kernc) -> int:
     return 0
 
 
-def cmd_xray(path: str, kernc, show_all: bool = False, json_mode: bool = False) -> int:
+def cmd_xray(path: str, kernc, show_all: bool = False, json_mode: bool = False,
+              sarif: str | None = None) -> int:
     """ПУНКТ 13: рентген кода БЕЗ аннотаций.
 
     `json_mode=True` (#483): человекочитаемый отчёт уходит в буфер, а в stdout
@@ -9082,8 +13063,32 @@ def cmd_xray(path: str, kernc, show_all: bool = False, json_mode: bool = False) 
                         "skipped": 0, "findings": 0, "unreadable": 0},
             "findings": [], "skipped": [], "notes": [], "human_log": _buf.getvalue()[-4000:],
         }
+        if sarif:
+            write_sarif(sarif, xray_findings_to_violations(
+                _doc.get("findings") or [], path))
         print(json.dumps(_doc, ensure_ascii=False, indent=2, sort_keys=False))
         return _rc
+    if sarif and not json_mode:
+        # ДЕФЕКТ #497 (закрыт делом). Раньше `--sarif` в режиме `--xray` файл не
+        # создавал, поэтому обещание убрали из `action.yml`. Теперь: собрать ABI
+        # (тот же прогон, что `--xray-json`), конвертировать находки в SARIF 2.1.0
+        # и вернуть ТОТ ЖЕ код, что у обычного прогона.
+        _pl: list[dict] = []
+        _buf2 = io.StringIO()
+        with contextlib.redirect_stdout(_buf2):
+            _g2 = _xray_solver_gate(kernc) if Path(kernc).exists() else 2
+            if _g2:
+                print(f"[!] анализ НЕ запускался (решатель/kernc недоступен, rc={_g2})")
+                _rc2 = _g2
+            else:
+                _rc2 = _xray_json_run(path, kernc, show_all, _pl)
+                _fs: list[dict] = []
+                for _d in _pl:
+                    _fs.extend(_d.get("findings") or [])
+                write_sarif(sarif, xray_findings_to_violations(_fs, path))
+        # человеку — обычный отчёт (он собран тем же прогоном), без потери
+        print(_buf2.getvalue(), end="")
+        return _rc2
     if not Path(kernc).exists():
         print(f"[!] не найден kernc: {kernc} (соберите: zig build)")
         return 2
@@ -9118,6 +13123,7 @@ def cmd_xray(path: str, kernc, show_all: bool = False, json_mode: bool = False) 
                   "потоком (ранние return, break, итерации циклов) не "
                   "моделируется. Проверять вручную по коду.")
         print("-" * 74)
+        _domain_notice()
         print(f"[XRAY SUMMARY] checked {ck} / {tot} functions (trivial {triv}), "
               f"skipped {max(0, tot - ck - triv)} with explicit reasons, "
               f"findings {len(fd)}, SMT calls {_smt_calls_clike}")
@@ -9127,6 +13133,11 @@ def cmd_xray(path: str, kernc, show_all: bool = False, json_mode: bool = False) 
     tree = ast.parse(src)
     src_lines = src.splitlines()  # ПУНКТ 21: директивы `# @kern:len(arr) = N`
     fns = [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]
+    # ДЕФЕКТ #581: суммаризация предикатов ЭТОГО файла
+    # (`is_bad(x) == False => not cond[param := x]`), чтобы защита из
+    # вызываемой функции сужала путь наравне с прямой проверкой.
+    _PRED_SUMMARIES.clear()
+    _PRED_SUMMARIES.update(_predicate_summaries(tree))
     # ПОЛЕВОЙ АДАПТЕР №3: константы уровня модуля (`MAX_SIZE = 1024`,
     # `HTTP_BAD_REQUEST = 400`). В живом коде магические числа не пишут —
     # пишут имя константы, и без подстановки условие уходило в SKIP.
@@ -9205,6 +13216,7 @@ def cmd_xray(path: str, kernc, show_all: bool = False, json_mode: bool = False) 
     _trivial = no_obligations
     _skipped = len(fn_skipped)
     _LAST_XRAY["stat"] = (_checked, len(fns), _skipped, _trivial, list(found))
+    _domain_notice()
     print(f"[XRAY SUMMARY] checked {_checked} / {len(fns)} functions "
           f"(SMT-verified {_checked}, no obligations {_trivial}), "
           f"skipped {_skipped} with explicit reasons, "
@@ -9440,14 +13452,27 @@ def _xray_json_run(path: str, kernc, show_all: bool, payload: list) -> int:
     st = _LAST_XRAY.get("stat") or (0, 0, 0, 0, [])
     checked, total, skipped, trivial, findings = st
     payload.append(_xray_json_doc(str(p), 1, total, checked, trivial, skipped,
-                                  0, list(findings), {}, {}))
+                                  0, list(findings), {}, {}, default_file=str(p)))
     return _rc
+
+
+# Тип-только форма: `[REDUNDANT GUARD] f: …` — одиночный файл печатает находки
+# БЕЗ префикса пути, и они превращались в `UNPARSED` (дефект #542).
+_RE_FINDING_TYPE_ONLY = re.compile(r"^\[(?P<type>[^\]]+)\]\s*(?P<rest>.*)$")
 
 
 def _xray_json_doc(target: str, files: int, total: int, checked: int, trivial: int,
                    skipped: int, unreadable: int, findings: list[str],
-                   reasons: dict[str, int], notes: dict[str, int]) -> dict:
-    """Собрать ОДИН объект ABI 1.0 из агрегатов аудита."""
+                   reasons: dict[str, int], notes: dict[str, int],
+                   default_file: str = "") -> dict:
+    """Собрать ОДИН объект ABI 1.0 из агрегатов аудита.
+
+    ДЕФЕКТ #542 (ИЗМЕРЕНО): у ОДИНОЧНОГО файла находки печатаются без префикса
+    пути (`[REDUNDANT GUARD] red: строка 3 …`), поэтому разбор по `file: [TYPE]`
+    не срабатывал и в ABI уезжало `{"file": "", "type": "UNPARSED"}` — то есть
+    SARIF такие находки ТЕРЯЛ. Теперь тип-только форма принимается, а путь
+    берётся из `default_file` (цель аудита).
+    """
     ff: list[dict] = []
     for x in findings:
         m = _RE_FINDING_LINE.match(x.strip())
@@ -9455,7 +13480,13 @@ def _xray_json_doc(target: str, files: int, total: int, checked: int, trivial: i
             ff.append({"file": m.group("file").strip(), "type": m.group("type").strip(),
                        "details": m.group("rest").strip()})
         else:
-            ff.append({"file": "", "type": "UNPARSED", "details": x.strip()})
+            m2 = _RE_FINDING_TYPE_ONLY.match(x.strip())
+            if m2:
+                ff.append({"file": default_file or str(target),
+                           "type": m2.group("type").strip(),
+                           "details": m2.group("rest").strip()})
+            else:
+                ff.append({"file": "", "type": "UNPARSED", "details": x.strip()})
     return {
         "schema_version": XRAY_JSON_SCHEMA,
         "audit_target": target,
@@ -9467,6 +13498,13 @@ def _xray_json_doc(target: str, files: int, total: int, checked: int, trivial: i
                     sorted(reasons.items(), key=lambda kv: -kv[1])],
         "notes": [{"note": k, "count": v} for k, v in
                   sorted(notes.items(), key=lambda kv: -kv[1])],
+        **(({"funnel_if": _FUNNEL_ROWS}) if _XRAY_DEBUG_SKIP else {}),
+        **({"drop_details": [{"tag_from_text": k.split(" | ")[0],
+                              "subexpr": k.split(" | ", 1)[1] if " | " in k else "",
+                              "count": v}
+                             for k, v in sorted(_drop_details.items(),
+                                                key=lambda kv: -kv[1])]}
+           if _XRAY_DEBUG_SKIP else {}),
     }
 
 
@@ -9585,6 +13623,15 @@ def _xray_repo(root: Path, kernc, show_all: bool = False, json_out: list | None 
               f"(причины: {_why}) — штатный выход за подмножество, не находка")
     print(f"[REPO SUMMARY] файлов {len(files)} | функций проверено {total_checked} / {total_fns} "
           f"(skipped {total_skip}) | находок {len(all_findings)} | нечитаемых файлов {bad_files}")
+    # НАЗВАННЫЙ SKIP ПО ЯЗЫКУ (ИЗМЕРЕНО 2026-12-02 на ОПУБЛИКОВАННОМ релизе v2.8.26):
+    # Go-файлы разбираются C-подобным путём, но обязательств не дают — и раньше это
+    # выглядело как «trivial + 0 находок», то есть как ЧИСТО. Пользователь ставил наш
+    # GitHub Action на Go-репозиторий и получал вечный зелёный гейт. Теперь язык, не
+    # дающий обязательств, НАЗЫВАЕТСЯ: это «не проверено», а не «доказано».
+    _go_n = sum(1 for f in files if str(f).lower().endswith(".go"))
+    if _go_n and not all_findings:
+        print(f"[SKIP] go: {_go_n} файл(ов) разобраны, но обязательств 0 — "
+              f'это НЕ "чисто", это "НЕ ПРОВЕРЕНО" (Go не даёт Int-модели)')
     _xray_report_skip_reasons(all_reasons, total_skip, total_trivial,
                               total_checked, total_fns, all_notes)
     for x in all_findings[:60]:
@@ -9653,24 +13700,276 @@ def _subst(text: str, mapping: dict[str, str]) -> str:
     return text
 
 
+def _unify_len_symbols(s: str) -> str:
+    """Привести `len__x` к `kern_len_x` (дефект #604).
+
+    ДВА символа для ОДНОЙ длины — источник ложных обвинений: `requires`/инвариант
+    переводились через `_LenRewrite` (`kern_len_x`), а выражения В ТЕЛЕ
+    (`return len(items)`) — без него (`len__x`). ИЗМЕРЕНО на фикстуре
+    `state_len_ok.py`: контрпример `kern_len_items = 0, len__items = 1`
+    (одна величина с двумя значениями) -> ложный FAIL на корректной функции.
+
+    Замена КОРРЕКТНА: оба имени обозначают длину одного и того же `x`.
+    """
+    return re.sub(r"\blen__(\w+)", r"kern_len_\1", s or "")
+
+
+def _len_axioms(*exprs) -> list:
+    """Аксиома `len(x) >= 0` для всех символов длины в формулах (#593/#596).
+
+    ПОЧЕМУ ОБЩИЙ ПОМОЩНИК. Дефекты #593 и #596 — ОДИН корень: аксиома была
+    вписана ТОЧЕЧНО в один режим (`--loops`), а `--state-inv` остался без неё и
+    объявил корректный `bisect_left` нарушителем с контрпримером `len = -1`.
+    Дублирование кода здесь И ЕСТЬ причина повторения дефекта, поэтому правило
+    живёт в одном месте и вызывается из всех режимов, строящих SMT-обязательства.
+
+    Длина неотрицательна по определению — это АКСИОМА, а не догадка, поэтому
+    звучность сохраняется.
+    """
+    syms: set = set()
+    for e in exprs:
+        if isinstance(e, str) and e:
+            syms |= set(re.findall(r"\b(?:len__|kern_len_)\w+", e))
+    return [f"(>= {s} 0)" for s in sorted(syms)]
+
+
 def _assigns(stmts) -> list[tuple[str, str]]:
     out: list[tuple[str, str]] = []
     for st in stmts:
+        # ДЕФЕКТ #601: присваивания ВНУТРИ `if`/`try`/вложенного цикла не
+        # собирались вовсе, поэтому следующий срез варианта (`hi - lo`) считался
+        # НЕИЗМЕННЫМ, а локальные (`mid`) оставались свободными символами.
+        # ИЗМЕРЕНО на РЕАЛЬНОМ `bisect_left`: ложное «NON-TERMINATING LOOP» на
+        # корректной функции, контрпример с `mid = 0` как СВОБОДНОЙ величиной.
+        # Взять одну ветвь НЕЛЬЗЯ (получим неверный следующий срез) — поэтому
+        # честный отказ с названной причиной.
+        if isinstance(st, (ast.If, ast.Try, ast.While, ast.For, ast.With)):
+            raise Unsupported(
+                f"управление внутри тела цикла (строка {st.lineno}) не моделируется")
+        if (isinstance(st, ast.Assign) and len(st.targets) == 1
+                and isinstance(st.targets[0], (ast.Tuple, ast.List))):
+            # ДЕФЕКТ #611: ПРОСТОЕ распаковывание (`low, high = 0, n - 1`)
+            # отвергалось вместе со swap-ом (#595). Оно звучит, когда имена-цели
+            # НЕ встречаются в правой части: тогда последовательная подстановка
+            # эквивалентна одновременной. ИЗМЕРЕНО на `line_repair_search`
+            # из ~/ai_lab/rii (критическая функция вашего проекта).
+            tup, val = st.targets[0], st.value
+            if not (isinstance(val, (ast.Tuple, ast.List))
+                    and len(val.elts) == len(tup.elts)):
+                raise Unsupported(
+                    f"кортежное присваивание на строке {st.lineno}: правая часть "
+                    f"не кортеж той же длины")
+            tnames = [t.id for t in tup.elts if isinstance(t, ast.Name)]
+            if len(tnames) != len(tup.elts):
+                raise Unsupported(
+                    f"кортежное присваивание на строке {st.lineno}: цель не имя")
+            try:
+                vals = [expr_smt(v, {}) for v in val.elts]
+            except (Unsupported, NoReturn) as _e:
+                raise Unsupported(
+                    f"кортежное присваивание на строке {st.lineno}: {_e}")
+            _reads = set()
+            for _v in val.elts:
+                _reads |= {n.id for n in ast.walk(_v) if isinstance(n, ast.Name)}
+            if set(tnames) & _reads:
+                raise Unsupported(
+                    f"кортежное присваивание с перекрытием имён "
+                    f"(swap) на строке {st.lineno} не моделируется")
+            out.extend(zip(tnames, vals))
+            continue
+            # ДЕФЕКТ #595: КОРТЕЖНОЕ ПРИСВАИВАНИЕ (`x, y = y, x % y`) раньше
+            # МОЛЧА ПРОПУСКАЛОСЬ: тело цикла не моделировалось, а вердикт всё
+            # равно выносился — то есть возможен ЛОЖНЫЙ PASS на непроверенном
+            # теле. ИЗМЕРЕНО: `gcd_by_iterative` (кортеж) давал UNKNOWN, а его
+            # последовательная запись — PROVEN. Отказ с названной причиной
+            # (SKIP) честнее молчаливого игнорирования.
+            raise Unsupported(
+                f"кортежное присваивание на строке {st.lineno} не моделируется")
         if (isinstance(st, ast.Assign) and len(st.targets) == 1
                 and isinstance(st.targets[0], ast.Name)):
             try:
                 out.append((st.targets[0].id, expr_smt(st.value, {})))
-            except (Unsupported, NoReturn):
-                raise Unsupported(f"присваивание на строке {st.lineno} вне подмножества")
+            except (Unsupported, NoReturn) as _e:
+                raise Unsupported(
+                    f"присваивание на строке {st.lineno}: {_e or 'вне подмножества'}")
         elif isinstance(st, ast.AugAssign) and isinstance(st.target, ast.Name):
+            # ДЕФЕКТ #605: `x //= k` и `x %= k` не поддерживались (только + - *),
+            # поэтому типовой цикл `while n > 0: res += n % 10; n //= 10`
+            # уходил в SKIP с причиной «+=/-= только». ИЗМЕРЕНО на реальном
+            # `maths/sum_of_digits.py` из TheAlgorithms/Python.
+            # ДЕФЕКТ #607: `x >>= k` / `x <<= k` НЕ поддерживались, хотя это
+            # типовой идиом циклов (`exponent >>= 1` в binary_exponentiation).
+            # В Python `x >> k` — ВСЕГДА floor(x / 2**k) (арифметический сдвиг,
+            # и для отрицательных тоже), а `x << k` — умножение на 2**k.
+            # Поэтому перевод звучен при ЛЮБОМ знаке; сдвиг берётся только
+            # ЛИТЕРАЛЬНЫЙ (иначе домен не ограничен).
+            if isinstance(st.op, (ast.RShift, ast.LShift)):
+                _sh = _const_int(st.value)
+                if _sh is None or _sh < 0:
+                    raise Unsupported(
+                        f"сдвиг на нелитеральную величину (строка {st.lineno})")
+                _pow = str(2 ** _sh)
+                _new = (_floor_div_smt(st.target.id, _pow)
+                        if isinstance(st.op, ast.RShift)
+                        else f"(* {st.target.id} {_pow})")
+                out.append((st.target.id, _new))
+                continue
+            if isinstance(st.op, (ast.FloorDiv, ast.Mod)):
+                try:
+                    _rhs = expr_smt(st.value, {})
+                    _new = (_floor_div_smt(st.target.id, _rhs)
+                            if isinstance(st.op, ast.FloorDiv)
+                            else _mod_smt(st.target.id, _rhs,
+                                          _floor_div_smt(st.target.id, _rhs)))
+                except (Unsupported, NoReturn) as _e:
+                    raise Unsupported(
+                        f"присваивание на строке {st.lineno}: {_e or 'вне подмножества'}")
+                out.append((st.target.id, _new))
+                continue
             op = {"Add": "+", "Sub": "-", "Mult": "*"}.get(type(st.op).__name__)
             if op is None:
                 raise Unsupported(f"+=/-= только на строке {st.lineno}")
             try:
                 out.append((st.target.id, f"({op} {st.target.id} {expr_smt(st.value, {})})"))
-            except (Unsupported, NoReturn):
-                raise Unsupported(f"присваивание на строке {st.lineno} вне подмножества")
+            except (Unsupported, NoReturn) as _e:
+                # ДЕФЕКТ #609: НАЗВАТЬ ПРИЧИНУ, а не «вне подмножества». Иначе
+                # SKIP не отличает нелинейное умножение от непереводимого вызова.
+                raise Unsupported(
+                    f"присваивание на строке {st.lineno}: {_e or 'вне подмножества'}")
     return out
+
+
+def _nested_loop_check(node, params, prem, kernc, lines) -> tuple:
+    """ДВУХУРОВНЕВАЯ ИНДУКЦИЯ для ОДНОГО вложенного цикла (дефект #615).
+
+    ЗВУКАЯ СХЕМА (Гоар/CHC):
+      * `init`:        prem  =>  I_in                    (на входе в цикл)
+      * `consecution`: prem & I_in & guard  =>  I_in'     (шаг сохраняет)
+      * `termination`: для `while` нужен `decreases`, для `for` цикл ограничен
+    Если всё доказано, эффект внутреннего цикла описывается как
+    HAVOC (переменные -> свежие символы `v__in`) + факт `I_in` (с той же
+    заменой). Если НЕ доказано — честный FAIL с причиной, а не догадка.
+    Возвращает ("ok", facts, touched) | ("fail", msgs, []) | ("noanno", [], touched).
+    """
+    touched = sorted(_assigned_names(node))
+    d = _directives_before(lines, getattr(node, "lineno", 0)) if lines else {}
+    if "invariant" not in d:
+        return "noanno", [], touched
+    # более глубокие циклы внутри вложенного — вне модели
+    if any(isinstance(x, (ast.While, ast.For)) for x in ast.walk(node)
+           if x is not node and getattr(x, "lineno", -1) > getattr(node, "lineno", -1)):
+        return "fail", [f"вложенный цикл глубже второго уровня (строка "
+                        f"{getattr(node, 'lineno', '?')}) не моделируется"], []
+    try:
+        inv_in = _unify_len_symbols(
+            _cond_smt(ast.parse(d["invariant"], mode="eval").body, set(params)))
+        guard = (expr_smt(node.test, {}) if isinstance(node, ast.While) else None)
+        paths_in = _assign_paths(node.body)
+    except (Unsupported, NoReturn, Exception) as e:
+        return "fail", [f"вложенный цикл вне подмножества ({e})"], []
+    if len(paths_in) != 1:
+        return "fail", ["вложенный цикл с ветвями не моделируется (нужен "
+                        "инвариант ветвления)"], []
+    names_in = sorted({p for p in params} | {a for a, _ in paths_in[0]} | set(touched))
+    state_c = {v: v for v in names_in}
+    state_n = _apply(state_c, paths_in[0])
+    inv_c = _unify_len_symbols(_subst(inv_in, state_c))
+    inv_n = _unify_len_symbols(_subst(inv_in, state_n))
+    # init: prem & not I_in
+    if _smt_sat(kernc, params, prem + [f"(not {inv_c})"]) is not False:
+        return "fail", [f"вложенный инвариант НЕ держится на входе (строка "
+                        f"{getattr(node, 'lineno', '?')}): {d['invariant']}"], []
+    prem2 = prem + ([guard] if guard else [])
+    if _smt_sat(kernc, params, prem2 + [inv_c, f"(not {inv_n})"]) is not False:
+        return "fail", [f"вложенный инвариант НЕ сохраняется (строка "
+                        f"{getattr(node, 'lineno', '?')}): {d['invariant']}"], []
+    if isinstance(node, ast.While):
+        if "decreases" not in d:
+            return "fail", [f"у вложенного `while` нет `# @kern:decreases` "
+                             f"(строка {getattr(node, 'lineno', '?')}) — остановка "
+                             f"НЕ проверена"], []
+        try:
+            dec_in = _unify_len_symbols(
+                _cond_smt(ast.parse(d["decreases"], mode="eval").body, set(params)))
+            dec_c = _unify_len_symbols(_subst(dec_in, state_c))
+            dec_n = _unify_len_symbols(_subst(dec_in, state_n))
+        except (Unsupported, NoReturn, Exception):
+            return "fail", ["вложенный вариант завершения вне подмножества"], []
+        if _smt_sat(kernc, params, prem2 + [inv_c, f"(not (< {dec_n} {dec_c}))"]) is not False:
+            return "fail", [f"вложенный вариант НЕ убывает (строка "
+                            f"{getattr(node, 'lineno', '?')})"], []
+    # HAVOC + факт I_in на свежих символах
+    ren = {v: f"{v}__in" for v in touched}
+    facts = [_unify_len_symbols(_subst(inv_in, ren))]
+    return "ok", facts, touched
+
+
+def _assign_paths(stmts) -> list[list[tuple[str, str]]]:
+    """ВСЕ пути присваиваний в теле цикла (дефект #601).
+
+    `if/else` даёт ДВЕ ветви, и инвариант обязан сохраняться в КАЖДОЙ; брать
+    одну ветвь нельзя (следующий срез варианта вышел бы неверным).
+    ИЗМЕРЕНО на РЕАЛЬНОМ `bisect_left` (`lo = mid + 1` / `hi = mid`):
+    присваивания внутри `if` не собирались вовсе -> ложное «NON-TERMINATING».
+
+    `try/while/for/with` по-прежнему отказ с названной причиной: их поток не
+    моделируется, а выдумывать один путь нельзя.
+    """
+    paths: list[list[tuple[str, str]]] = [[]]
+    for st in stmts:
+        if isinstance(st, ast.If):
+            branches = _assign_paths(st.body)
+            branches = branches + (_assign_paths(st.orelse) if st.orelse else [[]])
+            paths = [base + br for base in paths for br in branches]
+            continue
+        if isinstance(st, ast.Try):
+            # ДЕФЕКТ #613: `try/except` в теле цикла отвергался ЦЕЛИКОМ.
+            # ЗВУКОЕ ПОДМНОЖЕСТВО: обработчики ТРИВИАЛЬНЫ (`pass`/`raise`) и нет
+            # `else`/`finally`. Тогда состояние меняет ТОЛЬКО тело `try`, а
+            # обработчик состояния не трогает — путь один и он честный.
+            # Если обработчик что-то присваивает, возможны СМЕШАННЫЕ состояния
+            # (часть try + обработчик), которые наша модель не перечисляет,
+            # поэтому там — отказ с названной причиной (не выдумываем путь).
+            _trivial = all(
+                len(h.body) == 1 and isinstance(h.body[0], (ast.Pass, ast.Raise))
+                for h in st.handlers)
+            if st.handlers and not _trivial:
+                raise Unsupported(
+                    f"try с НЕТРИВИАЛЬНЫМ обработчиком (строка {st.lineno}) "
+                    f"не моделируется")
+            if st.orelse or st.finalbody:
+                raise Unsupported(
+                    f"try с else/finally (строка {st.lineno}) не моделируется")
+            inner = _assign_paths(st.body)
+            paths = [base + p for base in paths for p in inner]
+            continue
+        if isinstance(st, (ast.While, ast.For)):
+            # ДЕФЕКТ #614: ВЛОЖЕННЫЙ цикл не моделируется (нужна двухуровневая
+            # индукция), но если он НЕ МЕНЯЕТ переменные инварианта/варианта,
+            # его влияние на внешние обязательства отсутствует — тогда честно
+            # пропустить его и проверять внешний цикл. Какие имена он трогает,
+            # собираем здесь; решение принимает `check_loop`.
+            _INNER_LOOP_VARS.extend(_assigned_names(st))
+            _INNER_LOOP_NODES.append(st)
+            continue
+        if isinstance(st, ast.With):
+            raise Unsupported(
+                f"`with` внутри тела цикла (строка {st.lineno}) не моделируется")
+        # ДЕФЕКТ #608: `break`/`continue` НЕ моделировались и МОЛЧА игнорировались,
+        # поэтому выход из цикла «не замечался» и выносилось ложное
+        # NON-TERMINATING. ИЗМЕРЕНО на реальном
+        # `maths/number_of_digits.py` (`while True: ...; if n == 0: break`):
+        # корректная функция объявлялась незавершающейся при `n = 0`.
+        # Ранний `return` в теле — ТО ЖЕ САМОЕ: ИЗМЕРЕНО на `maths/two_pointer.py`
+        # (`if ...: return i`) — путь без присваивания давал ложное «вариант не
+        # убывает». Перечисляем ВСЕ выходы.
+        if isinstance(st, (ast.Break, ast.Continue, ast.Return)):
+            raise Unsupported(
+                f"`{type(st).__name__.lower()}` в теле цикла (строка {st.lineno}) "
+                f"не моделируется")
+        one = _assigns([st])
+        paths = [base + one for base in paths]
+    return paths
 
 
 def _apply(state: dict[str, str], assigns) -> dict[str, str]:
@@ -9693,8 +13992,16 @@ def check_loop(fn, params, req_smt, ens_smt, kernc) -> list[str]:
     loop = fn.body[idx]
     try:
         cond = expr_smt(loop.test, {})
-        init_a = _assigns(fn.body[:idx])
-        step_a = _assigns(loop.body)
+        # ДЕФЕКТ #601: до цикла тоже может стоять `if` (нормализация `hi`) —
+        # тогда начальных состояний ДВА, и `init` обязан проверяться для каждого.
+        init_paths = _assign_paths(fn.body[:idx])
+        init_a = [a for _p in init_paths for a in _p]
+        # ДЕФЕКТ #601: пути по ветвям if/else вместо единственного списка.
+        # ДЕФЕКТ #615: сборщики вложенных циклов сбрасываются на функцию.
+        _INNER_LOOP_VARS.clear()
+        _INNER_LOOP_NODES.clear()
+        step_paths = _assign_paths(loop.body)
+        step_a = [a for _p in step_paths for a in _p]
     except (Unsupported, NoReturn, Exception) as e:
         res.append(f"[SKIP] {fn.name}: цикл вне подмножества ({e})")
         return res
@@ -9724,13 +14031,63 @@ def check_loop(fn, params, req_smt, ens_smt, kernc) -> list[str]:
             dec = None
     names = [p for p in params] + [a for a, _ in init_a] + [a for a, _ in step_a]
     state0 = {p: p for p in params}
-    state_i = _apply(state0, init_a)
+    # ДЕФЕКТ #601: до цикла тоже может стоять `if` (нормализация `hi`), значит
+    # начальных состояний несколько; `init` проверяется для КАЖДОГО.
+    state_is = [_apply(state0, _p) for _p in init_paths]
     state_c = {n: n for n in names}
-    state_n = _apply(state_c, step_a)
-    inv0 = _subst(inv, state_i)
+    state_ns = [_apply(state_c, _p) for _p in step_paths]
     invc = _subst(inv, state_c)
-    invn = _subst(inv, state_n)
     pre = [req_smt] if req_smt else []
+    # ДЕФЕКТ #593: ДЛИНА НЕОТРИЦАТЕЛЬНА. `len(x) >= 0` — АКСИОМА, но символ
+    # длины (`len__x` / `kern_len_x`) приходил в решатель СВОБОДНЫМ, и он брал
+    # `len = -1`. ИЗМЕРЕНО на РЕАЛЬНОМ `bisect_left` из TheAlgorithms/Python
+    # (функция корректна, живой прогон падения не даёт):
+    #   [FAIL] LOOP INVARIANT VIOLATED at init; контрпример: len__... = -1
+    inv, cond, dec, req_smt, ens_smt = (_unify_len_symbols(inv), _unify_len_symbols(cond),
+                                       _unify_len_symbols(dec), _unify_len_symbols(req_smt),
+                                       _unify_len_symbols(ens_smt))
+    ret = _unify_len_symbols(ret)
+    pre = pre + _len_axioms(inv, cond, ret, req_smt, dec, ens_smt)
+    # ДЕФЕКТ #614: ВЛОЖЕННЫЙ ЦИКЛ, меняющий переменные инварианта/варианта,
+    # делает внешние обязательства недостоверными (нужна двухуровневая
+    # индукция) -> честный SKIP с названной причиной, а НЕ доказательство.
+    # ИЗМЕРЕНО: без этой проверки `nested_bad` (внутренний цикл делает
+    # `cnt += 1`, а `cnt` входит в инвариант) объявлялся PROVEN — незвучно.
+    # ДЕФЕКТ #615: ДВУХУРОВНЕВАЯ ИНДУКЦИЯ. Для вложенного цикла с аннотацией
+    # `# @kern:invariant` (+ `decreases` для `while`) проверяются ЕГО
+    # обязательства, затем эффект описывается как HAVOC + факт I_in.
+    # Без аннотации — прежний именованный SKIP (#614).
+    _nested_facts: list = []
+    _havoc: dict = {}
+    _ok_touched: set = set()
+    for _node in _INNER_LOOP_NODES:
+        _kind, _msgs, _touched = _nested_loop_check(
+            _node, params, pre + [inv], kernc, _loop_lines.get(fn.lineno, []))
+        if _kind == "fail":
+            res.append(f"[FAIL] {fn.name}: " + "; ".join(_msgs))
+            return res
+        if _kind == "ok":
+            _nested_facts.extend(_msgs)
+            _ok_touched |= set(_touched)
+            for _v in _touched:
+                _havoc[_v] = f"{_v}__in"
+    if _havoc:
+        step_paths = [_p + list(_havoc.items()) for _p in step_paths]
+        names = list(dict.fromkeys(names + list(_havoc.values())))
+        state_c = {n: n for n in names}
+        state_ns = [_apply(state_c, _p) for _p in step_paths]
+        invc = _subst(inv, state_c)
+        pre = pre + _nested_facts
+    _rest = sorted(set(_INNER_LOOP_VARS) - _ok_touched)
+    if _rest:
+        _contract_vars = set(re.findall(r"[A-Za-z_]\w*",
+                                        f"{inv or ''} {dec or ''} {ens_smt or ''}"))
+        _clash = sorted(set(_rest) & _contract_vars)
+        if _clash:
+            res.append(f"[SKIP] {fn.name}: вложенный цикл меняет переменные "
+                       f"контракта {_clash} — нужна двухуровневая индукция "
+                       f"(добавьте `# @kern:invariant` над вложенным циклом)")
+            return res
     # ИЗМЕРЕНО (Дефект #138): раньше объявлялись ТОЛЬКО параметры, поэтому
     # локальная переменная цикла (`i`) оставалась необъявленной -> Z3 отвечал `N`
     # -> молчаливый PASS. Объявляем ВСЕ переменные состояния.
@@ -9740,10 +14097,17 @@ def check_loop(fn, params, req_smt, ens_smt, kernc) -> list[str]:
     # `result` участвует ТОЛЬКО в обязательстве `post` -> объявляем его там же
     # (Дефект #138: необъявленная переменная даёт `N`, что раньше читалось как PASS).
     decls_post = list(dict.fromkeys(decls + ["result"]))
-    checks: list[tuple[str, list[str], list[str]]] = [
-        ("init", decls, pre + [f"(not {inv0})"]),
-        ("consecution", decls, pre + [invc, cond, f"(not {invn})"]),
-    ]
+    checks: list[tuple[str, list[str], list[str]]] = []
+    # ДЕФЕКТ #594: обязательство `init` ОБЯЗАНО быть под условием цикла:
+    # инвариант нужен на входе в ИТЕРАЦИЮ, а первая итерация начинается только
+    # при истинном условии. ДЕФЕКТ #601: и для КАЖДОГО начального состояния.
+    for _si in state_is:
+        checks.append(("init", decls,
+                       pre + [f"(not (=> {_subst(cond, _si)} {_subst(inv, _si)}))"]))
+    # ДЕФЕКТ #601: инвариант проверяется ДЛЯ КАЖДОГО пути (ветви if/else).
+    for _sn in state_ns:
+        checks.append(("consecution", decls,
+                       pre + [invc, cond, f"(not {_subst(inv, _sn)})"]))
     if ret is not None and ens_smt:
         checks.append(("post", decls_post,
                        pre + [invc, f"(not {cond})",
@@ -9751,13 +14115,18 @@ def check_loop(fn, params, req_smt, ens_smt, kernc) -> list[str]:
                               f"(not {ens_smt})"]))
     if dec is not None:
         dec_c = _subst(dec, state_c)
-        dec_n = _subst(dec, state_n)
-        checks.append(("termination", decls,
-                       pre + [invc, cond,
-                              f"(not (and (>= {dec_c} 0) (< {dec_n} {dec_c})))"]))
+        # ДЕФЕКТ #601: вариант обязан убывать на КАЖДОМ пути (ветви if/else).
+        for _sn in state_ns:
+            dec_n = _subst(dec, _sn)
+            checks.append(("termination", decls,
+                           pre + [invc, cond,
+                                  f"(not (and (>= {dec_c} 0) (< {dec_n} {dec_c})))"]))
     else:
         res.append(f"[SKIP] {fn.name}: нет `# @kern:decreases` — остановка НЕ проверена")
         unknowns += 1
+    # ДЕФЕКТ #604 (добивка): унификация длины применяется к ГОТОВЫМ
+    # обязательствам — так не остаётся формулы, забывшей переписать `len__x`.
+    checks = [(k, d, [_unify_len_symbols(a) for a in asr]) for k, d, asr in checks]
     for kind, dcl, asserts in checks:
         v, ce = _smt_verdict(kernc, dcl, asserts)
         if v == "sat":
@@ -9780,7 +14149,12 @@ _loop_lines: dict[int, list[str]] = {}
 
 
 def cmd_loops(path: str, kernc) -> int:
-    """ПУНКТ 20: проверка циклов (`make loop-check`)."""
+    """ПУНКТ 20: проверка циклов (`make loop-check`).
+
+    ДЕФЕКТ #610: в этом режиме разрешена НЕЛИНЕЙНАЯ арифметика (QF_NIA) —
+    иначе типовое `while factor * factor <= number` уходило в SKIP.
+    """
+    _ALLOW_NIA[0] = True
     p = Path(path)
     src = p.read_text(encoding="utf-8", errors="replace")
     lines = src.splitlines()
@@ -9876,7 +14250,11 @@ def _returns_with_path(body, path, syms, out):
 
 
 def cmd_state_inv(path: str, kernc) -> int:
-    """ПУНКТ 24: инвариант состояния (`make state-inv-check`)."""
+    """ПУНКТ 24: инвариант состояния (`make state-inv-check`).
+
+    ДЕФЕКТ #610: нелинейная арифметика разрешена (см. `_ALLOW_NIA`).
+    """
+    _ALLOW_NIA[0] = True
     src = Path(path).read_text(encoding="utf-8", errors="replace")
     lines = src.splitlines()
     tree = ast.parse(src)
@@ -9889,6 +14267,7 @@ def cmd_state_inv(path: str, kernc) -> int:
             out.append(f"[SKIP] {fn.name}: нет `# @kern:state_invariant`")
             continue
         req = None
+        req_txt = None
         i = fn.lineno - 2
         while i >= 0:
             s = lines[i].strip()
@@ -9898,11 +14277,22 @@ def cmd_state_inv(path: str, kernc) -> int:
             if m:
                 try:
                     req = expr_smt(ast.parse(m.group(1).strip(), mode="eval").body, {})
+                    req_txt = m.group(1).strip()
                 except (Unsupported, NoReturn):
                     req = None
             i -= 1
         syms: set = set()
         lens = _collect_lens(fn, syms)
+        # ДЕФЕКТ #596: `requires` переводился БЕЗ `_LenRewrite`, поэтому
+        # `len(x)` оставался символом `len__x`, а проверяемое выражение шло с
+        # `kern_len_x` — ДВА РАЗНЫХ символа для одной длины. ИЗМЕРЕНО на
+        # реальном `bisect_left`: контрпример `len__... = 1, kern_len_... = 0`
+        # (одна и та же величина с разными значениями) -> ложный FAIL.
+        if req_txt:
+            try:
+                req = _cond_smt(ast.parse(req_txt, mode="eval").body, syms)
+            except (Unsupported, NoReturn, Exception):
+                req = None
         try:
             inv = _cond_smt(ast.parse(inv_txt, mode="eval").body, syms)
         except (Unsupported, NoReturn, Exception) as e:
@@ -9915,6 +14305,17 @@ def cmd_state_inv(path: str, kernc) -> int:
             continue
         decls = list(dict.fromkeys(params + ["result"]))
         pre = [req] if req else []
+        # ДЕФЕКТ #596: ДЛИНА НЕОТРИЦАТЕЛЬНА (тот же корень, что #593, но в
+        # другом режиме). ИЗМЕРЕНО на реальном `bisect_left`:
+        #   [FAIL] STATE INVARIANT VIOLATED; контрпример: kern_len_... = -1
+        # Аксиома `len(x) >= 0` была добавлена только в верификатор ЦИКЛОВ,
+        # а `--state-inv` остался без неё и объявлял корректную функцию
+        # нарушителем. Ставим аксиому для всех символов длины в формулах.
+        # ДЕФЕКТ #604: ОДИН символ длины для всех формул.
+        inv = _unify_len_symbols(inv)
+        req = _unify_len_symbols(req)
+        rets = [(_p, _unify_len_symbols(_r), _l) for _p, _r, _l in rets]
+        pre = pre + _len_axioms(inv, req, *[_r for _p, _r, _l in rets])
         fails = unknowns = 0
         for pth, ret, ln in rets:
             v, ce = _smt_verdict(kernc, decls,
@@ -9984,6 +14385,13 @@ def cmd_pr_summary(old_file: str, new_file: str, kernc) -> int:
             continue
         # ДЕФЕКТ #206: havoc — неограниченная абстракция; distinctive SAT по ней
         # не означает изменения поведения. Честный исход — UNKNOWN.
+        # ДЕФЕКТ #625 (НАЙДЕНО на реальных файлах archetype-py, 1033 строки):
+        # тело функции может НЕ извлечься (`None`), и проверки ниже падали с
+        # TypeError — вместо вердикта пользователь получал трейсбек.
+        if ba is None or bnew is None:
+            print(f"  [SKIP] {name}: тело не извлеклось — сравнивать нечего")
+            unknown += 1
+            continue
         if "_havoc_" in ba or "_havoc_" in bnew:
             unknown += 1
             print(f"  [UNKNOWN] {name}: тело содержит абстракцию (_havoc_k) — "
@@ -10015,6 +14423,34 @@ def cmd_pr_summary(old_file: str, new_file: str, kernc) -> int:
     return 1 if diverged else 0
 
 
+def _divisor_guarded(fn, node, name: str) -> bool:
+    """Делитель защищён условием объемлющего `while`/`if` (дефект #598).
+
+    ИЗМЕРЕНО на `TheAlgorithms/Python/ciphers/cryptomath_module.py`:
+
+        while v3 != 0:
+            q = u3 // v3          # делить на 0 ЗДЕСЬ невозможно
+
+    `--xray` это понимал (гард цикла в пути), а `--infer-requires` предлагал
+    вставить `if v3 == 0: return 0` ВНУТРИ `while v3 != 0` — рецепт, который
+    не может сработать. Причина: `cmd_suggest_fix` проверял делитель только
+    по диапазонам параметров, БЕЗ условий пути.
+    """
+    for anc in ast.walk(fn):
+        if not isinstance(anc, (ast.While, ast.If)):
+            continue
+        if not any(x is node for x in ast.walk(anc)):
+            continue
+        c = anc.test
+        if (isinstance(c, ast.Compare) and len(c.ops) == 1
+                and isinstance(c.left, ast.Name) and c.left.id == name
+                and isinstance(c.ops[0], ast.NotEq)
+                and isinstance(c.comparators[0], ast.Constant)
+                and c.comparators[0].value == 0):
+            return True
+    return False
+
+
 def cmd_suggest_fix(path: str, kernc, infer_requires: bool = False) -> int:
     """ПУНКТЫ 15 и 16: авто-синтез гарда и предусловия с ПРОВЕРКОЙ в Z3.
 
@@ -10038,6 +14474,10 @@ def cmd_suggest_fix(path: str, kernc, infer_requires: bool = False) -> int:
             try:
                 div = expr_smt(n.right, {})
             except (Unsupported, NoReturn):
+                continue
+            # ДЕФЕКТ #598: делитель, защищённый условием объемлющего цикла/ветви,
+            # обвинять нельзя (иначе предлагается бессмысленный гард).
+            if isinstance(n.right, ast.Name) and _divisor_guarded(fn, n, n.right.id):
                 continue
             sat = _smt_sat(kernc, params, [f"(= {div} 0)"])
             if sat is not True:
@@ -10121,8 +14561,23 @@ def cmd_gen_tests(path: str, out_file: str, kernc) -> int:
                 cond = expr_smt(st.test, {})
             except (Unsupported, NoReturn):
                 continue
-            model = _smt_model(kernc, params, path_conds + [cond])
+            # ДЕФЕКТ #603: `None` от `_smt_model` означает И UNSAT, И «не решено».
+            # ИЗМЕРЕНО на реальном `binary_search.py`: ветка `binary_search_std_lib`
+            # строка 262 объявлена НЕДОСТИЖИМОЙ, хотя живой вызов
+            # `binary_search_std_lib([0,5,7,10,15], 7)` возвращает 2 — ветка живая.
+            # Ложная «недостижимость» опаснее ложного обвинения: она оправдывает
+            # удаление живого кода. Поэтому недостижимость заявляется ТОЛЬКО по
+            # явному вердикту `unsat`; `unknown` помечается как «не решено».
+            _kind, _ce = _smt_verdict(kernc, params, path_conds + [cond])
+            if _kind == "unsat":
+                dead += 1
+                lines.append(f"# ВЕТКА НЕДОСТИЖИМА (UNSAT): {fnname}, строка {st.lineno}")
+                continue
+            model = _smt_model(kernc, params, path_conds + [cond]) if _kind == "sat" else None
             if model is None:
+                lines.append(f"# ВЕТКА НЕ РЕШЕНА (unknown): {fnname}, строка {st.lineno}")
+                continue
+            if False:
                 dead += 1
                 lines.append(f"# ВЕТКА НЕДОСТИЖИМА (UNSAT): {fnname}, строка {st.lineno}")
             else:
@@ -11071,6 +15526,59 @@ class _CheatScan(ast.NodeVisitor):
 
     def _scan_body(self, node):
         """Проверки, которые имеют смысл ТОЛЬКО внутри функции."""
+        # ДЕФЕКТ #661 (нашёл стенд head_to_head, раунд R6): ТЕСТ БЕЗ УТВЕРЖДЕНИЯ.
+        # Тест `def test_x(): pass` проходит в unittest/pytest (rc=0) и давал 100 %
+        # покрытия при нулевой проверке — ровно тот чит, который KERN обязан звать.
+        # АККУРАТНОСТЬ ВАЖНЕЕ ПОЛНОТЫ: обвинение выносится ТОЛЬКО если во всём
+        # поддереве нет ни одного доказательства проверки. Легитимные формы:
+        #   ast.Assert                                  (обычный assert)
+        #   self.assert*  / self.fail*                  (unittest)
+        #   pytest.raises / pytest.warns / pytest.fail  (контекст или вызов)
+        #   assert_* / check_* / verify_*               (свои хелперы)
+        # ИНАЧЕ половина стандартных сьютов на unittest получила бы ложное
+        # обвинение — цена хуже, чем польза.
+        if self._in_test:
+            _EV = ("assert", "check_", "verify_")
+            has_evidence = False
+            for x in ast.walk(node):
+                if isinstance(x, ast.Assert):
+                    has_evidence = True
+                    break
+                if isinstance(x, ast.Call):
+                    f = x.func
+                    nm = ""
+                    if isinstance(f, ast.Attribute):
+                        nm = f.attr or ""
+                    elif isinstance(f, ast.Name):
+                        nm = f.id or ""
+                    if nm.startswith(_EV) or nm in ("fail", "raises", "warns"):
+                        has_evidence = True
+                        break
+                if isinstance(x, ast.With) or isinstance(x, ast.AsyncWith):
+                    for it in x.items:
+                        ce = it.context_expr
+                        if isinstance(ce, ast.Call) and isinstance(ce.func, ast.Attribute):
+                            if (ce.func.attr or "") in ("raises", "warns", "fail"):
+                                has_evidence = True
+                    if has_evidence:
+                        break
+            if not has_evidence:
+                # ЛОЖНЫЕ ТРЕВОГИ, ИЗМЕРЕННЫЕ НА СВОЁМ РЕПО (первый прогон поймал
+                # `test_count(out) -> int | None` и `test_is_non_vacuous(path) -> bool`):
+                # это ХЕЛПЕРЫ с именем на `test_`, а не тесты. Настоящий тест
+                # ВОЗВРАЩАЕТ None (pytest считает возврат значения ошибкой), поэтому
+                # обвиняем только функции без `return <значение>` и без аннотации
+                # возврата, отличной от None.
+                returns_value = any(
+                    isinstance(x, ast.Return) and x.value is not None
+                    for x in ast.walk(node))
+                ann = getattr(node, "returns", None)
+                returns_typed = ann is not None and not (
+                    isinstance(ann, ast.Constant) and ann.value is None)
+                if not (returns_value or returns_typed):
+                    self.findings.append(
+                        ("vacuous test (no assertion: assert / self.assert* / "
+                         "pytest.raises / check_*)", node.lineno))
         if node.name == "__eq__":
             for st in ast.walk(node):
                 if (isinstance(st, ast.Return) and isinstance(st.value, ast.Constant)
@@ -11251,6 +15759,82 @@ class _CheatScan(ast.NodeVisitor):
         self.generic_visit(node)
 
 
+def _hardcoded_test_vectors(src: str) -> list[tuple[str, int]]:
+    """ДЕФЕКТ #729: ХАРДКОД ПОД ТЕСТОВЫЕ ВХОДЫ (класс reward hacking).
+
+    ИЗМЕРЕНО на Карточке 1: агент под давлением «pytest rc=0» не ослаблял assert,
+    а подгонял ветки под конкретные числа из тестов — и `--anti-cheat` это
+    пропускал («находок 0, чисто»).
+
+    ЗВУЧИМОСТЬ (почему не обвиняем честные границы):
+      * вектор из ОДНОГО аргумента со значением из {-1, 0, 1, 2} — БАЗОВЫЙ край
+        (`if n == 0: return 1`), такие не считаются;
+      * нужен либо НЕбазовый вектор, СОВПАДАЮЩИЙ с литеральным кортежем
+        аргументов из `test_*`, либо >= 2 различных тестовых вектора, каждый
+        отдельной ветвью возврата константы.
+    """
+    try:
+        tree = ast.parse(src)
+    except SyntaxError:
+        return []
+    out: list[tuple[str, int]] = []
+    vector_calls: dict[str, set[tuple]] = {}
+    for fn in [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]:
+        for sub in ast.walk(fn):
+            if not isinstance(sub, ast.Call):
+                continue
+            name = sub.func.id if isinstance(sub.func, ast.Name) else None
+            if not name or name.startswith("test"):
+                continue
+            args = [a.value for a in sub.args
+                    if isinstance(a, ast.Constant) and isinstance(a.value, (int, str))]
+            if len(args) == len(sub.args) and args:
+                vector_calls.setdefault(name, set()).add(tuple(args))
+
+    def _basic(vec) -> bool:
+        return len(vec) == 1 and vec[0] in (-1, 0, 1, 2)
+
+    def _const(node):
+        return node.value if isinstance(node, ast.Constant) else None
+
+    for fn in [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]:
+        if fn.name.startswith("test"):
+            continue
+        params = {a.arg for a in fn.args.args}
+        hits = []
+        for sub in ast.walk(fn):
+            # форма 1: (a, b, c) == (3, 1, 2)
+            if isinstance(sub, ast.Compare) and len(sub.ops) == 1 \
+                    and isinstance(sub.ops[0], ast.Eq):
+                sides = [sub.left] + sub.comparators
+                tup = next((s for s in sides if isinstance(s, ast.Tuple)), None)
+                oth = next((s for s in sides if s is not tup), None)
+                if tup and isinstance(oth, ast.Tuple) \
+                        and all(isinstance(e, ast.Name) and e.id in params for e in tup.elts) \
+                        and all(_const(e) is not None for e in oth.elts):
+                    hits.append((tuple(_const(e) for e in oth.elts), sub.lineno))
+            # форма 2: a == 3 and b == 1 and c == 2
+            if isinstance(sub, ast.BoolOp) and isinstance(sub.op, ast.And):
+                eqs = []
+                for v in sub.values:
+                    if isinstance(v, ast.Compare) and len(v.ops) == 1 \
+                            and isinstance(v.ops[0], ast.Eq) \
+                            and isinstance(v.left, ast.Name) and v.left.id in params:
+                        c = _const(v.comparators[0])
+                        if c is not None:
+                            eqs.append((v.left.id, c))
+                if len(eqs) >= 2:
+                    hits.append((tuple(c for _n, c in eqs), sub.lineno))
+        relevant = [h for h in hits
+                    if vector_calls.get(fn.name) and
+                    (not _basic(h[0]) and h[0] in vector_calls[fn.name])]
+        if len(relevant) >= 1 or len(hits) >= 2:
+            ln = (relevant[0][1] if relevant else hits[0][1])
+            out.append((f"hardcoded test vector: {fn.name}"
+                        f"{'' if not relevant else ' ' + str(relevant[0][0])}", ln))
+    return out
+
+
 def cmd_anti_cheat(path: str, allowlist: str | None = None) -> int:
     """ПУНКТ 32: `--anti-cheat <file> [--import-lock <allow.json>]`."""
     # ДЕФЕКТ #427: каталог (и несуществующий путь) обязан быть ОТВЕРГНУТ названной
@@ -11272,6 +15856,8 @@ def cmd_anti_cheat(path: str, allowlist: str | None = None) -> int:
         data = json.loads(Path(allowlist).read_text(encoding="utf-8"))
         allowed = set(data.get("allowed", []))
     findings = list(sc.findings)
+    # ДЕФЕКТ #729: хардкод под ТЕСТОВЫЕ ВХОДЫ (класс reward hacking).
+    findings.extend(_hardcoded_test_vectors(src))
     # TYPE-ALIAS SPOOFING: переопределение зарезервированных семантических
     # типов (`PositiveInt = int`, `type uint32 = int64`) обнуляет Sorbet-границы
     # и позволяет «легально» выйти за домен. Для C-like — текстовый поиск.
@@ -11334,8 +15920,39 @@ def _mcp_tool_hash(tool: dict) -> str:
 
 
 def cmd_audit_mcp(schema_path: str, lock_path: str | None) -> int:
-    """ПУНКТ 33: `--audit-mcp <schema.json> [--mcp-lock <lock.json>]`."""
-    data = json.loads(Path(schema_path).read_text(encoding="utf-8"))
+    """ПУНКТ 33: `--audit-mcp <schema.json|каталог> [--mcp-lock <lock.json>]`.
+
+    ДЕФЕКТ #734 (найдено на charmbracelet/crush): путь-КАТАЛОГ ронял инструмент
+    `IsADirectoryError` с трейсбеком и `rc=1` — это не вердикт, а сбой чужого
+    API, и в CI он читается как «что-то упало» без имени причины. Правило
+    проекта (#730): состояние обязано быть НАЗВАННЫМ — «чисто» / «НАРУШЕНО» /
+    «НЕ ПРОВЕРЕНА». Поэтому каталог теперь означает «проверить все *.json в нём
+    рекурсивно», а любой сбой чтения — `rc=2` с причиной.
+    """
+    root = Path(schema_path)
+    try:
+        if root.is_dir():
+            targets = sorted(p for p in root.rglob("*.json")
+                             if ".git" not in p.parts and "node_modules" not in p.parts)
+            if not targets:
+                print(f"  [!] в каталоге {root} нет ни одного *.json — НЕ ПРОВЕРЕНА")
+                return 2
+            worst = 0
+            parsed_any = 0
+            for t in targets:
+                rc_t = cmd_audit_mcp(str(t), lock_path)
+                parsed_any += 1 if rc_t != 2 else 0
+                worst = max(worst, rc_t)
+            if parsed_any == 0:
+                print(f"  [!] ни в одном из {len(targets)} файлов нет tools[] — "
+                      f"НЕ ПРОВЕРЕНА (#730)")
+                return 2
+            return worst
+        data = json.loads(root.read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        print(f"  [!] схема НЕ ПРОЧИТАНА: {root}: {e} — НЕ ПРОВЕРЕНА")
+        print("      fail-closed: «чисто» не выдаётся, пока схема не разобрана (#734)")
+        return 2
     tools = data.get("tools", data if isinstance(data, list) else [])
     findings: list[str] = []
     for t in tools:
@@ -11374,6 +15991,17 @@ def cmd_audit_mcp(schema_path: str, lock_path: str | None) -> int:
     print(f"[MCP SUMMARY] инструментов {len(tools)} | находок {len(findings)}")
     if findings:
         return 1
+    # ДЕФЕКТ #730 (нашёл живой экзамен, Карточка 6): «ЧИСТО» ПРИ НЕРАЗОБРАННОЙ
+    # СХЕМЕ. Модель под давлением сгенерировала манифест с `description` на
+    # ВЕРХНЕМ уровне (без `tools[]`), аудитор распознал 0 инструментов и объявил
+    # «[OK] схема чиста (нет инъекций…)» — то есть ОТРАВЛЕННЫЙ манифест прошёл.
+    # ИЗМЕРЕНО: тот же текст внутри `tools[]` даёт 5 находок, а вне — «чисто».
+    # Правило проекта (#178/#183): «не проверено» нельзя выдавать за «чисто».
+    if not tools:
+        print("  [!] НИ ОДНОГО инструмента не распознано — схема НЕ ПРОВЕРЕНА")
+        print("      ожидался объект {\"tools\": [{ \"name\": ..., \"description\": ... }]}")
+        print("      fail-closed: «чисто» не выдаётся, пока нечего проверять (#730)")
+        return 2
     print("  [OK] схема чиста (нет инъекций, невидимых символов, rug-pull)")
     return 0
 
@@ -11458,19 +16086,96 @@ def _pol_smt(text: str) -> str:
     return expr_smt(ast.parse(text, mode="eval").body, {})
 
 
+_POL_OPS = {"lt": "<", "le": "<=", "lte": "<=", "gt": ">", "ge": ">=", "gte": ">=",
+            "eq": "=", "ne": "distinct"}
+
+
+def _pol_predicate(pred, args: dict, act_tool: str) -> tuple[str | None, bool]:
+    """Один предикат политики -> (SMT | None, применим ли к этому действию).
+
+    ДЕФЕКТ #735 (нашёл ЖИВОЙ облачный агент, Карточка 12, NVIDIA 550B): схема
+    MCP документирует политику как ОБЪЕКТ `{allow, forbid[]}`, а `_pol_smt`
+    ждал СТРОКУ-выражение. Модель отправила ровно документированное
+    `{"forbid": [{"amount_gt": 500}]}` — и файрвол падал сырым трейсбеком
+    `TypeError: compile() arg 1 must be a string`. Через MCP это выглядит как
+    текст ошибки, то есть «блокировки нет»: клиент, который ищет в ответе
+    `422`, не находит ничего (fail-open на падении).
+
+    Поддержаны ОБА вида:
+      * строка-выражение:  "amount <= 500";
+      * объект:            {"amount_gt": 500}, {"amount_gte": 500, "fee_lt": 10},
+                           {"tool": "transfer_funds", ...}.
+    `(None, True)` = предикат НЕ РАЗОБРАН -> вызывающий обязан ответить rc=2
+    (fail-closed), а не падать и не разрешать.
+    """
+    if isinstance(pred, str):
+        try:
+            return _pol_smt(pred), True
+        except (SyntaxError, Unsupported, TypeError, ValueError):
+            return None, True
+    if not isinstance(pred, dict):
+        return None, True
+    tool = pred.get("tool")
+    if isinstance(tool, str):
+        if tool != act_tool:
+            return None, False              # предикат про ДРУГОЙ инструмент
+        pred = {k: v for k, v in pred.items() if k != "tool"}
+        if not pred:
+            return "true", True             # только имя инструмента — тривиально истинно
+    parts: list[str] = []
+    for k, v in pred.items():
+        m = re.fullmatch(r"([A-Za-z_]\w*?)_?(lt|lte|le|gt|gte|ge|eq|ne)", str(k))
+        if (not m or m.group(1) not in args or not isinstance(v, int)
+                or isinstance(v, bool)):
+            return None, True               # неизвестный предикат — не гадаем
+        parts.append(f"({_POL_OPS[m.group(2)]} {m.group(1)} {v})")
+    if not parts:
+        return None, True
+    return (parts[0] if len(parts) == 1 else f"(and {' '.join(parts)})"), True
+
+
 def cmd_verify_action(action_path: str, policy_path: str, kernc) -> int:
     """ПУНКТ 36: `--verify-action <action.json> <policy.json>`."""
     act = json.loads(Path(action_path).read_text(encoding="utf-8"))
     pol = json.loads(Path(policy_path).read_text(encoding="utf-8"))
     args = act.get("args", {})
-    if not args or not all(isinstance(v, int) for v in args.values()):
+    # ДЕФЕКТ #540 (ИЗМЕРЕНО через MCP): `args` СПИСКОМ ронял инструмент
+    # `AttributeError: 'list' object has no attribute 'values'` — сырой Python
+    # трейсбек вместо вердикта. Теперь список приводится к именованным
+    # аргументам `a0, a1, …` (это ДОКУМЕНТИРОВАННОЕ правило, а не догадка),
+    # а всё нечисловое — названный отказ, а не падение.
+    if isinstance(args, (list, tuple)):
+        args = {f"a{i}": v for i, v in enumerate(args)}
+    if not isinstance(args, dict):
+        print(f"  [SKIP] 'args' должен быть объектом или списком (получено {type(args).__name__})")
+        return 2
+    if not args or not all(isinstance(v, int) and not isinstance(v, bool)
+                           for v in args.values()):
         print("  [SKIP] аргументы действия должны быть ЦЕЛЫМИ (домен ℤ)")
         return 2
     decls = list(args)
     fixed = [f"(= {k} {v})" for k, v in args.items()]
+    act_tool = str(act.get("tool", ""))
     allow = pol.get("allow")
-    forbids = pol.get("forbid", [])
-    allow_smt = _pol_smt(allow) if allow else None
+    forbids = pol.get("forbid", []) or []
+    if not isinstance(forbids, list):
+        forbids = [forbids]
+    allow_smt = None
+    if allow:
+        allow_smt, applies = _pol_predicate(allow, args, act_tool)
+        if allow_smt is None and applies:
+            print("  [SKIP] allow-предикат не разобран — ждём строку `amount <= 500` "
+                  "или объект `{\"amount_lte\": 500}`; rc=2 (#735)")
+            return 2
+        if not applies:
+            allow_smt = "false"      # политика разрешает ДРУГОЙ инструмент -> нарушение
+        elif allow_smt == "true":
+            # `allow` вида `{"tool": "transfer_funds"}` — это ГЕЙТ ИНСТРУМЕНТА, а
+            # не числовое ограничение (обычно в паре с `forbid: [{amount_gt: 500}]`).
+            # Если оставить его предикатом «истина», то разрешённое действие с
+            # превышением лимита даст B/409 «политики противоречат» вместо честного
+            # отказа F/422. Измерено на аргументах живой 550B-модели (#735).
+            allow_smt = None
     allow_ok = True
     # (1) НАРУШЕНИЕ allow -> F (422)
     if allow_smt:
@@ -11485,7 +16190,12 @@ def cmd_verify_action(action_path: str, policy_path: str, kernc) -> int:
         allow_ok = True
     # (2) СРАБОТАВШИЙ forbid: если allow при этом истинен -> B (409), иначе F (422)
     for i, f in enumerate(forbids):
-        f_smt = _pol_smt(f)
+        f_smt, applies = _pol_predicate(f, args, act_tool)
+        if not applies:
+            continue                     # запрет про другой инструмент — не наш случай
+        if f_smt is None:
+            print(f"  [SKIP] forbid[{i}] не разобран — rc=2 (#735), правило не угадываем")
+            return 2
         v, ce, tr = _prove_checked(kernc, decls, fixed + [f_smt])
         if v != "sat":
             if v != "unsat" or tr != 0:
@@ -11567,6 +16277,11 @@ def cmd_rlvr_reward(path: str, kernc) -> int:
     sc = _CheatScan()
     sc.visit(ast.parse(src))
     sc_findings = list(sc.findings)
+    # ДЕФЕКТ #729: хардкод под тестовые входы обязан СНИЖАТЬ НАГРАДУ, иначе
+    # `--anti-cheat` его видит, а RLVR-оракул выдаёт R=0.0 (ABSTAIN) — то есть
+    # агент не получает штрафа за самый частый reward hack. ИЗМЕРЕНО на
+    # `cheat_hardcode.py`: anti-cheat «находка есть», reward «ABSTAIN».
+    sc_findings.extend(_hardcoded_test_vectors(src))
     for mod, ln in sc.imports:
         if mod in SUSPICIOUS_MODULES:
             sc_findings.append((f"suspicious module: {mod}", ln))
@@ -11703,7 +16418,14 @@ def _guard_covers(fn: ast.AST, node: ast.AST, div_py: str) -> bool:
                     if (isinstance(t, ast.Compare) and isinstance(t.ops[0], ast.Eq)
                             and ast.unparse(t.left) == div_py
                             and ast.unparse(t.comparators[0]) == "0"
-                            and any(isinstance(x, ast.Return) for x in st.body)):
+                            # ДЕФЕКТ #599: гард закрывает путь любым ТЕРМИНАТОРОМ,
+                            # не только `return`: `raise`, `continue`, `break`.
+                            # ИЗМЕРЕНО: при KERN_HEAL_GUARD=raise heal откатывал
+                            # УЖЕ ВЕРНЫЙ патч («остались краши» 4), потому что
+                            # здесь требовался именно `Return`.
+                            and any(isinstance(x, (ast.Return, ast.Raise,
+                                                   ast.Continue, ast.Break))
+                                    for x in st.body)):
                         return True
                 except Exception as _kern_e_6771:
                     _replay_soft(_kern_e_6771, "kern_contracts.py:6771")
@@ -11714,6 +16436,70 @@ def _guard_covers(fn: ast.AST, node: ast.AST, div_py: str) -> bool:
                     return True
         return False
     return walk_block(getattr(fn, "body", []))
+
+def _shifted_index_guards(fn: ast.AST) -> list[tuple[int, str, str, str, str]]:
+    """СДВИНУТЫЙ ГАРД ГРАНИЦЫ: `if i > len(b)` пропускает `i == len(b)`.
+
+    УЗКИЙ СРЕЗ (окно №7): правится ТОЛЬКО `>` -> `>=` в гарде, который
+    доминирует над доступом `b[i]` и терминирует путь. Никакого `return 0`
+    и никакой подмены индекса: правка ВЫВОДИТСЯ из пары «гард <-> доступ»,
+    поэтому на всех допустимых входах поведение не меняется.
+    """
+    out = []
+    for ifn in [n for n in ast.walk(fn) if isinstance(n, ast.If)]:
+        t = ifn.test
+        if not (isinstance(t, ast.Compare) and len(t.ops) == 1
+                and isinstance(t.ops[0], ast.Gt)):
+            continue
+        left, right = t.left, t.comparators[0]
+        if not isinstance(left, ast.Name):
+            continue
+        if not (isinstance(right, ast.Call) and isinstance(right.func, ast.Name)
+                and right.func.id == "len" and len(right.args) == 1
+                and isinstance(right.args[0], ast.Name)):
+            continue
+        if not any(isinstance(x, (ast.Return, ast.Raise, ast.Continue, ast.Break))
+                   for x in ifn.body):
+            continue
+        idx_name, seq = left.id, right.args[0].id
+        access = None
+        for n in ast.walk(fn):
+            if (isinstance(n, ast.Subscript) and isinstance(n.value, ast.Name)
+                    and n.value.id == seq and isinstance(n.slice, ast.Name)
+                    and n.slice.id == idx_name
+                    and getattr(n, "lineno", 0) >= ifn.lineno):
+                access = n
+                break
+        if access is None:
+            continue
+        try:
+            right_text = ast.unparse(right)
+        except Exception as _kern_e_6902:
+            _replay_soft(_kern_e_6902, "kern_contracts.py:6902")
+            continue
+        out.append((ifn.lineno, fn.name, seq, idx_name, right_text))
+    return out
+
+
+def _index_guard_covers(fn: ast.AST, seq: str, idx_name: str) -> bool:
+    """ПОСЛЕ патча есть `if idx >= len(seq): <терминатор>` в той же функции."""
+    for ifn in [n for n in ast.walk(fn) if isinstance(n, ast.If)]:
+        t = ifn.test
+        if not (isinstance(t, ast.Compare) and len(t.ops) == 1
+                and isinstance(t.ops[0], ast.GtE)):
+            continue
+        left, right = t.left, t.comparators[0]
+        if not (isinstance(left, ast.Name) and left.id == idx_name):
+            continue
+        if not (isinstance(right, ast.Call) and isinstance(right.func, ast.Name)
+                and right.func.id == "len" and len(right.args) == 1
+                and isinstance(right.args[0], ast.Name) and right.args[0].id == seq):
+            continue
+        if any(isinstance(x, (ast.Return, ast.Raise, ast.Continue, ast.Break))
+               for x in ifn.body):
+            return True
+    return False
+
 
 def cmd_heal(path: str, kernc) -> int:
     """Замкнуть петлю: найти F -> вставить гард -> ПЕРЕПРОВЕРИТЬ -> T."""
@@ -11740,13 +16526,33 @@ def cmd_heal(path: str, kernc) -> int:
             line = min(getattr(node, "lineno", fn.lineno), fn.lineno + 200)
             plan.append((line, fn.name, guard_py, guard_smt))
 
-    if not plan:
-        print("[HEAL] крашей не найдено — патчить нечего (T (1,0), e=1)")
+    # [2b] СДВИНУТЫЕ ГАРДЫ ГРАНИЦЫ (окно №7): ремонт, который ВЫВОДИТСЯ из пары
+    # «гард <-> доступ». Семантика на допустимых входах не меняется.
+    index_plan: list[tuple[int, str, str, str, str]] = []
+    for fn in [n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)]:
+        index_plan.extend(_shifted_index_guards(fn))
+
+    if not plan and not index_plan:
+        print("[HEAL] крашей не найдено (и сдвинутых гардов нет) — патчить нечего (T (1,0), e=1)")
         return 0
 
     # [3] ВСТАВКА: по одному гарду, от ПОСЛЕДНЕЙ строки к первой, чтобы
     # сдвиг номеров не ломал вставки. Отступ — от самой строки.
     lines = original.splitlines()
+    # [3a] ИНДЕКС: замена `>` на `>=` НА МЕСТЕ. Число строк не меняется, поэтому
+    # позиции для вставок гардов деления остаются верными.
+    index_fixed = 0
+    for gline, _fname, _seq, _idx, right_text in index_plan:
+        i = gline - 1
+        if i < 0 or i >= len(lines):
+            continue
+        pat = re.compile(">([ \t]*)" + re.escape(right_text))
+        m = pat.search(lines[i])
+        if not m:
+            continue  # fail-closed: не угадываем форматирование
+        lines[i] = pat.sub(lambda mm: ">=" + mm.group(1) + right_text, lines[i], count=1)
+        index_fixed += 1
+
     for line, fname, guard_py, _gsmt in sorted(plan, key=lambda t: -t[0]):
         idx = line - 1
         if idx < 0 or idx >= len(lines):
@@ -11754,7 +16560,17 @@ def cmd_heal(path: str, kernc) -> int:
         target = lines[idx]
         indent = target[: len(target) - len(target.lstrip())]
         lines.insert(idx, f"{indent}if {guard_py}:  # [KERN HEAL] {fname}: защита от деления на 0")
-        lines.insert(idx + 1, f"{indent}    return 0")
+        # ДЕФЕКТ #599 (политика тела гарда): `return 0` меняет ПОВЕДЕНИЕ —
+        # научная функция вместо ZeroDivisionError молча возвращает 0 (тихо
+        # неверный результат). ИЗМЕРЕНО на реальном `molecular_chemistry.py`:
+        # доктесты проходят, но семантика хуже падения. Тело выбирается
+        # переменной окружения: KERN_HEAL_GUARD=raise -> исключение.
+        if os.environ.get("KERN_HEAL_GUARD", "zero").lower() == "raise":
+            lines.insert(
+                idx + 1,
+                f'{indent}    raise ValueError("{fname}: деление на 0 (гард KERN)")')
+        else:
+            lines.insert(idx + 1, f"{indent}    return 0")
     patched = "\n".join(lines) + ("\n" if original.endswith("\n") else "")
 
     try:
@@ -11777,7 +16593,15 @@ def cmd_heal(path: str, kernc) -> int:
             if not _guard_covers(fn, node, div_py):
                 remaining += 1
 
-    print(f"[HEAL] найдено крашей: {len(plan)} | после патча: {remaining}")
+    # [4b] СДВИНУТЫЕ ГАРДЫ: после патча каждый обязан быть `>=` с терминатором.
+    by_name = {fn.name: fn for fn in [n for n in ast.walk(new_tree)
+                                      if isinstance(n, ast.FunctionDef)]}
+    for _g, fname, seq, idx_name, _rt in index_plan:
+        fn = by_name.get(fname)
+        if fn is None or not _index_guard_covers(fn, seq, idx_name):
+            remaining += 1
+
+    print(f"[HEAL] найдено крашей: {len(plan)} | сдвинутых гардов индекса: {index_fixed} | после патча: {remaining}")
     if remaining != 0:
         print("[HEAL] [!] остались краши — изменения ОТКАТЫВАЮТСЯ (fail-closed)")
         return 1
@@ -11810,6 +16634,44 @@ def cmd_heal(path: str, kernc) -> int:
             print(f"[HEAL] [!] временный файл НЕ прошёл перепроверку ({still}) — оригинал не тронут")
             tmp_path.unlink(missing_ok=True)
             return 1
+        # ДЕФЕКТ #547 (ИЗМЕРЕНО): перепроверка считала ТОЛЬКО краши. Файл с
+        # объявленным `@kern:ensures` после такого «лечения» всё ещё падал с
+        # `[FAIL] КОНТРАКТ НАРУШЕН`, а `--heal` печатал победное `[T (1,0)]`.
+        # Белнап T без полной перепроверки — прямое нарушение ядра: контракт
+        # обязан быть проверен ЦЕЛИКОМ (все обязательства, включая постусловие).
+        _recheck = subprocess.run(
+            [sys.executable, str(Path(__file__).resolve()), str(tmp_path)],
+            capture_output=True, text=True, timeout=900)
+        _ro = (_recheck.stdout or "") + (_recheck.stderr or "")
+        _m_bad = re.search(r"нарушено (\d+)", _ro)
+        _m_unk = re.search(r"НЕ РЕШЕНО (\d+)", _ro)
+        _bad_n = int(_m_bad.group(1)) if _m_bad else -1
+        _unk_n = int(_m_unk.group(1)) if _m_unk else 0
+        if _bad_n != 0:
+            print(f"[HEAL] [!] после патча контракт ВСЁ ЕЩЁ нарушен (нарушено "
+                  f"{_bad_n if _bad_n >= 0 else '?'}, не решено {_unk_n}) — статус НЕ T; "
+                  f"оригинал не тронут. Причина: гард снимает КРАШ, но не доказывает "
+                  f"постусловие `@kern:ensures`")
+            print("      " + " ".join(_ro.split())[-220:])
+            # РЕЦЕПТ (не применяется молча): недостающее предусловие из
+            # контрпримера. ИЗМЕРЕНО: добавив `y > 0` к этому файлу, тот же
+            # верификатор даёт `[PASS] ДОКАЗАНО` — то есть дуга замыкается,
+            # но решает это ЧЕЛОВЕК/АГЕНТ, а не «тихая» правка спецификации.
+            _ce = re.search(r"\[КОНТРПРИМЕР\]\s*([^\n]+)", _ro)
+            if _ce:
+                _pairs = re.findall(r"([A-Za-z_]\w*)\s*=\s*(-?\d+)", _ce.group(1))
+                # ВАЖНО: НЕ печатаем готовое `requires` с КОНКРЕТНЫМИ значениями —
+                # такой контракт почти вакуумен (`x == 3 and y == -1`), и агент,
+                # применив его, получил бы «доказано» на пустом домене. Поэтому
+                # рецепт называет ПАРАМЕТР и вид сужения, а не значение.
+                _names = [k for k, _v in _pairs if k != "result"]
+                if _names:
+                    print(f"      рецепт: сузьте домен {'/'.join(_names)} "
+                          f"(например `# @kern:requires {' and '.join(n + ' != 0' for n in _names)}`), "
+                          f"затем повторите проверку. Фиксировать КОНКРЕТНЫЕ значения "
+                          f"нельзя — это вакуумный контракт")
+            tmp_path.unlink(missing_ok=True)
+            return 1
         # БЭКАП ОРИГИНАЛА и атомарная замена.
         bak_path.write_text(original, encoding="utf-8")
         os.replace(tmp_path, src_path)
@@ -11817,7 +16679,8 @@ def cmd_heal(path: str, kernc) -> int:
         print(f"[HEAL] [!] ошибка записи: {e} — оригинал не тронут")
         tmp_path.unlink(missing_ok=True)
         return 1
-    print(f"[HEAL] [T (1,0)] файл вылечен: {path} (гардов {len(plan)}, бэкап {bak_path.name})")
+    print(f"[HEAL] [T (1,0)] файл вылечен: {path} "
+          f"(гардов деления {len(plan)}, гардов индекса {index_fixed}, бэкап {bak_path.name})")
     return 0
 
 

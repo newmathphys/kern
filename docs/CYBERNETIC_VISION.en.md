@@ -1,6 +1,6 @@
 # KERN: a cybernetic loop with machine evidence
 
-> **Facts (EN/RU, synced by `make sync`):** core <!-- fact:core_tests -->460 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->491 · CHECK <!-- fact:check_targets -->201 · cases <!-- fact:canfail_cases -->246 · anchors <!-- fact:anchors -->205 · registry <!-- fact:registry_targets -->273 · META <!-- fact:meta_targets -->54 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff.
+> **Facts (EN/RU, synced by `make sync`):** core <!-- fact:core_tests -->606 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->637 · CHECK <!-- fact:check_targets -->228 · cases <!-- fact:canfail_cases -->275 · anchors <!-- fact:anchors -->228 · registry <!-- fact:registry_targets -->319 · META <!-- fact:meta_targets -->68 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff.
 
 > This document describes **only what exists in the code**. Every claim comes with a
 > file you can open and a number you can re-check with a command. No invented
@@ -81,7 +81,9 @@ Understanding comes from **being able to turn the knobs**. That is why KERN has:
 
 * `--html` — a self-contained "Explorable Proof Canvas": input sliders, branch
   re-computation, the B₄ square, a function passport (0 external CDNs);
-* `docs/kernc.wasm` — the **real core** (85 KB, 5 exports) right in the browser, no
+* `docs/kernc.wasm` — the **real core** (121 486 B = 7 exports: `belnap_join`,
+  `belnap_allow`, `lia_unsat2`, `verify_proof`, `admission_valid`, `input_ptr`,
+  `input_cap`) right in the browser, no
   server: `JOIN_K`, Hamming check, Fourier–Motzkin and `verifyProof`.
 
 ## 6. Sovereignty and reproducibility
@@ -92,7 +94,7 @@ rebuild and verify. KERN's practice:
 * a static 6 MB binary `kernc` (musl), sha256 in `SHA256SUMS`;
 * a SLSA attestation **signed with Ed25519** (`kern.intoto.sig`, verified by
   `tools/slsa_provenance.py --check`);
-* **1597 mutants: 1597/1597 killed (100.0 %)** over all 21 files with no sampling;
+* **1814 mutants: 1817 sites in pool (snapshot: 1814/1814 killed = 100.0 %)** over all 21 files with no sampling;
   the canonical gate (40 sites) yields the same verdicts;
 * release reproducibility: `make artifact-check` compares README, the local build and the
   uploaded asset.

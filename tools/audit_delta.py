@@ -182,8 +182,20 @@ try:
 except (ImportError, OSError) as _e_qb:      # названный пропуск, а не тишина
     _QB = None
     _QB_OK = False
-    print(f"[i] audit-delta: движок `quixbugs_check` недоступен ({_e_qb}) — "
-          f"поведенческая дельта пойдёт сеточной пробой", file=sys.stderr)
+    if FROZEN:
+        # ДЕФЕКТ #516 (ИЗМЕРЕНО на опубликованном архиве v2.8.2): здесь стояло
+        # «поведенческая дельта пойдёт СЕТОЧНОЙ ПРОБОЙ». В упакованном бинаре
+        # сеточной пробы НЕТ (это отдельный `.py`, `_live_probe` возвращает
+        # None) — то есть сообщение обещало слой, которого не существует, ровно
+        # класс #370. Работает Z3-слой (`--diff-equiv` через сам бинарь), и
+        # именно он назван.
+        print("[i] audit-delta: живой слой и сеточная проба НЕДОСТУПНЫ в упакованном "
+              "бинаре (нет отдельного `.py`) — работает Z3-слой `--diff-equiv` "
+              "(измерено: DIVERGED с контрпримером). Это НАЗВАННЫЙ пропуск, "
+              "а не «поведение то же»", file=sys.stderr)
+    else:
+        print(f"[i] audit-delta: движок `quixbugs_check` недоступен ({_e_qb}) — "
+              f"поведенческая дельта пойдёт сеточной пробой", file=sys.stderr)
 
 
 def _engine_divergence(old: Path, new: Path) -> str | None:
@@ -261,6 +273,13 @@ def semantic_delta(base_dir: str, head_dir: str, limit: int = SEMA_LIMIT,
     # которого не было (ровно класс #499, ради устранения которого писан #407).
     # Теперь отказ инструмента — это ОТКАЗ (rc=2 с названной причиной).
     tool_errors: list[dict] = []
+    # ДЕФЕКТ #518 (НАЙДЕНО T5 на РЕАЛЬНОМ PR redis `0e618fa`, fix NULL deref).
+    # `--diff-equiv` возвращает rc=2 И когда инструмент сломан, И когда он честно
+    # НЕ РЕШИЛ (`[UNKNOWN]`, Belnap N — например, тело с циклом). После #513 оба
+    # случая стали «сравнение не выполнено», то есть ЧЕСТНЫЙ N выдавался за отказ.
+    # Различаем по сводке самого `--diff-equiv`: `ошибок инструмента K` против
+    # `недоказуемых M`.
+    undecided: list[dict] = []
     for bb, hb, rel in pairs:
         # СЛОЙ 1 — ЖИВОЙ вызов (только Python: для C-like запуск требует сборки,
         # и это уже не «дельта аудита», а отдельная задача).
@@ -290,14 +309,25 @@ def semantic_delta(base_dir: str, head_dir: str, limit: int = SEMA_LIMIT,
             diverged.append({"file": rel, "detail": ln.strip() + (" " + cex if cex else "")})
         if found:
             continue
-        # Нет вердикта И ненулевой код (или явный `[TOOL_ERROR]`) — это НЕ «эквивалентно».
-        if rc != 0 or "[TOOL_ERROR]" in out:
+        # Нет вердикта: различаем ОТКАЗ ИНСТРУМЕНТА и честное «НЕ РЕШЕНО» (#518).
+        n_err = re.search(r"ошибок инструмента (\d+)", out)
+        n_unk = re.search(r"недоказуемых (\d+)", out)
+        err_cnt = int(n_err.group(1)) if n_err else 0
+        unk_cnt = int(n_unk.group(1)) if n_unk else 0
+        if err_cnt or ("[TOOL_ERROR]" in out) or (rc != 0 and not n_unk):
             why = next((x.strip() for x in lines if "[TOOL_ERROR]" in x), "")
             tool_errors.append({"file": rel, "rc": rc,
                                 "detail": why or f"исполнитель вернул код {rc} без вердикта"})
+        elif unk_cnt:
+            # НЕ «эквивалентно» и НЕ «сломалось»: решатель не определился (N).
+            undecided.append({"file": rel,
+                              "detail": f"[UNKNOWN] решатель не определился "
+                                        f"(недоказуемых {unk_cnt}) — это Belnap N, "
+                                        f"а НЕ «поведение то же»"})
     return {"changed_files": changed_total, "compared": len(pairs),
             "skipped_by_limit": max(0, changed_total - len(pairs)),
-            "diverged": diverged, "tool_errors": tool_errors}
+            "diverged": diverged, "tool_errors": tool_errors,
+            "undecided": undecided}
 
 def _selftest() -> int:
     """Три направления на фикстурах: регресс / исправление / тот же вход.
@@ -395,8 +425,59 @@ def _selftest() -> int:
               f"ошибок инструмента {len(sd3['tool_errors'])}, "
               f"расхождений {len(sd3['diverged'])}")
 
+    # #517: ОТСУТСТВУЮЩИЙ ВХОД — ОТКАЗ, А НЕ «ЭКВИВАЛЕНТНО». Двусторонне:
+    # несуществующий путь обязан дать отказ, а настоящие каталоги — пройти.
+    # ИЗМЕРЕНО ДО правки: `--delta /nope_base /nope_head` печатал
+    # «изменившихся файлов 0» и «НЕ разошлось» с rc=0 (класс #499).
+    check("#517: несуществующий вход — ОТКАЗ rc=2, а не «расхождений нет»",
+          _validate_dirs("/nope_base_517", "/nope_head_517") == 2, "rc=2")
+    check("#517: файл вместо каталога — тоже ОТКАЗ rc=2",
+          _validate_dirs("tools/audit_delta.py", "tools/audit_delta.py") == 2, "rc=2")
+    check("#517: настоящие каталоги валидацию проходят (не глушим лишнего)",
+          _validate_dirs(clean, buggy) == 0, "rc=0")
+
+    # #518: «НЕ РЕШЕНО» (Belnap N) — не то же, что «ОТКАЗ ИНСТРУМЕНТА».
+    # ИЗМЕРЕНО на РЕАЛЬНОМ PR redis (0e618fa, fix NULL deref в src/ae.c):
+    # `--diff-equiv` честно отвечал [UNKNOWN] (тело с циклом), а `--delta` после
+    # #513 объявлял это отказом инструмента. Различаем по сводке исполнителя.
+    def _classify(text: str) -> tuple[int, int]:
+        e = re.search(r"ошибок инструмента (\d+)", text)
+        u = re.search(r"недоказуемых (\d+)", text)
+        return (int(e.group(1)) if e else 0, int(u.group(1)) if u else 0)
+
+    check("#518: [UNKNOWN] считается N, а не отказом инструмента",
+          _classify("ИТОГО: эквивалентных 0 | разошедшихся 0 | недоказуемых 1 | "
+                    "ошибок инструмента 0 | всего 1") == (0, 1), "err=0, unk=1")
+    check("#518: реальный отказ инструмента по-прежнему отказ",
+          _classify("ИТОГО: эквивалентных 0 | разошедшихся 0 | недоказуемых 0 | "
+                    "ошибок инструмента 1 | всего 1") == (1, 0), "err=1, unk=0")
+
     print(f"[{'FAIL' if fails else 'OK'}] audit-delta selftest: провалов {fails}")
     return 1 if fails else 0
+
+
+def _validate_dirs(base_dir: str, head_dir: str) -> int:
+    """BASE и HEAD обязаны быть СУЩЕСТВУЮЩИМИ каталогами (дефект #517).
+
+    ИЗМЕРЕНО на апплаенсе: `--delta /nope_base /nope_head` печатал
+    «поведенческая дельта: изменившихся файлов 0» и «поведение НЕ разошлось» с
+    **rc=0**. То же на файлах вместо каталогов. Это класс #370/#499: отчёт
+    утверждает «расхождений нет» там, где сравнения НЕ БЫЛО. Сравнивать нечего —
+    значит это ОТКАЗ, а не вердикт.
+    """
+    for label, d in (("BASE", base_dir), ("HEAD", head_dir)):
+        p = Path(d).expanduser()
+        if not p.exists():
+            print(f"[!] audit-delta: {label}={d!r} — путь НЕ СУЩЕСТВУЕТ. "
+                  f"Дельта считается по двум каталогам; «расхождений нет» здесь "
+                  f"было бы ложью (класс #499).", file=sys.stderr)
+            return 2
+        if not p.is_dir():
+            print(f"[!] audit-delta: {label}={d!r} — это НЕ каталог "
+                  f"(файл?). Дельта сравнивает ДЕРЕВЬЯ, а не отдельные файлы "
+                  f"(для пары файлов есть `--diff-equiv`).", file=sys.stderr)
+            return 2
+    return 0
 
 
 def main() -> int:
@@ -407,22 +488,85 @@ def main() -> int:
     block_div = "--block-on-diverged" in args      # опционально: блокировать ЛЮБОЕ изменение поведения
     no_sema = "--no-semantic" in args               # быстрый режим: только рентген
     live = "--live" in args                       # ИСПОЛНЯТЬ чужой код (opt-in)
+    # #497: SARIF 2.1.0 для GitHub Code Scanning. Раньше флаг принимался, а файл
+    # НЕ создавался — обещание убрали из `action.yml`. Теперь создаётся.
+    sarif_path: str | None = None
+    if "--sarif" in args:
+        i = args.index("--sarif")
+        if i + 1 >= len(args):
+            print("[!] --sarif требует путь к файлу: --sarif out.sarif")
+            return 2
+        sarif_path = args[i + 1]
+        args = args[:i] + args[i + 2:]
+    # #516/T3: В АВТОНОМНОМ БИНАРЕ `--live` ФИЗИЧЕСКИ НЕВОЗМОЖЕН, и это надо
+    # сказать ЯВНО ИМЕННО ТОГДА, когда его попросили. Молчаливое превращение
+    # «просил живой вызов» в «сравнили только формулами» — это класс #370.
+    if live and FROZEN:
+        print("[i] --live: в АВТОНОМНОМ апплаенсе динамическое исполнение чужого кода "
+              "недоступно (изоляция `_MEIPASS`, отдельного `.py` для пробы нет). "
+              "Работает математический Z3-слой `--diff-equiv`. Это НАЗВАННЫЙ пропуск, "
+              "а не «поведение то же»: слои разные, и это видно в отчёте.",
+              file=sys.stderr)
     args = [a for a in args if a not in ("--json", "--block-on-diverged", "--no-semantic", "--live")]
     if len(args) != 2:
         print("использование: audit_delta.py <BASE_DIR> <HEAD_DIR> "
-              "[--json] [--no-semantic] [--live] [--block-on-diverged]")
+              "[--json] [--no-semantic] [--live] [--block-on-diverged] [--sarif OUT.sarif]")
         return 2
     base_dir, head_dir = args
-    d = delta(audit_json(base_dir), audit_json(head_dir))
+    # #517: СНАЧАЛА проверить входы, потом сравнивать. Иначе несуществующий путь
+    # даёт «расхождений нет» с rc=0 — молчаливый зелёный на пустом месте.
+    bad_input = _validate_dirs(base_dir, head_dir)
+    if bad_input:
+        return bad_input
+    _base_doc = audit_json(base_dir)
+    _head_doc = audit_json(head_dir)
+    d = delta(_base_doc, _head_doc)
     # #508: ПОВЕДЕНЧЕСКАЯ половина. `--xray` не видит логических багов
     # (`a + b` вместо `a - b` не падает), а `--diff-equiv` на тех же 40 парах
     # QuixBugs даёт DIVERGED 40/40 (ИЗМЕРЕНО). Без этого дельта врала «изменений нет».
     sema = {"changed_files": 0, "compared": 0, "skipped_by_limit": 0,
-            "diverged": [], "tool_errors": []}
+            "diverged": [], "tool_errors": [], "undecided": []}
     if not no_sema:
         sema = semantic_delta(base_dir, head_dir, live=live)
     d["semantic"] = sema
     d["semantic_live"] = live
+    # #516/T3: в отчёте должно быть видно, ПРИМЕНИЛСЯ ли живой слой на самом деле.
+    # Иначе `"semantic_live": true` в JSON — это обещание, а не факт.
+    d["semantic_live_applied"] = bool(live and not FROZEN)
+
+    # #497: SARIF — только НОВЫЕ находки этого PR (+ поведенческие расхождения).
+    # Номера строк берём из head-ABI («строка 12»), а не выдумываем: GitHub вешает
+    # аннотацию ровно на строку.
+    if sarif_path:
+        try:
+            import kern_contracts as _kc          # noqa: PLC0415
+        except ImportError:                        # в замороженном бинаре — вшит
+            _kc = None                              # type: ignore[assignment]
+        if _kc is None:
+            print("[!] SARIF: модуль kern_contracts недоступен — файл НЕ создан", file=sys.stderr)
+            return 2
+        _root = str(_head_doc.get("audit_target", ""))
+        _by_key = {key_of(f, _root): f for f in _head_doc.get("findings", [])}
+        _viol: list[dict] = []
+        for _k in d["new_findings"]:
+            _f = _by_key.get(tuple(_k))
+            if _f is not None:
+                _viol.extend(_kc.xray_findings_to_violations([_f], _root))
+        for _dv in (sema.get("diverged") or []):
+            _viol.append({"rule": "KERN009", "file": str(_dv.get("file", "")),
+                          "line": 1,
+                          "message": f"[DIVERGED] {_dv.get('func', '')}: {str(_dv.get('why', ''))[:400]}"})
+        # ПЕЧАТЬ SARIF-УВЕДОМЛЕНИЯ — В stderr: в режиме `--json` stdout обязан
+        # содержать РОВНО один JSON-документ (иначе потребитель (``action.yml``
+        # пишет `--json` в файл) получает «JSON + строка» и падает на разборе —
+        # измерено гейтом: `results 1 != новых находок None`).
+        _so = sys.stdout
+        try:
+            sys.stdout = sys.stderr
+            _kc.write_sarif(sarif_path, _viol)
+        finally:
+            sys.stdout = _so
+
 
     if as_json:
         print(json.dumps(d, ensure_ascii=False, indent=2))
@@ -471,18 +615,45 @@ def main() -> int:
                   f"{len(sema['tool_errors'])} файл(ов) — это НЕ «поведение то же»:")
             for x in sema["tool_errors"][:10]:
                 print(f"    ! {x['file']}: rc={x['rc']} {x['detail']}")
+        elif sema["undecided"]:
+            # #518: честное «не решено» (Belnap N) — НЕ эквивалентно и НЕ отказ.
+            print(f"  НЕ РЕШЕНО (Belnap N) для {len(sema['undecided'])} файл(ов) — "
+                  f"это НЕ «поведение то же»:")
+            for x in sema["undecided"][:10]:
+                print(f"    ? {x['file']}: {x['detail']}")
         else:
             print("  поведение общих изменившихся файлов НЕ разошлось")
     # #513: ОТКАЗ ИНСТРУМЕНТА = ОТКАЗ ГЕЙТА. Измерено на опубликованном архиве:
     # упакованный `kernc` падал по SIGILL, `--diff-equiv` печатал `[TOOL_ERROR]`,
     # а `--delta` возвращал rc=0. Тихий зелёный здесь дороже красного.
+    # ИЗМЕРЕНО 2026-12-02 на ОПУБЛИКОВАННОМ архиве v2.8.26: в упакованном апплаенсе
+    # поведенческого слоя нет, поэтому `tool_errors` непуст на ЛЮБОМ изменённом
+    # `.py`, и `--delta` возвращал rc=2 ДАЖЕ НА ЧИСТОЙ ПРАВКЕ (добавлен комментарий,
+    # находок 0). Для GitHub Action это означало: красный на каждом PR — гейт
+    # формально честный, практически неприменимый.
+    #
+    # Правильная семантика (#499 не нарушается): вопрос гейта — «внесло ли изменение
+    # НОВУЮ находку». Если да — rc=1, и это окончательный ответ, независимо от слоёв.
+    # Если находок нет, а поведенческий слой недоступен — это НАЗВАННЫЙ пропуск
+    # (stderr + флаг `semantic_incomplete` в JSON), а не «поведение то же» и не
+    # красный вердикт. Красным он становится только по прямой просьбе —
+    # `--block-on-diverged`: тогда недоступность слоя блокирует, потому что её
+    # именно и спрашивали.
     if sema["tool_errors"]:
         print(f"[!] audit-delta: сравнение не выполнено для "
               f"{len(sema['tool_errors'])} файл(ов) — «расхождений нет» утверждать НЕЛЬЗЯ "
               f"(класс #499). Причина в первой строке выше.", file=sys.stderr)
-        return 2
+    d["semantic_incomplete"] = bool(sema["tool_errors"] or sema["undecided"])
     blocked = bool(d["new_findings"]) or (block_div and bool(sema["diverged"]))
-    return 1 if blocked else 0
+    if blocked:
+        return 1
+    if sema["tool_errors"] and block_div:
+        return 2          # слой спросили прямо -> его отсутствие блокирует
+    if sema["tool_errors"]:
+        print("[i] audit-delta: новых находок НЕТ; поведенческий слой недоступен "
+              "(semantic_incomplete=true) — это пропуск, а НЕ «поведение то же»",
+              file=sys.stderr)
+    return 0
 
 
 if __name__ == "__main__":

@@ -6,7 +6,7 @@ const std = @import("std");
 /// ЕДИНЫЙ ИСТОЧНИК ВЕРСИИ. ДЕФЕКТ #97: строка версии была
 /// продублирована в `--version` и в баннере `usage`, и баннер
 /// отстал (печатал v1.3 при версии v2.3.0). Теперь одна константа.
-pub const KERN_VERSION = "v2.8.2";
+pub const KERN_VERSION = "v2.9.0";
 const engine = @import("engine.zig");
 const parser = @import("parser.zig");
 const validate = @import("validate.zig");
@@ -66,10 +66,64 @@ pub fn main(init: std.process.Init) !void {
         return;
     }
 
-    // Ф2: граф исходников — ЕДИНЫЙ источник для витрины (Эго-Линза, фильтры).
+    // МОСТ Lean <-> Zig (реальный refinement для компонента с КОНЕЧНЫМ доменом).
+    //
+    // ЗАЧЕМ. До этого теоремы Lean 4 и код Zig жили отдельно: Lean доказывал
+    // законы решётки B₄ (`joinK_comm/assoc/idem`, `contradiction_isolation`), а
+    // Zig реализовывал её сам — и связи «это ОДНА И ТА ЖЕ функция» не было.
+    // Для конечного домена (4×4=16 пар) связь закрывается ПОЛНОСТЬЮ: таблица,
+    // посчитанная Lean-определением, сверяется побайтово с таблицей, посчитанной
+    // ЯДРОМ. Совпадение на ВСЕХ входах = доказательство равенства функций, а не
+    // «сверка на примерах». Гейт: `make lean-zig-bridge`.
+    if (std.mem.eql(u8, cmd, "belnap-table")) {
+        const eq2 = @import("core");
+        const vals = [_]eq2.Eq2{ .N, .T, .F, .B };
+        var buf = compat.BufWriter.init(alloc);
+        defer buf.deinit();
+        const w = buf.writer();
+        for (vals) |a| {
+            for (vals) |b| {
+                w.print("joinK|{s}|{s}|{s}\n", .{ a.symbol(), b.symbol(), a.joinK(b).symbol() }) catch {};
+            }
+        }
+        for (vals) |a| {
+            for (vals) |b| {
+                w.print("meetK|{s}|{s}|{s}\n", .{ a.symbol(), b.symbol(), a.meetK(b).symbol() }) catch {};
+            }
+        }
+        for (vals) |a| {
+            w.print("notB|{s}|{s}\n", .{ a.symbol(), eq2.notB(a).symbol() }) catch {};
+        }
+        for (vals) |a| {
+            w.print("conflate|{s}|{s}\n", .{ a.symbol(), eq2.conflate(a).symbol() }) catch {};
+        }
+        try std.Io.File.stdout().writeStreamingAll(compat.io(), buf.items());
+        return;
+    }
+
+
     // Python-сканер остаётся только сторожем паритета (`make graph-check`).
     if (std.mem.eql(u8, cmd, "graph")) {
-        const root = flagValue(args, "--root") orelse "src";
+        // ДЕФЕКТ #545 (ИЗМЕРЕНО): позиционный аргумент ИГНОРИРОВАЛСЯ —
+        // `kernx graph /tmp/nokern` печатал граф РЕПОЗИТОРИЯ KERN (`root: src`)
+        // и возвращал rc=0. Молчаливый успех на несуществующем входе — класс
+        // #498b/#505. Теперь: позиционный аргумент = корень; нет каталога ->
+        // названный отказ rc=2.
+        const positional: ?[]const u8 = blk: {
+            if (args.len >= 3 and args[2].len > 0 and args[2][0] != '-') break :blk args[2];
+            break :blk null;
+        };
+        const root = flagValue(args, "--root") orelse (positional orelse "src");
+        {
+            var d = std.Io.Dir.cwd().openDir(compat.io(), root, .{}) catch {
+                std.debug.print(
+                    "[!] graph: {s} — FileNotFound (укажите существующий каталог)\n",
+                    .{root},
+                );
+                std.process.exit(2);
+            };
+            d.close(compat.io());
+        }
         // ДЕФЕКТ #310: `--external` материализует цели `@import` за границей
         // сканирования как узлы (`"external": true`). Без флага они только
         // считаются (`edges_external`), и «0 рёбер» больше не выглядит как

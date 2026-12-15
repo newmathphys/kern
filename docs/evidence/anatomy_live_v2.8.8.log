@@ -1,0 +1,158 @@
+АНАТОМИЯ KERN — живой стенд: 4 шага на каждом случае
+срез: /home/mrbritneyxxx/Рабочий стол/kern
+временные файлы: /tmp/anatomy_gqxwn9hg
+==============================================================================
+СЛУЧАЙ 1. TheAlgorithms/C :: maths/prime_sieve.c — границы буфера
+
+ШАГ 1 — вход (реальный код, строки 21-27):
+    void prime(int *p)
+    {
+    	for(long long int i=3;i<=MAX_SIZE;i+=2) { p[i]=1; }
+    	for(long long int i=3;i<=MAX_SIZE;i+=2)
+    	{
+    		if(p[i]==1) {
+    		    for(long long int j=i*i;j<=MAX_SIZE;j+=i) {
+
+ШАГ 3 — ВЗЛОМ [F]: живой AddressSanitizer на реальной функции
+    ==388872==ERROR: AddressSanitizer: heap-buffer-overflow on address 0x7bf6d05ff100 at pc 0x55c83ff1e46f bp 0x7ffd68ef70
+    WRITE of size 4 at 0x7bf6d05ff100 thread T0
+    0x7bf6d05ff100 is located 0 bytes after 4000000-byte region [0x7bf6d022e800,0x7bf6d05ff100)
+
+ШАГ 4 — ДОКАЗАТЕЛЬСТВО [T]: исправленный закон (`i < limit`)
+    живой прогон исправленной версии: rc=1, сообщений ASan нет = выхода за буфер нет
+    хвост вывода: SUMMARY: AddressSanitizer: 4000000 byte(s) leaked in 1 allocation(s).
+
+==============================================================================
+СЛУЧАЙ 2. Ошибка середины: (l+r)/2 против l+(r-l)/2 (закон 0<=l<=r)
+
+ШАГ 1 — два варианта кода:
+    A: int mid = (l + r) / 2;        // классический баг
+    B: int mid = l + (r - l) / 2;    // безопасная форма
+
+ШАГ 3 — ВЗЛОМ [F]: живой UBSan при l = r = 1073741824
+    вариант A: ПАДЕНИЕ — /tmp/anatomy_gqxwn9hg/mid_a.c:2:35: runtime error: signed integer overflow: 1073741824 + 107
+    вариант B: чисто
+
+ШАГ 2 — математика: уравнение, которое строит KERN (.smt2):
+    (set-logic ALL)
+    (declare-const low Int)
+    (declare-const high Int)
+    (declare-const result Int)
+    (assert (and (<= 0 low) (<= low high)))
+    (assert (= result (+ low (div (- high low) 2))))
+    (assert (not (and (<= low result) (<= result high))))
+    (check-sat)
+
+ШАГ 4 — ДОКАЗАТЕЛЬСТВО [T]: вердикт KERN и пруф-чекера kernc
+    [PASS] midpoint: ДОКАЗАНО
+    ИТОГО: доказано 1 | T_advisory 0 | нарушено 0 (из них безопасность: 0) | НЕ РЕШЕНО 0 | ЛОЖНЫХ ТРЕВОГ 0 | ВАКУУМНЫХ 0 |
+    ВЕРДИКТ  : ДОКАЗАНО (допущено)
+      [ПРУФ-ЧЕКЕР] шагов 58 | посылок 3/4 | mp 8 | резолюция 3 | Фаркаш 0 | rewrite(лин.) 9 | eq(refl/symm/trans) 4 | bool
+      [PROOF PARTIAL] steps: 58 | premises bound: 3/4 | mp: 8 | rewrite (linear): 9 | farkas: 0 | НЕ ПОДТВЕРЖДЕНО: доверен
+
+==============================================================================
+СЛУЧАЙ 3. tidwall/hashmap.c :: XXH_rotl64 — домен сдвига (1..63)
+
+ШАГ 1 — вход (реальный код):
+    static uint64_t XXH_rotl64(uint64_t x, int r) {
+        return (x << r) | (x >> (64 - r));
+    }
+    все вызовы в файле: r = 31, 1, 27 -> домен r ∈ [1, 63]
+
+ШАГ 3 — ВЗЛОМ [F]: живой UBSan при r = 0 (закон домена нарушен)
+    /tmp/anatomy_gqxwn9hg/rot.c:3:68: runtime error: shift exponent 64 is too large for 64-bit type 'long unsigned int'
+
+ШАГ 4 — ДОКАЗАТЕЛЬСТВО [T]: почему на реальном файле тревоги нет
+    упоминаний XXH_rotl64 в выводе: 0 (0 = закон мест вызова соблюдён)
+
+==============================================================================
+СЛУЧАЙ 4. TigerBeetle :: div_ceil.zig — нативный `kernc verify-zig`
+
+ШАГ 1 — вход: контракты на РЕАЛЬНУЮ функцию TigerBeetle stdx.div_ceil
+    /// @kern:requires numerator >= 0 and denominator > 0
+    /// @kern:ensures  result == (numerator + denominator - 1) / denominator
+    pub fn divCeil(numerator: i32, denominator: i32) i32
+    // + КОНТРОЛЬ: divCeilBuggy (забыт вычет единицы)
+
+ШАГ 4 — ДОКАЗАТЕЛЬСТВО [T] / ОПРОВЕРЖЕНИЕ [F] (Python не вызывался):
+    === KERN verify-zig: НАТИВНЫЙ ФРОНТЕНД `std.zig.Ast` (Python не вызывался) ===
+      [PASS] ДОКАЗАНО divCeil | обязательств 4 | обязательства безопасности и постусловие выполнены
+      [FAIL] КОНТРАКТ НАРУШЕН divCeilBuggy | обязательств 3 | overflow: переполнение i32: (+ (div numerator denominator) 1
+    ИТОГ: доказано 1 | нарушено 1 | пропущено 0
+
+==============================================================================
+СЛУЧАЙ 5. TheAlgorithms/Python :: инварианты циклов, вложенность, отказ
+
+    вложенный цикл (двухуровневая индукция) (sieve_real.py):
+      [PASS] sieve_first_block: PROVEN (invariant & termination verified)
+
+    нарушение внешнего инварианта (nested_annot_bad.py):
+      [FAIL] two_level_bad: LOOP INVARIANT VIOLATED (не сохраняется); контрпример: [КОНТРПРИМЕР] start = 2, count = 
+
+    гипотеза Коллатца (ОТКРЫТАЯ задача) (collatz_open.py):
+      [FAIL] collatz_len: NON-TERMINATING LOOP (вариант не убывает); контрпример: [КОНТРПРИМЕР] n = 2, steps = 0
+
+==============================================================================
+СЛУЧАЙ 6. `./dist/kerna` + KERN.md -> [T] / [B] Белнап / [N] (rc=1 -> 0)
+
+ШАГ 1 — проект: pytest ЗЕЛЁНЫЙ, а закон KERN.md нарушен (`fee`)
+
+ШАГ 3 — ВЗЛОМ [F]/КОНФЛИКТ [B]: rc=1
+    [T] ДОКАЗАНО: bank.py :: withdraw — steps: 46 | premises bound: 3/3 | mp: 12 | rewrite (linear): 13 | farkas: 0 | trus
+      [B] КОНФЛИКТ: тесты зелёные, закон нарушен: bank.py :: fee — тесты проекта ЗЕЛЁНЫЕ, а закон нарушен (amount = 0, res
+      [N] НЕ ОПИСАНА В KERN.md: bank.py :: backdoor_transfer
+    ИТОГ: T 1 | F 0 | B 1 | N(в законе) 0 | не описано 1
+
+ШАГ 4 — ДОКАЗАТЕЛЬСТВО [T]: после починки fee и описания transfer
+    rc=0
+    [T] ДОКАЗАНО: bank.py :: withdraw — steps: 46 | premises bound: 3/3 | mp: 12 | rewrite (linear): 13 | farkas: 0 | trus
+      [T] ДОКАЗАНО: bank.py :: fee — steps: 19 | premises bound: 2/2 | mp: 2 | rewrite (linear): 6 | farkas: 0 | trusted: 
+      [T] ДОКАЗАНО: bank.py :: transfer — steps: 3 | premises bound: 2/2 | mp: 0 | rewrite (linear): 0 | farkas: 0 | trust
+    ИТОГ: T 3 | F 0 | B 0 | N(в законе) 0 | не описано 0
+    ЗАКОН ПРОЕКТА ВЫПОЛНЕН: все законы доказаны, все функции описаны
+
+    ПОЛНЫЙ ПРУФ (trusted: 0 | holes: 0) на линейных контрактах:
+    [T] ДОКАЗАНО: bank.py :: withdraw — доказано
+      [T] ДОКАЗАНО: bank.py :: fee — steps: 3 | premises bound: 2/2 | mp: 0 | rewrite (linear): 0 | farkas: 0 | trusted: 0
+      [T] ДОКАЗАНО: bank.py :: transfer — steps: 3 | premises bound: 2/2 | mp: 0 | rewrite (linear): 0 | farkas: 0 | trust
+    ИТОГ: T 3 | F 0 | B 0 | N(в законе) 0 | не описано 0
+    ЗАКОН ПРОЕКТА ВЫПОЛНЕН: все законы доказаны, все функции описаны
+
+==============================================================================
+СЛУЧАЙ 7. QF_AX: теория массивов Маккарти на Си (`select`/`store`)
+
+ШАГ 1 — закон проекта (KERN.md), директива `array`:
+    ### ring.c :: array_write_hit
+    - array: buf
+    [T] ДОКАЗАНО: ring.c :: array_write_hit — steps: 6 | premises bound: 2/2 | mp: 1 | rewrite (linear): 1 | farkas: 0 | t
+      [T] ДОКАЗАНО: money.py :: withdraw — доказано
+    ИТОГ: T 2 | F 0 | B 0 | N(в законе) 0 | не описано 0
+    ЗАКОН ПРОЕКТА ВЫПОЛНЕН: все законы доказаны, все функции описаны
+
+ШАГ 2 — уравнение: массив Маккарти (реальный файл, не пересказ):
+    (set-logic ALL)
+    (declare-const buf (Array Int Int))
+    (declare-const idx Int)
+    (declare-const val Int)
+    (declare-const result Int)
+    (assert (and (>= idx -2147483648) (<= idx 2147483647)))
+    (assert (and (>= val -2147483648) (<= val 2147483647)))
+    (assert (>= idx 0))
+    (assert (= result (select (store buf idx val) idx)))
+    (assert (not (= result val)))
+    (check-sat)
+
+ШАГ 3 — ГРАНИЦА [F]: коллизия слотов (одинаковый индекс) против изоляции
+    row 1 Маккарти: записанное по idx читается обратно:
+      ВЕРДИКТ  : ДОКАЗАНО (допущено)
+    изоляция БЕЗ гарда (write_idx != read_idx не задан):
+      ВЕРДИКТ  : НЕ доказано (контрпример/таймаут)
+
+ШАГ 4 — ДОКАЗАТЕЛЬСТВО [T]: изоляция слотов при write_idx != read_idx
+    ВЕРДИКТ  : ДОКАЗАНО (допущено)
+      [ПРУФ-ЧЕКЕР] шагов 16 | посылок 3/3 | mp 5 | резолюция 1 | Фаркаш 0 | rewrite(лин.) 4 | eq(refl/symm/trans) 0 | bool
+      [PROOF VERIFIED] steps: 16 | premises bound: 3/3 | mp: 5 | rewrite (linear): 4 | farkas: 0 | trusted: 0 | holes: 0
+
+==============================================================================
+[ПРАВИЛО СТЕНДА] недоступный инструмент помечается явно, с дословной причиной
+                с дословной причиной — успех не изображается.

@@ -77,6 +77,18 @@ CLASS = {
     "pcc-offline-check": "CHECK",
     # #485: генератор карты — инструмент сопровождения, не гейт.
     "capability-map": "META",
+    # #688: `artifacts` — ГЕНЕРАТОР артефактов (sync -> contract -> transfer),
+    # инструмент сопровождения; гейтом является его симметричная проверка.
+    "artifacts": "META",
+    # #688/#689: `artifacts-check` — АГРЕГАТ (`sync-check` + `contract-check` +
+    # пакет `--check`). Класс META, а не CHECK, и это НЕ ослабление: падение
+    # агрегата = ИЛИ падений его частей, а КАЖДАЯ часть уже имеет свой кейс
+    # (`contract-guard`, `transfer-guard`, а `sync-check` стерегут гейты статуса).
+    # ПОЧЕМУ не CHECK: кейс, доказывающий падение агрегата, неизбежно задевает
+    # пишущие проверки внутри (`sync-check` пишет и сравнивает), и дерево
+    # остаётся ГРЯЗНЫМ (ИЗМЕРЕНО: `ГРЯЗНЫХ 1`, файлы `TRANSFER/INDEX.json`,
+    # `MANIFEST.sha256`). То есть кейс мерил бы побочный эффект, а не гейт.
+    "artifacts-check": "META",
     # #487: самопроверка стража лога (5 видов поломки на синтетике).
     "mutate-log-selftest": "META",
     "sarif-check": "CHECK",
@@ -142,6 +154,13 @@ CLASS = {
     "sim": "CHECK", "os-stress": "CHECK", "flood": "CHECK", "proof-check": "CHECK",
     "lia-diff": "CHECK",
     "proof-tamper": "CHECK",
+    # v2.9: контракт --json на собранном бинаре (CI/MCP) — это CHECK-цель.
+    "json-contract": "CHECK",
+    # #558: мост Lean<->Zig проверяется ИСЧЕРПАНИЕМ конечного домена (40 входов);
+    # невакуумность — `lean-zig-bridge-selftest` (подмена строки обязана ловиться).
+    "lean-zig-bridge": "CHECK",
+    # самотест моста — мета-проверка (подмена строки обязана ловиться)
+    "lean-zig-bridge-selftest": "META",
     "tree-lock": "CHECK",
     "binary-audit": "CHECK",
     "bitrot-chaos": "CHECK",
@@ -155,6 +174,20 @@ CLASS = {
     "ecosystem-check": "CHECK",
     "scorecard-check": "CHECK",
     "metrics-guard": "CHECK",
+    # окно №38: ворота ночного контура и пакет переноса. hunt-gates и transfer-check
+    # ОБЯЗАНЫ уметь падать (их can-fail кейсы ниже); transfer-bundle только собирает
+    # пакет — падать ему нечем, поэтому META.
+    "hunt-gates": "CHECK",
+    "transfer-check": "CHECK",
+    "contract": "META",   # только собирает страницу
+    "contract-check": "CHECK",  # обязана уметь падать (кейс contract-guard)
+    "evidence-index": "META",
+    "evidence-index-check": "CHECK",  # кейс evidence-index-guard
+    "hero-path": "META",
+    "hero-path-check": "CHECK",  # кейс hero-path-guard
+    "matrix": "META",
+    "matrix-check": "CHECK",  # кейс matrix-guard
+    "transfer-bundle": "META",
     # Ступень 2 QuixBugs: AST-guided живой прогон. Утверждение — «расхождение
     # ловится, идентичные версии не обвиняются»; негативный контроль внутри
     # цели доказывает, что она способна упасть.
@@ -168,6 +201,24 @@ CLASS = {
     "bounds-check": "CHECK",
     "loop-check": "CHECK",
     "state-inv-check": "CHECK",
+    "orphan-gates-check": "CHECK",    # #633: неподключённые проверки под контролем
+    # #652: тег без релиза / релиз без ассетов. Офлайн-контракт — CHECK (в ci-fast),
+    # живая проверка — EXTERNAL: она ходит в api.github.com, и её место в
+    # пост-релизном шаге, а не в офлайн-конвейере (иначе курица и яйцо при bump).
+    "release-assets-check": "CHECK",
+    "release-assets-online": "EXTERNAL",
+    # #656: подпись бинарника на странице песочницы (байты == сборка == манифест).
+    "playground-check": "CHECK",
+    "playground": "BUILD",
+    # #668: очная дуэль 12 раундов. Класс CHECK — иначе CASE_TARGET/canfail её
+    # проигнорируют, и стенд сам окажется «проверкой без доказательства».
+    "head-to-head-check": "CHECK",
+    # #705: кортежи и 4 макро-закона (AST-проекция компонент). Класс CHECK.
+    "tuple-macros-check": "CHECK",
+
+    "sabotage-guard": "CHECK",          # #628: маркеры диверсии canfail не в src/
+    "tools-laws-check": "CHECK",        # #623: законы @kern: на своих функциях доказаны
+    "proven-regressions-check": "CHECK",
     "presets-check": "CHECK",
     "arbitrage-check": "CHECK",
     "double-spend-check": "CHECK",
@@ -178,6 +229,14 @@ CLASS = {
     "mcp-audit-check": "CHECK",
     "noninterference-check": "CHECK",
     "belnap-swarm-check": "CHECK",
+    "belnap-check": "CHECK",          # окно №2: нативная B4 (kernc belnap) == модель пар
+    "full-spectrum-check": "CHECK",   # окно №5: корпус 70/70 + байтовая сверка витрин
+    "unsat-core-check": "CHECK",      # окно №6: нативное ядро несовместности на файле
+    "heal-index-check": "CHECK",      # окно №7: ремонт сдвинутого гарда границы
+    "xray-none-check": "CHECK",      # окно №9: детекция разыменования None
+    "live-replay-check": "CHECK",    # окно №16: Live Replay по модели Z3
+    "law-hunter-check": "CHECK",      # окно №78: тихие баги на публичном API (derive-ord, eq-hash)
+    "api-hunt-check": "CHECK",        # ствол z3-alloc: свидетели переполнения размеров
     "action-firewall-check": "CHECK",
     "rag-conflict-check": "CHECK",
     "rlvr-oracle-check": "CHECK",
@@ -327,10 +386,29 @@ CLASS = {
     "oracle-chc-check": "CHECK",      # шаг D: ФИЗИЧЕСКИЙ оракул CHC (реальное исполнение)
     "oracle-string-check": "CHECK",   # шаг D: ФИЗИЧЕСКИЙ оракул путей (реальная ФС)
     "oracle-noninterference-check": "CHECK",  # шаг D: ФИЗИЧЕСКИЙ оракул невмешательства (реальное время; СТАТИСТИЧЕСКИЙ)
+    "trophy-bank": "META",            # §C: банк трофеев по эшелонам (живые судьи)
+    "anatomy-live": "META",           # §C: живой стенд 4 шага (код -> .smt2 -> взлом -> доказательство)
     "showcase-live": "META",             # §C: ЖИВАЯ витрина — ПРОГОНЯЕТ строки, не печатает
     "showcase-live-full": "META",        # §C: то же + длинные корпуса (минуты)
     "showcase-live-all": "META",         # ВСЕ 42 строки матрицы (быстрый ярус)
     "showcase-live-all-full": "META",    # то же + корпуса (минуты) + долгие (десятки минут)
+    # T7: внешняя приёмка опубликованного архива. EXTERNAL, а не CHECK: цель
+    # требует АРХИВА РЕЛИЗА (локального или скачанного) и потому не может быть
+    # доказана «может упасть» внутри репозитория без сети — но её провал
+    # (rc=3) виден по имени, и квитанция пишется в docs/evidence/.
+    "external-accept": "EXTERNAL",
+    # Боевой стенд: измеряет способности на реальных данных (внешние оракулы).
+    # #538: было MEASURE — то есть у стенда НЕ БЫЛО невакуумного кейса и он не
+    # входил в обязательный контур. Теперь кейс `prove-all-real-blind` доказывает,
+    # что саботаж ожиданий стенда красит гейт -> полноценный CHECK.
+    "prove-all-real": "CHECK",
+    "receipts-check": "CHECK",
+    "double-lock-demo": "MEASURE",   # нужен gcc; отказ честный (rc=2)
+    "project-spec-check": "CHECK",
+    # --selftest самого гейта: проверяет ХАРНЕСС, а не продукт -> META (#3531-класс:
+    # это не доказательство о коде, поэтому в знаменатель CHECK не входит).
+    "receipts-check-selftest": "META",
+    "ai-vs-kern": "MEASURE",   # нужен opencode+сеть; отказ честный (rc=2)
     "cli-help-parity-check": "CHECK",    # #399: справка обязана называть все команды
     "docs-map-check": "CHECK",           # #402/#403/#404: карта доков полна и не склеена
     # --- измерения: упасть НЕ могут -----------------------------------------
@@ -346,6 +424,9 @@ CLASS = {
     "help": "META", "venv": "META", "zig": "META", "clean": "META", "clean-cache": "META",
     "echelons": "META", "research": "META", "formal-ci": "META", "test-all": "META",
     "mutate": "CHECK", "prove": "CHECK", "ci": "META", "ci-fast": "META", "registry": "CHECK",
+    # Ночной цикл: канонический раннер — GitHub Actions (`nightly-full-contour`),
+    # эти цели — ручной прогон того же набора на рабочей машине.
+    "nightly": "META", "nightly-fast": "META", "nightly-cloud": "META",
     # #482: полный мутационный свип в ОТДЕЛЬНОМ worktree. Это не гейт (он идёт
     # ~40 минут и пишет docs/evidence), а инструмент сопровождения -> META.
     "mutate-full": "META",
@@ -368,6 +449,7 @@ CASE_TARGET = {
     "nondeterministic": "determinism-check",
     "changelog-drift": "changelog-check",
     "lean-pin-drift": "lean-pin-check",
+    "lean-zig-bridge-blind": "lean-zig-bridge",
     "trust-docs-missing": "trust-docs-check",
     "perf-regression": "perf-check",
     "citations-unknown-key": "citations-check",
@@ -431,6 +513,12 @@ CASE_TARGET = {
     "svg-overflow": "svg-check",
     "evidence-guard": "evidence-gate",
     "metrics-guard": "metrics-guard",
+    "hunt-filter-guard": "hunt-gates",
+    "transfer-guard": "transfer-check",
+    "contract-guard": "contract-check",
+    "evidence-index-guard": "evidence-index-check",
+    "hero-path-guard": "hero-path-check",
+    "matrix-guard": "matrix-check",
     # хардкор-аудит C-ABI (дефект #103): публичный интерфейс теперь под покрытием
     "c-abi-null": "c-abi-test",
     "c-abi-hash": "c-abi-threads",
@@ -470,6 +558,7 @@ CASE_TARGET = {
     "proof-check": "proof-check",
     "lia-soundness": "lia-diff",
     "proof-tamper": "proof-tamper",
+    "json-contract": "json-contract",
     "tree-lock": "tree-lock",
     "binary-audit": "binary-audit",
     "bitrot-chaos": "bitrot-chaos",
@@ -497,6 +586,7 @@ CASE_TARGET = {
     "bounds-check": "bounds-check",
     "loop-check": "loop-check",
     "state-inv-check": "state-inv-check",
+    "proven-regressions-check": "proven-regressions-check",
     "presets-check": "presets-check",
     "arbitrage-check": "arbitrage-check",
     "double-spend-check": "double-spend-check",
@@ -507,6 +597,15 @@ CASE_TARGET = {
     "mcp-audit-check": "mcp-audit-check",
     "noninterference-check": "noninterference-check",
     "belnap-swarm-check": "belnap-swarm-check",
+    "belnap-check": "belnap-check",
+    "full-spectrum-check": "full-spectrum-check",
+    "unsat-core": "unsat-core-check",
+    "heal-index": "heal-index-check",
+    "xray-none": "xray-none-check",
+    "live-replay": "live-replay-check",
+    "law-hunter": "law-hunter-check",
+    "z3-alloc": "api-hunt-check",
+    "kern-guard": "mcp-selftest",
     "action-firewall-check": "action-firewall-check",
     "rag-conflict-check": "rag-conflict-check",
     "rlvr-oracle-check": "rlvr-oracle-check",
@@ -595,10 +694,30 @@ CASE_TARGET = {
     # чтобы «кейс есть, а связи нет» не повторялось):
     "charter-text": "charter-text-check",
     "readme-link": "readme-link-check",
+    # #646: три кейса, доказывающих новые гейты (case-name -> make-target).
+    # Без этих строк покрытие снова тихо занижалось бы (класс #356 — Шаг 0).
+    "sabotage-guard": "sabotage-guard",
+    "orphan-gates": "orphan-gates-check",
+    "tools-laws": "tools-laws-check",
+    # #652: гейт релизных ассетов (case-name -> make-target).
+    "release-assets": "release-assets-check",
+    # #656: подпись WASM-песочницы (case-name -> make-target).
+    "playground": "playground-check",
+    # #661: детектор пустых тестов (R6) под охраной canfail.
+    "vacuous-test": "anti-cheat-check",
+    # #668: стенд очной дуэли (case-name -> make-target), класс CHECK.
+    "head-to-head": "head-to-head-check",
+    # #705: кейс ломает реальную логику kern_tuple.py -> цель Makefile (не файл!).
+    "tuple-macros": "tuple-macros-check",
     # ШАГ 2: диверсия «доктор снят» ловится сухим прогоном шагов action.yml.
     "action-doctor": "action-check",
     # #505: диверсия «гейт ослеп» ловится сквозным пилотом на мини-фикстуре.
     "pilot-gate-blind": "pilot-e2e-check",
+    # #538: стенд всех способностей станет CHECK — кейс обязан быть в CASE_TARGET,
+    # иначе покрытие CHECK молча занижено (класс #87/#356).
+    "prove-all-real-blind": "prove-all-real",
+    "receipts-blind": "receipts-check",
+    "project-spec-blind": "project-spec-check",
     "docs-map-gap": "docs-map-check",
     "journal-parity": "journal-parity-check",
     # ДЕФЕКТ #370: инвариант (2) того же гейта — подстрока записи обязана стоять
@@ -630,10 +749,8 @@ CASE_TARGET = {
     "quixbugs-diff": "quixbugs-diff-check",
     # ЭТАП 5: матрица реальных возможностей.
     "real-cases": "real-cases-check",
-    # ШАГ 1: пять свойств инлайнинга.
-    "inline": "inline-check",
-    # Банк SMT-LIB: сверка `:status`.
-    "smtlib-bench": "smtlib-bench-check",
+    # ШАГ 1: пять свойств инлайнинга: кейс называется `inline-hygiene` (ниже).
+    # Банк SMT-LIB: кейс называется `smtlib-tamper` (ниже).
     # ИНФРАСТРУКТУРНЫЙ ДОЛГ: кейс, направляющий гейт на подделанный `:status`.
     "smtlib-tamper": "smtlib-bench-check",
     # Пруф-трек: кейс убирает `(exit)`-вырезание — вывод не запрашивается вовсе.

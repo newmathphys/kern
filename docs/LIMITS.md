@@ -49,13 +49,56 @@ fix they silently fell into `i64`, and `debt / equity` (f64/f64) was reported as
 division-by-zero panic although IEEE-754 yields `inf`/`NaN`. **Measured:** 138 such skips on
 `TheAlgorithms/Rust`, 4 on `DeepJIT`, 6 on KERN's own Zig core.
 
-## 3. Loop invariants are not modelled (Belnap N)
+### `QF_S`: strings are not modelled — the checker REFUSES, and names the rule (`#515`)
 
+The tamper fuzzer runs five theory banks. Four of them are adversarially verified; the QF_S
+(sanitizer) bank is a **named skip**, because the proof checker has no rule for the string theory
+lemma and therefore rejects the INTACT proof itself (`rc=1` on a correct proof). This is
+**fail-closed**, not a hole: on that theory a tampered step is indistinguishable from a valid one,
+so the fuzzer is inapplicable.
+
+**Measured** (`make proof-tamper`; dump via `kernc check-proof tests/fixtures/qfs_sanitizer.smt2
+tests/fixtures/qfs_proof.txt`):
+
+```
+[ПРУФ-ЧЕКЕР] шагов 39 | … | ДОВЕРЕННЫХ 1 | дыр 0
+[i] первое непроверенное правило: th-lemma (структурно) (1 шт.)
+[!] ОТВЕРГНУТО: остались непроверенные шаги (trusted)
+```
+
+The one trusted step, verbatim from the `KERN_DEBUG_TRUSTED=1` dump:
+
+```
+((_ th-lemma seq) @x78 (unit-resolution (def-axiom (or $x91 $x57)) @x312 $x57) false)
+```
+
+So the boundary is the theory `seq` (`str.++`, `seq.unit`, `(_ Char …)`) inside `th-lemma`, not a
+«structural rewrite» that could be patched cheaply. Before `#515` the refusal named only the COUNT
+and not the rule, so the report said «refused» without saying why; now the rule is printed in both
+the `prove` and the `check-proof` paths.
+
+## 3. Loop invariants are not modelled (Belnap N)
 `while`/`for` are analysed as ONE iteration with the loop condition as a guard. A full
 invariant (needs CHC/Horn) is not derived, therefore:
 * an index depending on a loop-modified variable yields `[BOUNDS UNKNOWN]` — that is **N**
   (uncertainty), not a finding (`#315`, `#473`);
 * findings inside a loop body are not accused without a witness.
+
+## 3b. Lean 4 ↔ Zig: what IS bridged and what is NOT (as of `#558`)
+
+**Bridged (exhaustively).** The Belnap lattice `B₄` — `joinK`, `meetK`, `notB`, `conflate`.
+The domain is FINITE: 16 `(a,b)` pairs and 4 single values = **40 inputs**, so the table computed by
+the Lean definition (`formal/KernBelnapTable.lean`) and by the kernel (`kernx belnap-table` →
+`src/core/eq2.zig`) is compared on EVERY input (`make lean-zig-bridge`). MEASURED: **40/40 match**,
+so the functions agree on the whole domain and the Lean theorems (`joinK_comm/assoc/idem`,
+`contradiction_isolation`, `conflate_*`) transfer to the code. Without Lean the gate REFUSES
+(rc=2) — it is never green by absence of the tool.
+
+**NOT bridged (named, not hidden).** The solver side: the LIA kernel (`builtin_lia.zig`), the
+Farkas rule and the proof checker (`proof_check.zig`). Their domain is INFINITE, so exhaustion does
+not apply; a refinement proof (or a machine-checked translation) would be needed. Today the link
+there is: Lean proves the RULES, the checker implements them, and `make audits`/`smtlib-proof-check`
+verify concrete proofs — that is testing plus rule-level proof, NOT a refinement proof.
 
 ## 4. Known false accusations are counted, not hidden
 
@@ -125,11 +168,12 @@ accuse (a skip is safer than a false accusation).
 | a subprocess without a timeout | `make spawn-check`, `make spawn-selftest` |
 | memory of subprocesses | `make audits-mem-check` |
 | arithmetic of the corpus | `make audits` |
+| **which layers of `--delta` run INSIDE the archive** (`#516`) | `./kerna --delta base head` — the Z3 layer (`--diff-equiv`) works and prints `DIVERGED` with a counterexample; the LIVE layer and the grid probe need a separate `.py` and are named skips in stderr. Not a silent «behaviour is the same». |
 
 ## 7. Facts (machine-checked)
 
-core <!-- fact:core_tests -->460 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->491 ·
-CHECK targets <!-- fact:check_targets -->192 · can-fail cases <!-- fact:canfail_cases -->237 ·
-anchors <!-- fact:anchors -->194 · registry targets <!-- fact:registry_targets -->253 ·
-META <!-- fact:meta_targets -->46 · Lean theorems <!-- fact:lean_theorems -->147 ·
+core <!-- fact:core_tests -->606 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->637 ·
+CHECK targets <!-- fact:check_targets -->228 · can-fail cases <!-- fact:canfail_cases -->275 ·
+anchors <!-- fact:anchors -->228 · registry targets <!-- fact:registry_targets -->319 ·
+META <!-- fact:meta_targets -->68 · Lean theorems <!-- fact:lean_theorems -->147 ·
 QuixBugs SMT <!-- fact:quixbugs.smt -->6 · QuixBugs differential <!-- fact:quixbugs.differential -->40

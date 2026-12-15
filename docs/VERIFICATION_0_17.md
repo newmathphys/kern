@@ -1,5 +1,7 @@
 # KERN на Zig 0.17.0 — верификация и документация
 
+> English version: [`VERIFICATION_0_17.en.md`](VERIFICATION_0_17.en.md).
+
 > ⚠️ **HISTORICAL ARCHIVE (v1.3, 2026-10-10).** Документ описывает состояние на
 > момент v1.3 и НЕ является текущим. Актуально: `README.md`, `docs/METRICS.md`
 > (блок `CURRENT STATE`), `docs/CAPABILITY_STATUS.md`.

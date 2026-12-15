@@ -1,5 +1,7 @@
 # KERN v2.8.2 — the first release proven on unfamiliar code
 
+> Russian version: [`RELEASE_NOTES_v2.8.2.ru.md`](RELEASE_NOTES_v2.8.2.ru.md).
+
 **Zero-trust verification gateway.** A claim about code is admitted only with machine evidence:
 an SMT solver, a formal proof, or a reproducible execution fact — never because of text, docs or a
 green CI.

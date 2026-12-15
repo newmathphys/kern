@@ -10,7 +10,7 @@
 **защищает** — номера дефектов, взятые ИЗ ОПИСАНИЯ САМОГО КЕЙСА; **команда** —
 как воспроизвести.
 
-## E1. Формальное ядро L4 и сертификаты доказательств (52)
+## E1. Формальное ядро L4 и сертификаты доказательств (54)
 
 | Цель (CHECK) | Кейс canfail | Защищает | Команда |
 |:--|:--|:--|:--|
@@ -35,6 +35,7 @@
 | `evm-proof-check` | `evm-fundef` | — | `make evm-proof-check` |
 | `gen-tests-check` | `gen-tests-check` | — | `make gen-tests-check` |
 | `hadamard-check` | `hadamard-check` | — | `make hadamard-check` |
+| `json-contract` | `json-contract` | — | `make json-contract` |
 | `lang-semantics-check` | `lang-fields`, `lang-semantics` | — | `make lang-semantics-check` |
 | `lia-diff` | `lia-soundness` | — | `make lia-diff` |
 | `localize` | `localize-core` | — | `make localize` |
@@ -57,7 +58,7 @@
 | `semantic-gap` | `semantic-gap` | — | `make semantic-gap` |
 | `sim` | `sim-invariant` | — | `make sim` |
 | `smt` | `smt-bench` | — | `make smt` |
-| `smtlib-bench-check` | `smtlib-bench`, `smtlib-tamper` | — | `make smtlib-bench-check` |
+| `smtlib-bench-check` | `smtlib-tamper` | — | `make smtlib-bench-check` |
 | `smtlib-proof-check` | `smtlib-proof-depth`, `smtlib-proof-exit`, `smtlib-proof-partial`, `smtlib-read-limit` | — | `make smtlib-proof-check` |
 | `strings` | `strings-theory` | — | `make strings` |
 | `svcomp-witness-check` | `svcomp-witness-drop` | — | `make svcomp-witness-check` |
@@ -65,19 +66,21 @@
 | `translation-val-check` | `translation-val-check` | — | `make translation-val-check` |
 | `translator-diff-check` | `translator-diff` | #349 | `make translator-diff-check` |
 | `ubsafe` | `ubsafe` | — | `make ubsafe` |
+| `unsat-core-check` | `unsat-core` | — | `make unsat-core-check` |
 | `verify` | `verify-cli` | — | `make verify` |
 
-## E2. Решётка Белнапа B4 (L3) и KERN-Next (5)
+## E2. Решётка Белнапа B4 (L3) и KERN-Next (6)
 
 | Цель (CHECK) | Кейс canfail | Защищает | Команда |
 |:--|:--|:--|:--|
+| `belnap-check` | `belnap-check` | — | `make belnap-check` |
 | `belnap-swarm-check` | `belnap-swarm-check` | — | `make belnap-swarm-check` |
 | `kern` | — | — | `make kern` |
 | `kernx-polygon5-check` | `kernx-polygon5` | — | `make kernx-polygon5-check` |
-| `mcp-selftest` | `mcp-selftest` | — | `make mcp-selftest` |
+| `mcp-selftest` | `kern-guard`, `mcp-selftest` | — | `make mcp-selftest` |
 | `test-next` | `skip-exit-n`, `test-next` | — | `make test-next` |
 
-## E3. Защита от саботажа ИИ (L5) (38)
+## E3. Защита от саботажа ИИ (L5) (52)
 
 | Цель (CHECK) | Кейс canfail | Защищает | Команда |
 |:--|:--|:--|:--|
@@ -85,25 +88,31 @@
 | `action-firewall-check` | `action-firewall-check` | — | `make action-firewall-check` |
 | `ai-demo` | `ai-demo` | — | `make ai-demo` |
 | `ai-traps-check` | `ai-traps` | — | `make ai-traps-check` |
-| `anti-cheat-check` | `anti-cheat-check` | — | `make anti-cheat-check` |
+| `anti-cheat-check` | `anti-cheat-check`, `vacuous-test` | — | `make anti-cheat-check` |
 | `anti-self-deception-check` | `anti-self-deception-fixture` | — | `make anti-self-deception-check` |
 | `arbitrage-check` | `arbitrage-check` | — | `make arbitrage-check` |
 | `attack` | `attack` | — | `make attack` |
 | `axes-check` | `axes-law-break` | — | `make axes-check` |
 | `chc` | `chc-theory` | — | `make chc` |
 | `chc-bench` | `chc-bench` | — | `make chc-bench` |
+| `contract-check` | `contract-guard` | — | `make contract-check` |
 | `contracts-lock-check` | `contract-lock`, `contract-lock-coarse` | — | `make contracts-lock-check` |
 | `double-spend-check` | `double-spend-check` | — | `make double-spend-check` |
 | `dst-check` | `dst-check` | — | `make dst-check` |
+| `evidence-index-check` | `evidence-index-guard` | — | `make evidence-index-check` |
 | `explain-hypotheses-check` | `hypotheses-write` | — | `make explain-hypotheses-check` |
 | `flood` | `flood` | — | `make flood` |
 | `guardrail` | `guardrail-verdict` | — | `make guardrail` |
+| `head-to-head-check` | `head-to-head` | — | `make head-to-head-check` |
+| `hero-path-check` | `hero-path-guard` | — | `make hero-path-check` |
 | `hook-check` | `hook-gate` | — | `make hook-check` |
+| `hunt-gates` | `hunt-filter-guard` | — | `make hunt-gates` |
 | `hypotheses-corpus-check` | `hypotheses-nonproof` | — | `make hypotheses-corpus-check` |
 | `l5-duel-check` | `l5-duel` | — | `make l5-duel-check` |
 | `ledger-check` | `ledger-retract-break` | — | `make ledger-check` |
 | `litmus` | `grep-litmus` | — | `make litmus` |
 | `loop-check` | `loop-check` | — | `make loop-check` |
+| `matrix-check` | `matrix-guard` | — | `make matrix-check` |
 | `mcp-audit-check` | `mcp-audit-check` | — | `make mcp-audit-check` |
 | `noninterference` | `noninterf` | — | `make noninterference` |
 | `noninterference-check` | `noninterference-check` | — | `make noninterference-check` |
@@ -111,21 +120,30 @@
 | `oracle-chc-check` | `oracle-chc-falseproof` | — | `make oracle-chc-check` |
 | `oracle-noninterference-check` | `oracle-noninterference-missed` | — | `make oracle-noninterference-check` |
 | `oracle-redos-check` | `oracle-redos-missed` | — | `make oracle-redos-check` |
+| `orphan-gates-check` | `orphan-gates` | — | `make orphan-gates-check` |
+| `playground-check` | `playground` | — | `make playground-check` |
 | `pricing-matrix-check` | `pricing-matrix-check` | — | `make pricing-matrix-check` |
+| `proven-regressions-check` | `proven-regressions-check` | — | `make proven-regressions-check` |
 | `pytest-blind-check` | `pytest-blind` | — | `make pytest-blind-check` |
 | `rag-conflict-check` | `rag-conflict-check` | — | `make rag-conflict-check` |
 | `redos` | `redos-vuln` | — | `make redos` |
+| `release-assets-check` | `release-assets` | — | `make release-assets-check` |
 | `rlvr-oracle-check` | `rlvr-oracle-check` | — | `make rlvr-oracle-check` |
+| `sabotage-guard` | `sabotage-guard` | — | `make sabotage-guard` |
 | `sql-policy-check` | `sql-policy-check` | — | `make sql-policy-check` |
 | `state-inv-check` | `state-inv-check` | — | `make state-inv-check` |
 | `storage-check` | `cache-key-13`, `kernfs-no-mmap`, `kernx-shared-fuel`, `kimg-endianness`, `kimg-flag-policy` | — | `make storage-check` |
+| `tools-laws-check` | `tools-laws` | — | `make tools-laws-check` |
+| `transfer-check` | `transfer-guard` | — | `make transfer-check` |
+| `tuple-macros-check` | `tuple-macros` | #705 | `make tuple-macros-check` |
 
-## E4. Рентген кода, CWE, точность и PR-дельта (32)
+## E4. Рентген кода, CWE, точность и PR-дельта (38)
 
 | Цель (CHECK) | Кейс canfail | Защищает | Команда |
 |:--|:--|:--|:--|
 | `abi-check` | `abi-json` | #483 | `make abi-check` |
 | `action-check` | `action-doctor` | — | `make action-check` |
+| `api-hunt-check` | `z3-alloc` | — | `make api-hunt-check` |
 | `binlevel` | `binlevel` | — | `make binlevel` |
 | `bounds-check` | `bounds-check` | — | `make bounds-check` |
 | `bug-hunt-check` | `bug-hunt-check` | — | `make bug-hunt-check` |
@@ -140,24 +158,29 @@
 | `edge-cases` | `edge-cases` | — | `make edge-cases` |
 | `evo-fuzz-check` | `evo-fuzz-check` | — | `make evo-fuzz-check` |
 | `float-nan-check` | `float-nan-check` | — | `make float-nan-check` |
+| `full-spectrum-check` | `full-spectrum-check` | — | `make full-spectrum-check` |
 | `fuzz-1m` | `fuzz-1m` | — | `make fuzz-1m` |
 | `fuzz-corpus-check` | `fuzz-corpus-check` | — | `make fuzz-corpus-check` |
 | `graph-check` | `graph-parity-break` | — | `make graph-check` |
 | `html-canvas-check` | `html-canvas-check` | — | `make html-canvas-check` |
+| `law-hunter-check` | `law-hunter` | — | `make law-hunter-check` |
+| `live-replay-check` | `live-replay` | — | `make live-replay-check` |
 | `mbpp-xray-check` | `mbpp-xray-blindspot` | — | `make mbpp-xray-check` |
 | `metrics-guard` | `metrics-guard` | — | `make metrics-guard` |
 | `mutate` | `mutate` | — | `make mutate` |
 | `parser-security-check` | `parser-security-check` | — | `make parser-security-check` |
 | `pilot-e2e-check` | `pilot-gate-blind` | — | `make pilot-e2e-check` |
+| `project-spec-check` | `project-spec-blind` | — | `make project-spec-check` |
 | `string-contracts-check` | `string-contracts-check` | — | `make string-contracts-check` |
 | `svg-check` | `svg-overflow` | — | `make svg-check` |
 | `xray-asi-check` | `xray-asi` | — | `make xray-asi-check` |
 | `xray-check` | `bound-guards`, `xray-assert-guard`, `xray-bounds-note`, `xray-check`, `xray-ext-silent`, `xray-float-skip`, `xray-guard-else`, `xray-nested-branch`, `xray-skip-reasons`, `xray-while-guard` | #400, #401, #469, #471, #472 | `make xray-check` |
+| `xray-none-check` | `xray-none` | — | `make xray-none-check` |
 | `xray-overflow-check` | `xray-overflow` | — | `make xray-overflow-check` |
 | `xray-precision` | `xray-precision` | #475 | `make xray-precision` |
 | `zig-guard-check` | `zig-guard` | — | `make zig-guard-check` |
 
-## E5. Контейнер .kimg, крипто-аттестация и WASM (L0–L2) (27)
+## E5. Контейнер .kimg, крипто-аттестация и WASM (L0–L2) (28)
 
 | Цель (CHECK) | Кейс canfail | Защищает | Команда |
 |:--|:--|:--|:--|
@@ -181,6 +204,7 @@
 | `kimg-deflate` | `kimg-deflate` | — | `make kimg-deflate` |
 | `kimg-grep-check` | `kimg-grep-check` | — | `make kimg-grep-check` |
 | `portable-bench` | `portable-bench` | — | `make portable-bench` |
+| `receipts-check` | `receipts-blind` | — | `make receipts-check` |
 | `sarif-check` | `sarif-output` | — | `make sarif-check` |
 | `secrets-check` | `secret-in-tree` | — | `make secrets-check` |
 | `slsa` | `slsa`, `slsa-bad-sig` | — | `make slsa` |
@@ -189,7 +213,7 @@
 | `verify-attestation` | `attest-sig-missing` | — | `make verify-attestation` |
 | `wasm-check` | `wasm-check` | — | `make wasm-check` |
 
-## E6. Ресурсная безопасность и самоконтроль контура (48)
+## E6. Ресурсная безопасность и самоконтроль контура (51)
 
 | Цель (CHECK) | Кейс canfail | Защищает | Команда |
 |:--|:--|:--|:--|
@@ -210,11 +234,13 @@
 | `fd-check` | `fd-check` | — | `make fd-check` |
 | `flake-check` | `flake` | — | `make flake-check` |
 | `golden` | `golden` | — | `make golden` |
+| `heal-index-check` | `heal-index` | — | `make heal-index-check` |
 | `homeostatic-heal-check` | `homeostatic-heal-check` | — | `make homeostatic-heal-check` |
-| `inline-check` | `inline`, `inline-hygiene` | — | `make inline-check` |
+| `inline-check` | `inline-hygiene` | — | `make inline-check` |
 | `kern-scan-check` | `kern-scan` | #489 | `make kern-scan-check` |
 | `lean` | `lean-sorry` | — | `make lean` |
 | `lean-pin-check` | `lean-pin-drift` | — | `make lean-pin-check` |
+| `lean-zig-bridge` | `lean-zig-bridge-blind` | — | `make lean-zig-bridge` |
 | `license-header-check` | `license-header` | #493 | `make license-header-check` |
 | `llms-check` | `llms-drift` | — | `make llms-check` |
 | `memcheck` | `memcheck` | — | `make memcheck` |
@@ -225,6 +251,7 @@
 | `perf-check` | `perf-regression` | — | `make perf-check` |
 | `pool` | `pool-limit` | — | `make pool` |
 | `probe` | `probe` | — | `make probe` |
+| `prove-all-real` | `prove-all-real-blind` | — | `make prove-all-real` |
 | `registry` | `casetarget-gap`, `registry-dup-numbers`, `registry-fuse` | — | `make registry` |
 | `scorecard-check` | `scorecard-check` | — | `make scorecard-check` |
 | `self-verify` | `self-verify` | — | `make self-verify` |
@@ -244,11 +271,11 @@
 
 ## Паритет с реестром
 
-Целей в карте: **202**; класс CHECK в `registry.py`: **202**;
-записей `CASE_TARGET`: **248** (make-исполнимых **244**); без кейса вне `NO_CASE_OK`: **0**.
+Целей в карте: **229**; класс CHECK в `registry.py`: **229**;
+записей `CASE_TARGET`: **275** (make-исполнимых **271**); без кейса вне `NO_CASE_OK`: **0**.
 
 
-ядро <!-- fact:core_tests -->460 · next <!-- fact:next_tests -->53 · каталог <!-- fact:catalog -->491 ·
-CHECK-цели <!-- fact:check_targets -->200 · can-fail кейсы <!-- fact:canfail_cases -->245 ·
-якоря <!-- fact:anchors -->204 · цели реестра <!-- fact:registry_targets -->273 · META <!-- fact:meta_targets -->55 ·
+ядро <!-- fact:core_tests -->606 · next <!-- fact:next_tests -->53 · каталог <!-- fact:catalog -->637 ·
+CHECK-цели <!-- fact:check_targets -->228 · can-fail кейсы <!-- fact:canfail_cases -->275 ·
+якоря <!-- fact:anchors -->228 · цели реестра <!-- fact:registry_targets -->319 · META <!-- fact:meta_targets -->68 ·
 теоремы Lean <!-- fact:lean_theorems -->147 · QuixBugs SMT <!-- fact:quixbugs.smt -->6 · QuixBugs differential <!-- fact:quixbugs.differential -->40

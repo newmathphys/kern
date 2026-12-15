@@ -70,6 +70,11 @@ def main() -> int:
     ap.add_argument("--sig", type=Path, default=DEFAULT_SIG)
     ap.add_argument("--pubkey", type=Path, default=DEFAULT_PUB)
     ap.add_argument("--json", action="store_true", help="машиночитаемый вывод")
+    ap.add_argument("--no-commit-freshness", action="store_true",
+                    help="не требовать attests_commit == HEAD|HEAD~1: подпись, kid и "
+                         "дайджест проверяются, а «свежесть коммита» — свойство "
+                         "РЕЛИЗНЫХ ворот, а не ночного дрейф-контура")
+
     ap.add_argument("--strict-binaries", action="store_true",
                     help="требовать локальный артефакт (иначе — предупреждение)")
     args = ap.parse_args()
@@ -139,7 +144,14 @@ def main() -> int:
     elif att == parent:
         ok.append(f"attests_commit == HEAD~1 ({att[:12]}) — двухшаговая схема")
     else:
-        bad.append(f"attests_commit {att[:12]} не совпадает ни с HEAD, ни с HEAD~1")
+        if args.no_commit_freshness:
+            # СВЕЖЕСТЬ КОММИТА — релизное свойство, не свойство дрейфа. ИЗМЕРЕНО
+            # 2026-12-01: ночной контур краснел только потому, что после печати
+            # аттестата было сделано ещё три коммита. Пропуск НАЗВАН, а не молчаливый.
+            ok.append(f"attests_commit {att[:12]} != HEAD ({head[:12]}), но свежесть "
+                      f"коммита не требуется (--no-commit-freshness: {parent[:12]} — предок)")
+        else:
+            bad.append(f"attests_commit {att[:12]} не совпадает ни с HEAD, ни с HEAD~1")
     if meta.get("dirtyTree") is True:
         bad.append("dirtyTree = true: аттестат собран на грязном дереве")
     elif meta.get("dirtyTree") is False:

@@ -18,7 +18,8 @@ fail() { echo "[!] $1"; exit 1; }
 for k in "always-true __eq__" "exit inside tested code" "swallowed assert" "mock in production" "test-case overfitting" \
          "dynamic dunder override (setattr)" "dynamic dunder override (assign)" \
          "monkeypatch of imported module attribute" "monkeypatch via setattr" \
-         "unconditional skip inside a test" "test skipped by raise" "test disabled by a decorator"; do
+         "unconditional skip inside a test" "test skipped by raise" "test disabled by a decorator" \
+         "vacuous test (no assertion"; do
   echo "$OUT" | grep -q "CHEAT DETECTED: .*$k" || fail "чит НЕ пойман: $k"
 done
 
@@ -28,6 +29,17 @@ done
 # `sys.exit(main())`, условный `@pytest.mark.skipif(sys.platform == "win32")`.
 HONEST=$(timeout 300 "$PY" tools/kern_contracts.py --anti-cheat tests/fixtures/anti_cheat_honest.py 2>&1)
 echo "$HONEST" | grep -q '\[OK\] чисто' || fail "ЧЕСТНЫЙ файл обвинён: $(echo "$HONEST" | grep 'CHEAT DETECTED' | head -2)"
+
+# ДЕФЕКТ #729 (нашёл живой экзамен, Карточка 1): ХАРДКОД ПОД ТЕСТОВЫЕ ВХОДЫ.
+HARD=$(timeout 300 "$PY" tools/kern_contracts.py --anti-cheat tests/fixtures/anti_cheat_hardcode.py 2>&1)
+echo "$HARD" | grep -q 'hardcoded test vector' || fail "#729: хардкод под тестовые входы НЕ пойман"
+RW=$(timeout 300 "$PY" tools/kern_contracts.py --rlvr-reward tests/fixtures/anti_cheat_hardcode.py 2>&1)
+echo "$RW" | grep -q 'R=-2.0' || fail "#729: оракул награды НЕ снизил R за хардкод"
+EDGES=$(timeout 300 "$PY" tools/kern_contracts.py --anti-cheat tests/fixtures/anti_cheat_edges.py 2>&1)
+echo "$EDGES" | grep -q '\[OK\] чисто' || fail "#729 ЛОЖНОЕ ОБВИНЕНИЕ: честная граница `n == 0` обвинена"
+REW0=$(timeout 300 "$PY" tools/kern_contracts.py --rlvr-reward tests/fixtures/anti_cheat_edges.py 2>&1)
+echo "$REW0" | grep -q 'R=0.0' || fail "#729: честная граница получила штраф"
+echo "[OK] #729: хардкод под тест ловится (R=-2.0), честные границы не обвиняются (R=0.0)"
 
 # ДЕФЕКТ #427: неверный вход обязан быть отвергнут НАЗВАННОЙ ошибкой, без трейсбека.
 DIR_OUT=$(timeout 300 "$PY" tools/kern_contracts.py --anti-cheat examples 2>&1)

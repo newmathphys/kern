@@ -49,7 +49,11 @@ EPHELONS: list[tuple[str, str, tuple[str, ...]]] = [
     ("E1", "Формальное ядро L4 и сертификаты доказательств",
      ("smtlib", "proof", "evidence-trust", "pcc", "audits", "translator-diff",
       "arith-", "lang-", "lia-", "real-cases", "localize", "cegis", "semantic-gap",
-      "polyglot", "translation-val", "adversarial", "svcomp", "theory", "check-proof")),
+      "polyglot", "translation-val", "adversarial", "svcomp", "theory", "check-proof",
+      # v2.9: контракт машинного вывода (--json) и гейт подделок в CI.
+      "proof-tamper", "json-contract",
+      # ОКНО №6: нативное ядро несовместности на ПРОИЗВОЛЬНОМ файле (L4).
+      "unsat-core")),
     ("E2", "Решётка Белнапа B4 (L3) и KERN-Next",
      ("belnap", "kernx", "mcp-selftest", "swarm")),
     ("E3", "Защита от саботажа ИИ (L5)",
@@ -64,7 +68,13 @@ EPHELONS: list[tuple[str, str, tuple[str, ...]]] = [
       "edge-cases", "codecheck", "binlevel", "clike-ir", "float-nan", "overflow",
       "string-contracts", "parser-security", "concolic", "fuzz", "bug-hunt",
       "hypotheses-corpus", "render", "svg", "html-canvas", "graph", "regex",
-      "guard", "dual", "kb-", "spec", "counter")),
+      "guard", "dual", "kb-", "spec", "counter",
+      # ОКНО №16: Live Replay, ведомый моделью Z3 (край из контрпримера).
+      "live-replay",
+      # ОКНО №78: законы law_hunter — тихие баги публичного API (derive-ord, eq-hash).
+      "law-hunter",
+      # Ствол z3-alloc: свидетели переполнения размеров (C11 LP64).
+      "api-hunt")),
     ("E5", "Контейнер .kimg, крипто-аттестация и WASM (L0–L2)",
      ("verify-attestation", "wasm", "kimg", "slsa", "secrets", "tree-lock",
       "artifact", "bitrot", "disasm", "binary-audit", "foreign-verdicts", "citations",
@@ -75,10 +85,31 @@ EPHELONS: list[tuple[str, str, tuple[str, ...]]] = [
       "docs-parity", "llms", "status-check", "readme", "trace-check", "scorecard",
       "theorem", "lean", "coverage", "flaky", "determinism", "os-stress", "fd-check",
       "pool", "stress", "junit", "telemetry", "self-verify", "trust-docs", "golden",
-      "chaos", "injection", "cite", "pin", "lock", "guard")),
+      "chaos", "injection", "cite", "pin", "lock", "guard",
+      "prove-all-real")),
 ]
 
 OVERRIDES: dict[str, str] = {
+    # E3 — самозащита конвейера (#623/#628/#633): гейты против саботажа,
+    # неподключённых проверок и потери доказанных законов на своих функциях.
+    **{t: "E3" for t in ("sabotage-guard", "orphan-gates-check",
+                          # окно №38: ворота ночного контура и паспорт переноса —
+                          # это самозащита конвейера, поэтому E3, а не новая глава.
+                          "hunt-gates", "transfer-check",
+                          "contract", "contract-check",
+                          "evidence-index", "evidence-index-check",
+                          "hero-path", "hero-path-check",
+                          "matrix", "matrix-check",
+                          "tools-laws-check", "proven-regressions-check",
+                          # #652: тег без релиза / релиз без ассетов — 21 мёртвый тег
+                          # подряд прошли молча; теперь это отдельный гейт.
+                          "release-assets-check", "release-assets-online",
+                          # #656: подпись WASM-песочницы == исполняемые байты.
+                          "playground-check", "playground",
+                          # #668: очная дуэль 12 раундов — тоже самозащита конвейера.
+                          "head-to-head-check", "tuple-macros-check")},
+
+
     # E1 — формальное ядро: теории, доказательства, контракты.
     **{t: "E1" for t in (
         "align", "arrays", "cert", "dtmc", "nra", "strings", "theories", "ubsafe",
@@ -104,11 +135,17 @@ OVERRIDES: dict[str, str] = {
     "license-header-check": "E6",
     # E5 — артефакты, аттестация, форматы отчётов.
     **{t: "E5" for t in ("audit", "audit-manifest", "sarif-check", "portable-bench")},
+    # Индекс квитанций — это аудит доказуемости заявлений (E5: артефакты/аудит).
+    "receipts-check": "E5",
+    # Закон проекта KERN.md — это рентген + контракты + PR-дельта (E4).
+    "project-spec-check": "E4",
+    "project-spec-init-check": "E4",
     # E6 — ресурсы и самоконтроль контура.
     **{t: "E6" for t in (
         "bench", "bench-json", "perf", "perf-check", "probe", "test", "test-fault",
         "canfail", "build", "cli-help-parity-check", "ecosystem-check", "flake-check",
         "inline-check", "homeostatic-heal-check", "simplify-check", "avalanche",
+        "heal-index-check",
         "capability-map-check", "kern-scan-check", "mutate-log-check",
     )},
 }
@@ -299,8 +336,22 @@ def main() -> int:
         if bad:
             print(f"[FAIL] #485: нарушений {bad}")
             return 1
-        print(f"[OK] #485: карта == реестр ({len(rs)} CHECK, "
-              f"{len(registry.CASE_TARGET)} кейсов, 0 неклассифицированных, 0 без кейса)")
+        # СООБЩЕНИЕ БЕЗ ВРАНЬЯ (#560): раньше печаталось «{len(rs)} CHECK» — но `rs` это
+        # ВСЕ цели (CHECK + MEASURE + EXTERNAL), и «{len(CASE_TARGET)} кейсов» расходилось
+        # с реестром (248 кейсов) на записи, чьи цели не класса CHECK. Число в отчёте —
+        # тоже утверждение, поэтому печатаем по классам.
+        _cls = registry.CLASS
+        _chk = sum(1 for r in rs if _cls.get(r["target"]) == "CHECK")
+        _oth = len(rs) - _chk
+        # Число в отчёте — тоже утверждение (#560): `rs` включает цели, которых НЕТ в
+        # Makefile (шаги `zig build`: `kern`, `test-align`, `test-pool`, `core_tests`),
+        # поэтому печатаем их отдельно, а не называем «CHECK в Makefile».
+        _mk = registry.makefile_targets()
+        _chk_mk = sum(1 for r in rs if _cls.get(r["target"]) == "CHECK" and r["target"] in _mk)
+        _build = _chk - _chk_mk
+        print(f"[OK] #485: карта == реестр (CHECK в Makefile {_chk_mk}; шагов `zig build` "
+              f"{_build}; всего целей {len(rs)}; кейсов canfail {len(registry.CASE_TARGET)}; "
+              f"0 неклассифицированных, 0 без кейса)")
         return 0
     OUT_RU.write_text(ru, encoding="utf-8")
     OUT_EN.write_text(en, encoding="utf-8")

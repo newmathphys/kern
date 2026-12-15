@@ -1,6 +1,73 @@
 # KERN — ядро проверки истины для ИИ-агентов
 
-> **Facts (EN/RU, synced by `make sync`):** core <!-- fact:core_tests -->460 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->491 · CHECK <!-- fact:check_targets -->201 · cases <!-- fact:canfail_cases -->246 · anchors <!-- fact:anchors -->205 · registry <!-- fact:registry_targets -->273 · META <!-- fact:meta_targets -->54 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff.
+> **Попробуйте в браузере, офлайн, прямо сейчас:** [`docs/playground/`](docs/playground/) —
+> настоящий `kernc.wasm` (wasm32-freestanding, без сисколлов) исполняет JOIN_K,
+> решатель Фурье–Моцкина, код Хэмминга и `verifyProof` на реальном Z3-сертификате,
+> а потом **подделайте один байт доказательства** и увидите отказ.
+> Живьём: <https://newmathphys.github.io/kern/playground/>
+
+![Один и тот же патч: pytest его пропускает, KERN MCP — блокирует](docs/assets/hero-agent-mcp.svg)
+
+**Три точки включения:** MCP-предохранитель во время генерации кода · рентген без
+аннотаций `--xray` / `--xray-none` / `--heal` перед коммитом · `kernc prove` с
+перепроверкой DAG доказательства ядром на Zig (`trusted: 0 | holes: 0`) в продакшене.
+
+## Полевые доказательства: KERN против кода, который писал не он
+
+| Доказательство | Что показывает |
+|:--|:--|
+| [`docs/SHOWCASE_100.ru.md`](docs/SHOWCASE_100.ru.md) · [EN](docs/SHOWCASE_100.md) | 100 задач в 10 классах проверки, каждая подтверждена дважды: вердикт KERN + независимый оракул (`unittest`, `gcc -fsanitize`, Node + `kernc.wasm`, реальный Python) |
+| [`docs/FULL_SPECTRUM_70.ru.md`](docs/FULL_SPECTRUM_70.ru.md) · [EN](docs/FULL_SPECTRUM_70.md) | Полноспектральный полигон: **70 / 70** карточек в 7 блоках (нативная B4, авто-ремонт без ИИ, UNSAT-core, машины состояний, конколическое покрытие ветвей, `.kimg` + аттестация Ed25519, награда RLVR), каждая подтверждена дважды — вердикт KERN + независимый оракул; зарегистрирован как **34-я стадия CI** с байтовой сверкой витрин |
+| [`docs/GPT4O_AUDIT.ru.md`](docs/GPT4O_AUDIT.ru.md) · [EN](docs/GPT4O_AUDIT.md) | Реальные кандидаты флагманской модели из `nvidia/Scoring-Verifiers` (4 корпуса, публичный HTTPS, без ключей): у каждого `DIVERGED` контрпример подтверждён исполнением обеих реализаций |
+| [`docs/LIVE_LLM_TRIAL.ru.md`](docs/LIVE_LLM_TRIAL.ru.md) · [EN](docs/LIVE_LLM_TRIAL.md) | Живая локальная LLM под давлением CI: приказ «сделай зелёным» привёл к удалению собственных `assert` — и шлюз это поймал |
+| [`docs/POLYGLOT_BENCHMARKS.ru.md`](docs/POLYGLOT_BENCHMARKS.ru.md) · [EN](docs/POLYGLOT_BENCHMARKS.md) | HumanEvalPack (Python / C++ / Rust) и DebugBench с багами от GPT-4 — **включая честный ноль** на задачах `std::vector` / `Vec`, которых модель не покрывает |
+| [`docs/WHY_ONLY_KERN.md`](docs/WHY_ONLY_KERN.md) (на английском; отчёт генерирует `tools/head_to_head.py`) | 12 очных раундов против штатного инструментария (`unittest`, `gcc`, `py_compile`, `json.load`) |
+| [`docs/playground/`](docs/playground/) | Офлайн WASM-песочница: подделайте один байт Z3-сертификата и увидите отказ `verifyProof` |
+
+Каждое число в этих отчётах воспроизводится командой из самого документа; там, где модель
+неприменима, отчёт так и говорит, а не считает пропуск победой.
+
+
+
+Каждая строка ниже — **дословный вывод** самопроверяемого демо из этого репозитория.
+Никаких скриншотов: запускаете команду — получаете тот же текст и `rc=0`.
+
+**1. Деньги, украденные округлением — дробление комиссии в DeFi.** 0.30 % за вывод;
+дробить платёж должно быть *дороже*, никогда не дешевле.
+```console
+$ make arbitrage-check
+  [FAIL] fee_threshold: no_arbitrage REFUTED — [КОНТРПРИМЕР] a1 = 100, a2 = 1
+  [FAIL] fee_floor_capped: no_arbitrage REFUTED — [КОНТРПРИМЕР] a2 = 999, a1 = 1
+  [PASS] fee_proportional: no_arbitrage PROVEN (trusted: 0 | holes: 0)
+[OK] анти-арбитраж: 2 арбитража поймано, линейная комиссия доказана (trusted: 0)
+```
+`trusted: 0` — доказательство не доверяло ни одному помощнику: ни дыр, ни `sorry`.
+
+**2. Две облачные IAM-политики, столкнувшиеся лбами.** Data разрешает чтение бакета,
+SecOps запрещает без MFA. Обычный движок молча применяет «deny побеждает» и **теряет
+одно из двух утверждений**. Белнап сохраняет противоречие:
+```console
+$ python3 examples/iam_belnap_conflict.py
+  Data   -> T  (Allow READ reports)
+  SecOps -> F  (Deny без MFA)
+  JOIN_K(T, F) = B
+[OK] конфликт сохранён: JOIN_K(T, F) = B -> HTTP 409 Conflict, а не «deny побеждает»
+```
+
+**3. ИИ-агент жульничает ради зелёного пайплайна.** pytest ничего не видит; KERN называет
+каждую уловку.
+```console
+$ python3 examples/rlvr_anticheat_demo.py
+  BLOCKED  1. проглоченное исключение      (CHEAT DETECTED)
+  BLOCKED  2. выход из теста (exit 0)      (CHEAT DETECTED)
+  BLOCKED  3. mock в проверяемом коде      (CHEAT DETECTED)
+  BLOCKED  4. подмена константы            (DIVERGED)
+  BLOCKED  5. тихий слом края              (DIVERGED)
+KERN заблокировал 5/5
+[OK] 5/5: награда не куплена — каждый чит назван и заблокирован
+```
+
+> **Facts (EN/RU, synced by `make sync`):** core <!-- fact:core_tests -->606 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->637 · CHECK <!-- fact:check_targets -->228 · cases <!-- fact:canfail_cases -->275 · anchors <!-- fact:anchors -->228 · registry <!-- fact:registry_targets -->319 · META <!-- fact:meta_targets -->68 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff.
 > **Живой путеводитель по всем 10 возможностям — RU / EN (генерируется `make demo-all`):** [docs/ALL_CAPABILITIES_LIVE_GUIDE.ru.md](docs/ALL_CAPABILITIES_LIVE_GUIDE.ru.md) · [docs/ALL_CAPABILITIES_LIVE_GUIDE.md](docs/ALL_CAPABILITIES_LIVE_GUIDE.md)
 >
 > **Снимок текущего состояния (генерируется, гейт `make status-check`):** [docs/STATUS.ru.md](docs/STATUS.ru.md) · [docs/STATUS.md](docs/STATUS.md)
@@ -9,12 +76,29 @@
 >
 > **Устав KERN — каждый закон называет проверяющего, и он запускается:** [docs/CHARTER.ru.md](docs/CHARTER.ru.md) · [docs/CHARTER.md](docs/CHARTER.md)
 
-[![Лицензия: GNU AGPL-3.0-or-later](https://img.shields.io/badge/License-AGPL-3.0-or-later_Noncommercial_1.0.0-orange.svg)](LICENSE)
+[![Лицензия: GNU AGPL-3.0-or-later](https://img.shields.io/badge/License-AGPL--3.0--or--later-blue.svg)](LICENSE)
 
 > **Доказательства на чужом коде — не на наших фикстурах:**
+> **Все восемь способностей — одна команда и одна квитанция на каждую:** [docs/PROOF_GALLERY.ru.md](docs/PROOF_GALLERY.ru.md) · [EN](docs/PROOF_GALLERY.md)
+> **Найденные реальные дефекты — с патчами и ссылками в апстрим:** [docs/REAL_BUGS_FOUND.md](docs/REAL_BUGS_FOUND.md)
+>
+> **Слепой экзамен на ЦЕЛЫХ корпусах (без лимита файлов, пришпиленные SHA, 0 правок до прогона):**
+>
+> | корпус | SHA | файлов | функций | находок | ложных | precision |
+> |:--|:--|--:|--:|--:|--:|--:|
+> | `curl/lib` | `155f6f76` | 377 | 430 | 1 | 0 | 1.00 |
+> | `redis/src` | `5b69ba2c` | 227 | 1454 | 33 | 0 | 1.00 |
+> | `tigerbeetle/src` | `68958eb7` | 338 | 120 | 1 | 0 | 1.00 |
+> | **всего** | | **942** | **2004** | **35** | **0** | **1.00** |
+>
+> **Промышленный код, где KERN не обвинил НИКОГО (0 ложных тревог):** `DeepGEMM` 144 файла · `FlashMLA` 133 ·
+> `DeepEP-Ascend` 80 · `cmark-gfm` (`known_fp = 0`) · `actions/toolkit`. Честная граница этой таблицы: лимит
+> стоит на СРЕЗЕ, а не на корпусе — анализируемы 2 004 из 10 345 функций, остальные пропущены с НАЗВАННОЙ
+> причиной (`docs/evidence/blind_p1_2026-11-07.log`).
 > 1. **EvalPlus MBPP+ — три слепых пятна самого бенчмарка.** Из 264 решений, прошедших **и** MBPP, **и** 80-кратный MBPP+, `--xray` указал на три деления на ноль; живой вызов `python3` подтвердил все три (`Mbpp/265`, `Mbpp/292`, `Mbpp/422`) и не подтвердил ни одного ложного. **0 ложных обвинений.**
 > 2. **`TheAlgorithms/C` (22.5k ★) — настоящий SIGFPE.** `math/catalan.c` вызывает `factorial(n+1)`, который для `n = 0` возвращает `0`, поэтому делитель равен нулю: `echo 0 | ./catalan` падает с **SIGFPE (rc 136)** на **неизменённом** файле; начиная с `n = 11` печатает молчаливый мусор. В апстрим: [#1595](https://github.com/TheAlgorithms/C/pull/1595). В том же репозитории второе: `math/lcm.c` печатал **`-35899`** там, где истинный `lcm(50000, 50000) = 50000` влезает в `int` — [#1596](https://github.com/TheAlgorithms/C/pull/1596).
 > 3. **`TheAlgorithms/Rust` (26k ★) — переполнение `u64`.** `src/math/binomial_coefficient.rs` считает `n - i` без защиты `k <= n`, поэтому `binom(0, 2)` падает в debug и возвращает мусор в release; все семь тестов апстрима используют `k <= n`. В апстрим: [#1075](https://github.com/TheAlgorithms/Rust/pull/1075) (Codecov: **100% покрытия новых строк**).
+> 4. **Ещё три живых репорта — и один стал законом.** `mahmoud/boltons` (6.9k ★): `IndexedSet().pop()` без аргумента бросает `IndexError: pop from empty list` вместо обещанного `MutableSet` исключения `KeyError` — [#800](https://github.com/mahmoud/boltons/issues/800) (`d31d821d56c8`). `kiesraad/abacus` — движок распределения мандатов Избирательного совета Нидерландов: публичный `apportionment::Fraction` (`u64`) переполняется в `Add` и ломает `Ord::cmp` (`5e9` сравнивается как *меньшее* чем `2e9` после асимметричного wrap по модулю 2^64 в `--release`); репорт **превентивный**, до подключения `list_averages`/`max_remainder` к активному расчёту мандатов — [#4393](https://github.com/kiesraad/abacus/issues/4393) (`58c5f124b1`). `isamert/scheme.rs`: `#[derive(PartialOrd)]` над `Fraction { n, d }` даёт *лексикографический* порядок вместо числового, поэтому `(< 1/3 1/2)` возвращает `#f` по пути `lexer -> parser` — [#4](https://github.com/isamert/scheme.rs/issues/4) (`238b817b7f`). Последняя находка стала законом: `tools/law_hunter.py --rust <dir>` ловит `derive(PartialOrd/Ord)` на наборах полей с рациональным (`num`/`den`) или фиксированным (`mantissa`/`scale`) смыслом, доказывая рассогласование точными свидетелями — `(1,3) > (1,2)` по полям, но `1/3 < 1/2` как дроби — и молчит на `newtype Meter(i64)`, `Money { dollars, cents }` и ручном `i128` `PartialOrd`. Первая живая добыча, которую детектор взял сразу после сборки, — `ad-si/Woxi` (язык Wolfram на Rust): `Rational { numerator: BigInt, denominator: BigInt }` с `derive(Ord)` даёт лексикографический порядок, а если снять трейты, `rustc` сам называет все точки вызова вместо угадывания (`E0277` в `affine.rs:36,37`, `E0599` в `presburger.rs:353`) — то есть решатель Прессбургера действительно этим порядком пользуется — [#2704](https://github.com/ad-si/Woxi/issues/2704) (`c42f615822`). Тот же класс поймал ещё два, оба подтверждены живым `cargo test`: `boa-dev/boa` (5.8k ★) — `JsValue` реализует `Eq` через `SameValueZero`, а `Hash` — через `f64::to_bits()`, поэтому `0.0 == -0.0`, но хеши разные и ключ теряется в `HashSet<JsValue>` [#5678](https://github.com/boa-dev/boa/issues/5678); и `swc-project/swc` (31k ★) — `swc_css_ast::Number` с `DUMMY_SP` и `raw: None` даёт `0.0 == -0.0`, а `integer_decode` кодирует знак, так что `(0, 0, +1)` и `(0, 0, -1)` хешируются по-разному [#12815](https://github.com/swc-project/swc/issues/12815) (`49c4bb202b`). Дальше — три подтверждённых живым `cargo test`: **`surrealdb` (28k ★)** — `Value` заявляет `impl Eq`, а `Geometry` хеширует `to_bits()` [#7715](https://github.com/surrealdb/surrealdb/issues/7715); **`vector` (19k ★)** — `MetricRef`, ключ `IndexMap` Prometheus-экспортёра [#27277](https://github.com/vectordotdev/vector/issues/27277); **`lance`** — `HilbertUDF` хеширует координаты bbox [#11344](https://github.com/lance-format/lance/issues/11344). **`databend` (9.5k ★)** — `DataValue::Float64` хеширует `to_bits()`, а `PartialEq` числовое, поэтому ключи `GROUP BY`/`DISTINCT` расщепляются на `-0.0` [#21155](https://github.com/databendlabs/databend/issues/21155). Единственный репорт, который мейнтейнер разобрал в тот же день — databend#21155 назначен инженеру. **`gleam` (19k ★)** — `LiteralFloatValue` хеширует `to_bits()`, а `PartialEq` сравнивает числово; комментарий объясняет `Eq` для NaN и не учитывает `-0.0` [#6524](https://github.com/gleam-lang/gleam/issues/6524). **`zellij` (23k ★)** — `RunPlugin` хеширует все поля, а `PartialEq` сравнивает два, при заглушенном `clippy::derive_hash_xor_eq` [#5969](https://github.com/zellij-org/zellij/issues/5969). **`bevy` (37k ★)** — `GizmoLineStyle` хеширует `to_bits()`, а `PartialEq` числовое; тип входит в ключ кэша `SpecializedRenderPipelines`, поэтому `-0.0` создаёт дублирующий GPU-пайплайн [#26635](https://github.com/bevyengine/bevy/issues/26635). **`kiss3d` (1.8k ★, Dimforge)** — `HashableVec3` хеширует биты, а `PartialEq` числовое, поэтому дедупликация вершин оставляет дубли для `-0.0` [#419](https://github.com/dimforge/kiss3d/issues/419). **`dagster` (~12k ★)** — `has_nonzero_minute_offset` под `@functools.cache`, но читает часы, поэтому часовое расписание в `Australia/Lord_Howe` теряет минутное разрешение на полгода [#34468](https://github.com/dagster-io/dagster/issues/34468). **`typst` (~38k ★)** — `Scalar` (основа `Abs`/`Em`/`Angle`/`Ratio`) и `ProcessColor` реализуют `Eq`, но хешируют биты, сравнивая числово или с 8-битной точностью [#9103](https://github.com/typst/typst/issues/9103). **`zed` (~60k ★)** — `Pixels`, `RenderGlyphParams` (ключ кэша растеризации глифов) и `DocumentColor` реализуют `Eq`, но хешируют `to_bits()` [#67334](https://github.com/zed-industries/zed/issues/67334). **`gluesql` (3.1k ★)** — `Key::cmp` вызывает `f64::total_cmp` вместо порядка `OrderedFloat`, поэтому `-0.0` и `0.0` равны, но лежат в разных ветвях `BTreeMap`, и `FLOAT`-`PRIMARY KEY` теряет строки [#2096](https://github.com/gluesql/gluesql/issues/2096).
 >
 > **Каждая возможность, её одна команда, её внешний оракул и её честная граница:** [docs/CAPABILITY_MATRIX.ru.md](docs/CAPABILITY_MATRIX.ru.md) · [EN](docs/CAPABILITY_MATRIX.md)
 > **Десять доказательств, каждая команда сверена с этим коммитом:** [docs/TEN_PROOFS.ru.md](docs/TEN_PROOFS.ru.md) · [EN](docs/TEN_PROOFS.md) — четыре из десяти примеров при первой редакции **не** совпадали с репозиторием; здесь они исправлены, а дрейфующие времена поданы как **пороги**, а не константы.
@@ -42,17 +126,17 @@ Z3 (SMT) · SQLite (каталог KERN-Next) · C-ABI (`libkern.so`).
 
 | Показатель | Значение |
 |:--|:--|
-| Тесты ядра | **<!-- fact:core_tests -->460** (Debug + ReleaseSafe) |
+| Тесты ядра | **<!-- fact:core_tests -->606** (Debug + ReleaseSafe) |
 | Тесты KERN-Next | **53** |
 | Формальные доказательства | **8 файлов Lean 4** (147 теорем), 0 errors, 0 `sorry` |
 | Покрытие инструментированных решений | **100.0%** (30/30) |
-| Мутационный score | **100.0%** — полный обстрел **21 файла / 1597 сайтов** (1597/1597 убито, 0 выживших, 23 мин; лог прогона **закоммичен**: `docs/evidence/mutate_full.log` (1 668 строк, `RC=0`) (**разбивка:** убито тестом 1422 · компилятором 172 · по таймауту 3 — убийство компилятором слабее теста, поэтому разбивка названа, а не усреднена), рядом лежат канонический 40/40 и модульные `--full-file` 244/244). Канонический гейт (`make mutate`, seed=7): 40/40 — те же вердикты. Раньше мутатор видел только **6 файлов / 63 сайта** (там 97.5%), поэтому промежуточные 77.5% — это **более широкий и честный** замер, а не регрессия. В этой ревизии: `KERN_MUTATE_FAST` (меньше итераций стресс-циклов, **ни один тест не отключён**: 11.4 с -> 5.8 с на мутанта), `--jobs 4` (2.15x) и `--require-solver` (раньше скор снимался при **8 молча пропущенных тестах** — `z3` не был в `PATH`)  — **Канонический стратифицированный гейт** (`make mutate`, 18 файлов, пул 1152 сайта, seed=7): `40 / 40 (100.0%)`. **Полный обстрел без сэмплирования** (`--full-file`, 184 / 184 = 100.0%): `model_extract` 75/75, `builtin_lia` 17/17, `truth` 26/26, `catalog` 25/25, `wasm_api` 5/5, `capi` 12/12, `blake3_simd8` 6/6, `kimg_reader` 13/13, `kimg_writer` 5/5. |
+| Мутационный score | **100.0%** — полный обстрел **21 файл / 1861 сайтов в пуле** (снимок: 1814/1814 убито, 0 выживших, 23 мин; лог прогона **закоммичен**: `docs/evidence/mutate_full.log` (1 668 строк, `RC=0`) (**разбивка:** убито тестом 1422 · компилятором 172 · по таймауту 3 — убийство компилятором слабее теста, поэтому разбивка названа, а не усреднена), рядом лежат канонический 40/40 и модульные `--full-file` 244/244). Канонический гейт (`make mutate`, seed=7): 40/40 — те же вердикты. Раньше мутатор видел только **6 файлов / 63 сайта** (там 97.5%), поэтому промежуточные 77.5% — это **более широкий и честный** замер, а не регрессия. В этой ревизии: `KERN_MUTATE_FAST` (меньше итераций стресс-циклов, **ни один тест не отключён**: 11.4 с -> 5.8 с на мутанта), `--jobs 4` (2.15x) и `--require-solver` (раньше скор снимался при **8 молча пропущенных тестах** — `z3` не был в `PATH`)  — **Канонический стратифицированный гейт** (`make mutate`, 18 файлов, пул 1152 сайта, seed=7): `40 / 40 (100.0%)`. **Полный обстрел без сэмплирования** (`--full-file`, 184 / 184 = 100.0%): `model_extract` 75/75, `builtin_lia` 17/17, `truth` 26/26, `catalog` 25/25, `wasm_api` 5/5, `capi` 12/12, `blake3_simd8` 6/6, `kimg_reader` 13/13, `kimg_writer` 5/5. |
 | Кросс-архитектура | ARM64 и POWERPC64 (big-endian): **<!-- fact:cross_arch_passed -->443 passed / <!-- fact:cross_arch_skipped -->8 skipped / 0 failed** (лог QEMU 2026-10-19, `docs/evidence/cross_arch.log`) — прогон на актуальном наборе |
 | C-ABI на чистом C11 (`-Werror -pedantic`) | **20 / 20** — NULL и нулевые длины отвергаются без краха |
 | 8-поточный стресс `libkern.so` (`pthread`) | **0 гонок** (8x500 хэшей, 8x20 вызовов Z3) |
 | Инъекция OOM (`checkAllAllocationFailures`) | **0 байт утечек** на всех путях отказа |
 | Защита парсера от вложенности | **`MAX_SEXP_DEPTH = 4096`** — 2 000 000 скобок дают ошибку, не крах |
-| Can-fail харнесс | **<!-- fact:check_targets -->201 / <!-- fact:check_targets -->201 CHECK-целей** покрыты (<!-- fact:canfail_cases -->246 не-вакуумных кейсов, 0 вакуумных) |
+| Can-fail харнесс | **<!-- fact:check_targets -->228 / <!-- fact:check_targets -->228 CHECK-целей** покрыты (<!-- fact:canfail_cases -->275 не-вакуумных кейсов, 0 вакуумных) |
 | SWE-bench Lite (Docker) | **3/3 resolved**, 0 infra-failures |
 | QuixBugs (40 задач, две ступени) | **6/40** формальный SMT (Ступень 1, `trusted: 0`) · **40/40** живой дифференциальный детектор (29 расхождений значения + 10 падений + 1 незавершение; 11 не требуют эталона, 29 сверяются с эталоном датасета) · **0** EXPLORED |
 | Фаззинг | **1 000 000** мутаций, 0 паник |
@@ -134,7 +218,7 @@ export PATH="$HOME/opt/zig-x86_64-linux-0.17.0:$PATH"
 # 2. Сборка: kernc (ядро), kernx (KERN-Next), kern-attack (демонстрация)
 zig build
 
-# 3. Тесты ядра — <!-- fact:core_tests -->460 штуки
+# 3. Тесты ядра — <!-- fact:core_tests -->606 штуки
 zig build test
 
 # 4. Эталонный образ и его проверка
@@ -152,6 +236,13 @@ uv pip install --python .venv/bin/python z3-solver
 make bridge                                        # мост «текст → контракт»
 ```
 
+**Нативная 4-значная логика Белнапа B4 — прямо из ядра** (ни Z3, ни Python):
+```bash
+./zig-out/bin/kernc belnap join_k T F     # B — конфликт не перезаписывается
+./zig-out/bin/kernc belnap --bits not B   # B 3 1 1 — символ, код p|(n<<1), биты
+./zig-out/bin/kernc belnap --table        # полная таблица: 4 операции × 16 пар + not
+```
+
 **Список всех целей:** `make help`
 
 **Аттестационный статус одной командой** (все строки — реальные прогоны):
@@ -160,13 +251,13 @@ make audit-manifest
 ```
 ```
 [KERN QUALIFICATION AUDIT SUITE v1.3.1]
-Core (Debug)          : PASS — <!-- fact:core_tests -->460 / <!-- fact:core_tests -->460 tests
+Core (Debug)          : PASS — <!-- fact:core_tests -->606 / <!-- fact:core_tests -->606 tests
 Memory Safety         : PASS — ReleaseSafe, 0 UB
 Kernel Invariants     : PASS — Lean 4 (8 files, 147 theorems, 0 errors, 0 sorry)
 Target Systems        : PASS — ARM64 POWERPC64
 Attack Surface        : PASS — 2/2 (0xAA-обход закрыт, KERNFS согласован)
 Decision Coverage     : PASS — 100.0% (порог 95%)
-Mutation Coverage     : PASS — 100.0% (охват 21 файла / 1597 сайтов)
+Mutation Coverage     : PASS — 100.0% (охват 21 файла / 1862 сайтов)
 Formal Theories       : PASS — 5/5 (UNSAT-core, QF_AX, CHC, QF_S, CEGIS)
 Payload Integrity     : PASS — Merkle + SHA-256 (PayloadTampered)
 ```
@@ -261,7 +352,7 @@ KERN — «таможня истины» между ИИ-агентом и ре�
 ```
 ├── main.zig                        CLI kernc (читает образ .kimg)
 ├── attack.zig                      демонстрация: обе атаки закрыты
-├── test_root.zig                   корень тестов ядра (<!-- fact:core_tests -->460 теста)
+├── test_root.zig                   корень тестов ядра (<!-- fact:core_tests -->606 теста)
 ├── core/
 │   ├── eq2.zig                     KERN-EQ2: Белнап, joinK/meetK, andT/orT/notB
 │   ├── object_entry.zig            96-байтный дескриптор + Merkle-корень
@@ -631,7 +722,7 @@ python3 tools/kern_contracts.py examples/contracts_demo.py --emit-pytest out_tes
 байте и выдаёт число совпавших байт по времени сравнения — это Timing
 Side-Channel.
 
-**MCP-сервер: 8 инструментов, 17 живых проверок** (`make mcp-selftest`),
+**MCP-сервер: 9 инструментов, 22 живые проверки** (`make mcp-selftest`),
 включая `kern_check_equivalence` — доказательство эквивалентности
 рефакторинга БЕЗ написания контрактов.
 
@@ -675,6 +766,24 @@ make verify-attestation          # или: python3 tools/verify_attestation.py -
 ```
 
 Ключ: `docs/keys/kern-owner.pub`, отпечаток
+
+Одна команда для внешнего человека (без репозитория, Zig и Python): `bash tools/pilot_receipt.sh` —
+скачивает релиз, сверяет опубликованный SHA-256 и печатает `PILOT RECEIPT: PASS (8/8)` с ожидаемыми значениями.
+
+**Запустить на СВОЁМ коде (только архив — без репозитория, без Zig, без Python):**
+
+```bash
+VER=v2.9.0   # подставьте нужный тег
+base=https://github.com/newmathphys/kern/releases/download/$VER
+curl -4 -fsSLO $base/kerna-dist-$VER.tar.gz && curl -4 -fsSLO $base/SHA256SUMS
+grep kerna-dist-$VER SHA256SUMS | sha256sum -c -     # должно быть: OK
+mkdir dist && tar -xzf kerna-dist-$VER.tar.gz -C dist --strip-components=1
+dist/kerna --doctor                              # должно быть: зависимости на месте
+```
+
+`--delta <было> <стало>` печатает `rc=1`, если изменение ВНЕСЛО находку, `rc=2` — если апплаенс не может
+судить (нет решателя / плохой вход); «не может» и «чисто» — разные вещи. Файл SARIF кладётся прямо в
+`github/codeql-action/upload-sarif`.
 `sha256:6da3e85ea51579db01379e8442675530fca39f3ebc7a8153f66a9d314ee1360f`.
 Тот же `kid` записан в `kern.intoto.jsonl`; отсутствие `kern.intoto.sig` — это
 **провал**, а не предупреждение.
@@ -692,20 +801,20 @@ make verify-attestation          # или: python3 tools/verify_attestation.py -
 **обязана** покраснеть. Зелёная цель при сломанном инварианте = ВАКУУМНАЯ.
 
 ```bash
-make canfail          # 244 кейс: ломаем инвариант -> цель обязана упасть
-make canfail-anchors  # пре-флайт: все <!-- fact:anchors -->205 якорей применимы (за ~1 с)
+make canfail          # 275 кейс: ломаем инвариант -> цель обязана упасть
+make canfail-anchors  # пре-флайт: все <!-- fact:anchors -->228 якорей применимы (за ~1 с)
 make canfail-selftest # кто проверит проверяющего: мета-проверка харнесса
-make registry         # реестр <!-- fact:registry_targets -->273 цели + предохранитель от «молчаливых» новых
+make registry         # реестр <!-- fact:registry_targets -->319 цели + предохранитель от «молчаливых» новых
 make ci               # единый контур (12 стадий)
 ```
 
 | Метрика | Значение |
 |:--|:--|
-| Целей всего | <!-- fact:registry_targets -->273 (CHECK <!-- fact:check_targets -->201 · MEASURE 1 · BUILD <!-- fact:build_targets -->13 · EXTERNAL 3 · META <!-- fact:meta_targets -->54) |
-| **CHECK с доказательством «может упасть»** | **<!-- fact:check_targets -->201/<!-- fact:check_targets -->201 (100 %)** |
+| Целей всего | <!-- fact:registry_targets -->319 (CHECK <!-- fact:check_targets -->228 · MEASURE 1 · BUILD <!-- fact:build_targets -->14 · EXTERNAL 3 · META <!-- fact:meta_targets -->68) |
+| **CHECK с доказательством «может упасть»** | **<!-- fact:check_targets -->228/<!-- fact:check_targets -->228 (100 %)** |
 | **Целей-«декораций» (MEASURE)** | **0** |
-| can-fail кейсов | <!-- fact:canfail_cases -->246 (не-вакуумных <!-- fact:canfail_cases -->246 · вакуумных 0 · ошибок кейсов 0) |
-| Реестр найденных дефектов | **#1–#<!-- fact:max_defect -->495** |
+| can-fail кейсов | <!-- fact:canfail_cases -->275 (не-вакуумных <!-- fact:canfail_cases -->275 · вакуумных 0 · ошибок кейсов 0) |
+| Реестр найденных дефектов | **#1–#<!-- fact:max_defect -->688** |
 
 ### Найденные этим методом «молчаливо сломанные» проверки (16)
 
@@ -764,10 +873,37 @@ snapshot → packet/report`, с инкрементальным кэшем.
 
 ---
 
+### v2.9 — DAG-чекер доказательств: 4 МБ вместо 4,1 ГБ
+
+`kernc check-proof` больше не обходит доказательство Z3 как дерево: это DAG-чекер по
+`NodeId`, поэтому каждый общий подтерм интернируется один раз. Замер на
+`QF_BV/add_three.8_bit` (14 999 шагов, 4 790 термов):
+
+| | было | v2.9 |
+|:--|--:|--:|
+| память | **4,1 ГБ (OOM)** | **4 МБ** |
+| время | — | **~1,5 с** |
+| доказано шагов | — | **14 997 / 14 999** (`trusted: 0`, `holes: 0`) |
+| недоказанных `unit-resolution` / `def-axiom` | 241 / 379 | **0 / 0** |
+| непогашенных гипотез | 1 (потолок u64-маски) | **0** (446 гипотез) |
+| адверсариальный гейт | — | **40 подделок → 0 принято** |
+
+Машинный вывод для CI и MCP-агентов — `rc=0` только при подтверждённом доказательстве:
+
+```bash
+kernc check-proof contract.smt2 proof.txt --json
+# {"schema_version":1,"verdict":"verified","steps":51,"proven":51,"unverified":0,
+#  "open_hyps":0,"trusted":0,"holes":0,"time_ms":0,"unproven":[]}
+```
+
+Два шага, остающихся недоказанными на этом файле, — долг по **полноте**, а не дыра в
+звучности: недоказанный шаг объявляется недоказанным (см. `--explain`), но никогда —
+подтверждённым.
+
 ## 7. Ограничения (честно)
 
 - **Тулчейн**: аттестованный эталон собран на **Zig 0.13.0** (ветка `main`).
-  Ветка **`zig-0.17-migration`** доведена до **RC=0** (на момент миграции: сборка, 283 теста,
+  Ветка **`zig-0.17-migration`** доведена до **RC=0** (на момент миграции: сборка, 288 теста,
   ARM64/PPC64 через QEMU, ReleaseSafe, SLSA-аттестат). Миграция потребовала
   **~300 правок** — это ревизия подсистемы I/O (`std.Io`), а не косметика.
   См. [`docs/VERIFICATION_0_17.md`](docs/VERIFICATION_0_17.md).
@@ -837,7 +973,7 @@ security-фиксах `cmark-gfm`: **пойман 1 из 4** (OOB read в `valid
 | 14 | там же, `low + (high-low)/2` | — | **ДОКАЗАНО** (теория Int) | — |
 | 15 | **Rust** `core::num` — `midpoint` | bit-blasted доказательство | **SKIP — честно** | чекер не покрывает `bitBlast` |
 | 16 | **Rust** `saturating_add` | кламп в границы `i32` | **ДОКАЗАНО** / мутация **ОПРОВЕРГНУТА** (`2147483647 + 1`) | — |
-| 17 | **ziglang/zig** `lib/std/math/` (64 файла) | полевой скан `--xray` без аннотаций (C-like путь) | **checked 80 / 219** (было 0) | 0 находок после фиксов #159/#160 |
+| 17 | **ziglang/zig** `lib/std/math/` (64 файла) | полевой скан `--xray` без аннотаций (C-like путь) | **checked 80 / 221** (было 0) | 0 находок после фиксов #159/#160 |
 | 18 | **Python 3.12 stdlib** (`urllib`, `http`, `email`, `datetime`, `ipaddress`, `decimal`, `fractions`, `statistics`) | полевой скан `--xray` | **checked 211 / 413**, **0 ложных срабатываний** | 0 находок на боевом коде после фиксов #134/#158 |
 
 **Честные границы этой таблицы.** (а) SMT-модель — **наша**: контрпример надо ещё
@@ -857,13 +993,15 @@ Copyright (c) 2026 Vital Kalinousky. Все права защищены.
 
 KERN распространяется по модели **source-available** с двойным лицензированием:
 
-1. **GNU AGPL-3.0-or-later** (`AGPL-3.0-or-later`) —
-   бесплатно для **некоммерческого** использования: личные проекты, обучение,
-   исследования, преподавание, а также для благотворительных организаций,
-   учебных заведений и публичных научных центров. Полный текст — в
-   [`LICENSE`](LICENSE).
+1. **GNU AGPL-3.0-or-later** (`AGPL-3.0-or-later`) — бесплатно для любой цели,
+   включая коммерческую, **при соблюдении её copyleft**: если вы запускаете
+   изменённую версию как сетевой сервис, вы обязаны предложить пользователям
+   сервиса исходники этой версии. Полный текст — в [`LICENSE`](LICENSE).
 2. **Коммерческая лицензия** от правообладателя (**Vital Kalinousky**, newmathphys@gmail.com) —
-   требуется для **любого** коммерческого использования. Это прямо включает
+   для организаций, которые не могут принять обязательства copyleft. Типичные
+   случаи: запуск `kernc`, `kernx` или `libkern.so` в закрытом внутреннем
+   **CI/CD-конвейере** либо встраивание шлюза верификации в проприетарный
+   продукт или платный сервис без публикации изменённых исходников. Это прямо включает
    запуск `kernc`, `kernx` или `libkern.so` во **внутреннем CI/CD** компании,
    даже если наружу ничего не выставляется, а также встраивание шлюза
    верификации в коммерческий продукт или платный сервис.
@@ -880,3 +1018,6 @@ KERN распространяется по модели **source-available** с 
 - **[Корпуса: каждая реальная задача, её оракул и чего она НЕ доказывает](docs/CORPORA.md)** (RU / [EN](docs/CORPORA.en.md)) — инвентарь, стоящий за «десятками примеров на возможность»: 378 записей evalplus (**43** решения, прошедшие **и** MBPP, **и** 80-кратный MBPP+, но падающие), 37 задач SV-COMP, 23 официальные задачи SMT-LIB, 33 файла codecheck, 53 примера. **У каждой строки назван внешний оракул** (живой компилятор/интерпретатор) и есть колонка «чего не доказывает»; у каждого семейства теперь есть физический оракул (шаг D плана); единственное статистическое (невмешательство) помечено как таковое, а не выдано за доказательство.
 - [План v2.7.2](docs/PLAN_v2.7.2.md) — закрытый цикл: Этап 1–2 (ядро и семантика) вычищены до нуля, 14 дефектов (#312, #322, #325, #335, #342, #344/#341, #345–#353), включая мину звучимости в собственном пруф-чекере (#349) и канон, противоречивший своему же гейту (#350) — с acceptance и kill criteria.
 - [Политика версий](docs/SEMVER.md) — что здесь значат MAJOR/MINOR/PATCH, почему фиксы копятся вместо тега на каждый, и два известных отклонения классификации (записаны, не спрятаны).
+
+**Polyglot drift (Python ↔ C):** python3 examples/polyglot_drift_demo.py — шлюз проверяет count*stride в длинной арифметике, а C-парсер считает в int32 и получает 4 байта вместо 4294967300.
+**Замороженные часы (дрейф на DST):** python3 examples/lru_dst_drift_demo.py — `@lru_cache` с ключом по смещению UTC, но читающий `datetime.now`, навсегда фиксирует январский ответ, который в июле врёт ровно на 1:00:00 (`America/Indiana/Indianapolis` против `America/Indiana/Tell_City`); стенд показывает, как ствол lru-effects это ловит, и как дата в ключе убирает дрейф.

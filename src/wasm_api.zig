@@ -27,6 +27,18 @@ const proof_check = @import("verifier/proof_check.zig");
 /// Статическая арена: всё, что решателю нужно, живёт здесь.
 var wasm_buf: [4 * 1024 * 1024]u8 = undefined;
 
+/// ВХОДНОЙ буфер для данных из JS (SMT-скрипт + Z3-сертификат).
+///
+/// ПОЧЕМУ ОТДЕЛЬНЫЙ, А НЕ `wasm_buf` (ИЗМЕРЕНО, РЕВЬЮ, СПРАВЕДЛИВО). Соблазн был
+/// отдать наружу `&wasm_buf` — и это дало бы САМОЗАТИРАНИЕ: `allocator()`
+/// переинициализирует `FixedBufferAllocator` в НАЧАЛО `wasm_buf` перед каждым
+/// вызовом, поэтому первая же аллокация парсера S-выражений легла бы ровно на
+/// адрес, куда JS только что записал `smt`/`proof`, и затрёрла входные строки
+/// собственными структурами AST прямо во время проверки. Отсюда: отдельный буфер,
+/// физически не пересекающийся с ареной. 64 КБ — с запасом (реальные контракты и
+/// сертификаты — единицы килобайт), а размер модуля от него не зависит.
+var wasm_input_buf: [64 * 1024]u8 = undefined;
+
 /// Состояние аллокатора держим ГЛОБАЛЬНО: `allocator()` возвращает указатель
 /// внутрь этого значения, поэтому локальная переменная дала бы висячий
 /// указатель (поймано компилятором: `expected '*T', found '*const T'`).
@@ -52,7 +64,20 @@ fn unpackBit(v: u8) truth.Bit {
 /// `JOIN_K` — монотонное объединение свидетельств двух агентов.
 /// ИЗМЕРЕНО (нативный тест `test-next`): `JOIN_K(T, F) = B`, и `B` поглощает
 /// любые последующие `T` (`JOIN_K(B, T) = B`) — противоречие НЕ перезаписывается.
+// --- ВХОДНОЙ БУФЕР ДЛЯ JS ---------------------------------------------------
+// Две функции, потому что ОДНОГО указателя недостаточно: JS обязан знать предел и
+// не выйти за границу (иначе запись в чужую статику). Возвращаем `[*]u8` —
+// wasm-адрес в линейной памяти, который JS читает через `new Uint8Array(memory.buffer, ptr, cap)`.
+export fn kern_wasm_input_ptr() [*]u8 {
+    return &wasm_input_buf;
+}
+
+export fn kern_wasm_input_cap() usize {
+    return wasm_input_buf.len;
+}
+
 export fn kern_wasm_belnap_join(a: u8, b: u8) u8 {
+
     return packBit(truth.Bit.join(unpackBit(a), unpackBit(b)));
 }
 
@@ -103,7 +128,28 @@ export fn kern_wasm_lia_unsat2(a1: i64, b1: i64, c1: i64, a2: i64, b2: i64, c2: 
 
 const t = std.testing;
 
+test "wasm: входной буфер — ёмкость 64 КБ и НЕПЕРЕСЕЧЕНИЕ с ареной" {
+    // ЗАЧЕМ ИМЕННО ТАК. Экспорты `input_ptr`/`input_cap` появились для песочницы:
+    // JS кладёт туда smt+proof. Если бы `input_ptr` указывал внутрь `wasm_buf`,
+    // то первая же аллокация парсера (FixedBufferAllocator стартует с НАЧАЛА
+    // wasm_buf) затёрла бы вход прямо во время проверки — самозатирание.
+    // Тест убивает три мутанта сразу: `cap -> 0`, `cap -> иное число`,
+    // `ptr -> адрес внутри арены`.
+    try t.expectEqual(@as(usize, 64 * 1024), kern_wasm_input_cap());
+
+    const in_ptr = @intFromPtr(kern_wasm_input_ptr());
+    const in_end = in_ptr + kern_wasm_input_cap();
+    const ar_ptr = @intFromPtr(&wasm_buf);
+    const ar_end = ar_ptr + wasm_buf.len;
+
+    try t.expect(in_ptr != 0);                 // нулевой адрес недопустим
+    try t.expect(in_end > in_ptr);             // ёмкость не переполняет адреса
+    // Диапазоны обязаны быть РАЗДЕЛЬНЫМИ: либо вход целиком до арены, либо после.
+    try t.expect(in_end <= ar_ptr or in_ptr >= ar_end);
+}
+
 test "wasm: JOIN_K(T, N) = T, JOIN_K(T, F) = B, B поглощает T" {
+
     const T: u8 = packBit(.{ .p = true, .n = false });
     const F: u8 = packBit(.{ .p = false, .n = true });
     const N: u8 = packBit(.{ .p = false, .n = false });

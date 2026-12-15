@@ -244,6 +244,28 @@ def main() -> int:
                 print("      " + " ".join(out.split())[:200])
                 bad += 1
 
+            # R9 (#516/T3): `--live` В АВТОНОМНОМ БИНАРЕ НЕДОСТУПЕН, И ЭТО ДОЛЖНО
+            # БЫТЬ НАЗВАНО ИМЕННО ТОГДА, КОГДА ЕГО ПОПРОСИЛИ. Проверяем
+            # ПОВЕДЕНИЕ: запрос `--live` обязан дать в выводе названное
+            # «недоступно/НЕДОСТУПНО», а не молча отработать «как будто»
+            # (класс #370: отчёт говорит не то, что произошло).
+            r9 = subprocess.run([str(bin_path)] + ["--delta", str(d / "base"), str(d / "head"), "--live"],
+                                capture_output=True, text=True, timeout=600,
+                                env=_isolated_env())
+            out9 = (r9.stdout or "") + (r9.stderr or "")
+            # Требуем строку ПРО `--live` (иначе проверка засчиталась бы по общему
+            # сообщению об импорте и ничего не доказывала — класс вакуумного теста).
+            line9 = next((x.strip() for x in out9.splitlines()
+                          if "--live" in x and "недоступн" in x.lower()), "")
+            if line9:
+                print(f"[OK] R9: `--live` в апплаенсе назван недоступным: {line9[:80]}")
+            else:
+                print(f"[FAIL] R9: `--live` запрошен, но недоступность НЕ НАЗВАНА "
+                      f"ИМЕННО ПРО `--live` (rc={r9.returncode}) — живой слой молча "
+                      f"подменён формулами")
+                print("      " + " ".join(out9.split())[:200])
+                bad += 1
+
             # R7 (#513): ОТКАЗ ИНСТРУМЕНТА НЕ СМЕЕТ ВЫГЛЯДЕТЬ КАК ЗЕЛЁНЫЙ ГЕЙТ.
             # Замер на ОПУБЛИКОВАННОМ v2.8.2: `kernc` из CI содержал 165
             # инструкций AVX-512 (zmm) → на CPU без AVX-512 SIGILL(132) →
@@ -267,6 +289,128 @@ def main() -> int:
                 line = next((x.strip() for x in out2.splitlines() if "[!]" in x), "нет [!]")
                 print(f"[OK] R7: сломанный `kernc` → rc={r2.returncode}, названо: "
                       f"{line[:90]}")
+
+            # R10 (#497 ЗАКРЫТ ДЕЛОМ): `--sarif` ОБЯЗАН создавать валидный SARIF 2.1.0
+            # НА ДИСКЕ. Проверяем поведение упакованного бинаря: файл существует,
+            # `version == "2.1.0"`, results совпадают с числом новых находок, у каждого
+            # есть `ruleId` семейства KERN, `artifactLocation.uri` и `startLine >= 1`.
+            stub.unlink(missing_ok=True)          # вернуть рабочий `kernc`
+            sarif_out = d / "kern.sarif"
+            r10 = subprocess.run([str(bin_path), "--delta", str(d / "base"), str(d / "head"),
+                                  "--no-semantic", "--sarif", str(sarif_out), "--json"],
+                                 capture_output=True, text=True, timeout=900,
+                                 env=_isolated_env())
+            probs: list[str] = []
+            if not sarif_out.exists():
+                probs.append("файл SARIF НЕ создан (обещание без артефакта)")
+            else:
+                try:
+                    doc = json.loads(sarif_out.read_text(encoding="utf-8"))
+                except json.JSONDecodeError as e:
+                    probs.append(f"SARIF не JSON: {e}")
+                    doc = None
+                if doc is not None:
+                    if doc.get("version") != "2.1.0":
+                        probs.append(f"version={doc.get('version')!r} вместо '2.1.0'")
+                    runs = doc.get("runs") or []
+                    if not runs:
+                        probs.append("нет runs[0]")
+                    else:
+                        res = runs[0].get("results") or []
+                        try:
+                            want = len(json.loads(r10.stdout or "{}").get("new_findings", []))
+                        except json.JSONDecodeError:
+                            want = -1
+                        if want >= 0 and len(res) != want:
+                            probs.append(f"results {len(res)} != новых находок {want}")
+                        for r in res:
+                            loc = (((r.get("locations") or [{}])[0]).get("physicalLocation") or {})
+                            if not (loc.get("artifactLocation") or {}).get("uri"):
+                                probs.append("нет artifactLocation.uri")
+                            if int((loc.get("region") or {}).get("startLine") or 0) < 1:
+                                probs.append("startLine < 1")
+                            if not str(r.get("ruleId", "")).startswith("KERN"):
+                                probs.append(f"ruleId {r.get('ruleId')!r} не из семейства KERN")
+            if probs:
+                print(f"[FAIL] R10: SARIF из апплаенса НЕВЕРЕН — {probs[0]} (rc={r10.returncode})")
+                bad += 1
+            else:
+                print(f"[OK] R10: апплаенс пишет валидный SARIF 2.1.0 "
+                      f"({sarif_out.stat().st_size} Б, results = новым находкам, startLine >= 1)")
+
+            # R11 (#568): ЗАКОН ПРОЕКТА `KERN.md` ИЗ УПАКОВАННОГО БИНАРЯ.
+            # Клиент кладёт `./kerna` и `KERN.md` в папку и запускает `./kerna .`:
+            # обязаны появиться четыре исхода, а «закон нарушен» — код возврата 1.
+            proj = d / "proj"
+            (proj / "tests").mkdir(parents=True, exist_ok=True)
+            (proj / "bank.py").write_text(
+                "def withdraw(balance, amount):\n    return balance - amount\n"
+                "\ndef fee(amount):\n    return amount // 100 + 1\n"
+                "\ndef backdoor_transfer(a, b):\n    return a + b\n", encoding="utf-8")
+            (proj / "tests" / "test_bank.py").write_text(
+                "from bank import fee\n\ndef test_fee():\n    assert fee(1000) == 11\n",
+                encoding="utf-8")
+            (proj / "KERN.md").write_text(
+                "# Контракт проекта\n\n- require_all_functions_covered: true\n"
+                "- tests: tests/\n\n### bank.py :: withdraw(balance, amount)\n"
+                "- requires: balance >= 0 and amount >= 0 and amount <= balance\n"
+                "- ensures: result >= 0 and result <= balance\n\n"
+                "### bank.py :: fee(amount)\n- requires: amount >= 0\n"
+                "- ensures: result == amount // 100\n", encoding="utf-8")
+            # РЕСУРСЫ РЯДОМ, как в архиве у клиента (#568, ИЗМЕРЕНО):
+            # апплаенс ищет `kernc` ЖЁСТКО в `<свой каталог>/zig-out/bin/kernc`
+            # и НЕ читает `KERN_KERNC`/`Z3` из окружения. Без этой раскладки
+            # проверка закона получала «нет вердикта» и весь KERN.md уходил в [N].
+            app11 = d / "app11"
+            (app11 / "zig-out" / "bin").mkdir(parents=True, exist_ok=True)
+            (app11 / ".venv" / "bin").mkdir(parents=True, exist_ok=True)
+            shutil.copy2(bin_path, app11 / bin_path.name)
+            _kc = ROOT / "zig-out" / "bin" / "kernc"
+            if _kc.is_file():
+                shutil.copy2(_kc, app11 / "zig-out" / "bin" / "kernc")
+            _z3b = ROOT / ".venv" / "bin" / "z3"
+            if _z3b.is_file():
+                shutil.copy2(_z3b, app11 / ".venv" / "bin" / "z3")
+            r11_bad = subprocess.run([str(app11 / bin_path.name), str(proj)],
+                                     capture_output=True, text=True, timeout=900,
+                                     env=_isolated_env(), cwd=str(app11))
+            out11 = r11_bad.stdout + r11_bad.stderr
+            probs11 = []
+            if r11_bad.returncode != 1:
+                probs11.append(f"нарушенный закон дал rc={r11_bad.returncode}, а обязан 1")
+            if "[B]" not in out11:
+                probs11.append("нет [B] КОНФЛИКТ (тесты зелёные, закон нарушен)")
+            if "[N]" not in out11 or "НЕ ОПИСАНА" not in out11:
+                probs11.append("нет [N] НЕ ОПИСАНА (функция вне закона)")
+            # а после починки и описания всех функций — rc=0
+            (proj / "bank.py").write_text(
+                "def withdraw(balance, amount):\n    return balance - amount\n"
+                "\ndef fee(amount):\n    return amount // 100\n"
+                "\ndef transfer(a, b):\n    return a + b\n", encoding="utf-8")
+            (proj / "KERN.md").write_text(
+                "# Контракт проекта\n\n- require_all_functions_covered: true\n"
+                "- tests: tests/\n\n### bank.py :: withdraw(balance, amount)\n"
+                "- requires: balance >= 0 and amount >= 0 and amount <= balance\n"
+                "- ensures: result >= 0 and result <= balance\n\n"
+                "### bank.py :: fee(amount)\n- requires: amount >= 0\n"
+                "- ensures: result == amount // 100\n\n"
+                "### bank.py :: transfer(a, b)\n"
+                "- requires: a >= 0 and b >= 0 and a + b <= 1000\n"
+                "- ensures: result == a + b\n", encoding="utf-8")
+            r11_ok = subprocess.run([str(app11 / bin_path.name), str(proj)],
+                                    capture_output=True, text=True, timeout=900,
+                                    env=_isolated_env(), cwd=str(app11))
+            out11b = r11_ok.stdout + r11_ok.stderr
+            if r11_ok.returncode != 0:
+                probs11.append(f"выполненный закон дал rc={r11_ok.returncode}, а обязан 0")
+            if "ЗАКОН ПРОЕКТА ВЫПОЛНЕН" not in out11b:
+                probs11.append("нет строки «ЗАКОН ПРОЕКТА ВЫПОЛНЕН»")
+            if probs11:
+                print(f"[FAIL] R11: закон проекта из апплаенса НЕВЕРЕН — {probs11[0]}")
+                bad += 1
+            else:
+                print("[OK] R11: апплаенс читает KERN.md: [B] конфликт и [N] не описана "
+                      "ловятся, rc=1; после починки — «ЗАКОН ПРОЕКТА ВЫПОЛНЕН», rc=0")
         finally:
             shutil.rmtree(d, ignore_errors=True)
 

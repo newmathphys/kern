@@ -11,7 +11,7 @@
 > `docs/NEXT_SESSION.md` (handoff) → **this file** (the work) →
 > `docs/CAPABILITY_MATRIX.md` (what is proven and what each proof does NOT show).
 
-> **Facts (EN/RU, kept in sync by `make sync`):** core <!-- fact:core_tests -->460 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->491 · CHECK <!-- fact:check_targets -->201 · cases <!-- fact:canfail_cases -->246 · anchors <!-- fact:anchors -->205 · registry <!-- fact:registry_targets -->273 · META <!-- fact:meta_targets -->54 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff
+> **Facts (EN/RU, kept in sync by `make sync`):** core <!-- fact:core_tests -->606 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->637 · CHECK <!-- fact:check_targets -->228 · cases <!-- fact:canfail_cases -->275 · anchors <!-- fact:anchors -->228 · registry <!-- fact:registry_targets -->319 · META <!-- fact:meta_targets -->68 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff
 
 ---
 
@@ -358,11 +358,11 @@ were reverted; the file was restored to `afbac7d`.
 
 ### 7.3 The acceptance oracle (met)
 
-**`total` must become EXACTLY `150` (toolkit, after #410: 458 − 309 artefacts) and `308` (cmark, K=0)** —
+**`total` must become EXACTLY `150` (toolkit, after #410: 458 − 311 artefacts) and `308` (cmark, K=0)** —
 this is the regression oracle, and it will also catch a migration error to `tree-sitter`.
 
 MEASURED (`8a509fd`): `cmark-gfm/src` **308** (K = 0 — the C path is untouched), `toolkit/packages`
-**150** (458 − 309), `lost_real_functions == 0`. The removed entries carry six unique names and all
+**150** (458 − 311), `lost_real_functions == 0`. The removed entries carry six unique names and all
 are artefacts: `'await '` x195, `'throw new '` x101, `'new '` x6, `'throw '` x5, `'await new '` x1,
 `'private '` x1.
 

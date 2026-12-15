@@ -24,6 +24,21 @@ import atexit
 import json
 import os
 _ZIG_BIN = os.environ.get("ZIG") or "zig"   # ДЕФЕКТ #448: уважать $ZIG
+
+# ДЕФЕКТ #535 (ИЗМЕРЕНО в CI на 9ed7495b): после откатов харнесс ВСЕГДА
+# пересобирал Zig-артефакты (`zig build`), даже когда кейс не трогал ни одного
+# исходника артефактов. В job `formal-lean` Zig нет — и кейс `lean-sorry`
+# (правит `.lean`) падал на пересборке, а не на своей проверке. Правило:
+# пересборка ОБЯЗАТЕЛЬНА только если кейс менял источник артефакта
+# (`.zig`/`.rs`/`src/…`); иначе это названный пропуск. Защита #guardrail-verdict
+# (протухший `libkern.so`) сохранена: любой `.zig` по-прежнему требует сборки.
+_PATCHED_PATHS: list[str] = []
+
+
+def _needs_rebuild() -> list[str]:
+    """Файлы, из которых собираются артефакты (пересборка обязательна)."""
+    return [p for p in _PATCHED_PATHS
+            if p.endswith((".zig", ".rs")) or p.startswith(("src/", "build.zig"))]
 import re
 import signal
 import shutil
@@ -32,7 +47,11 @@ import sys
 import time
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parent.parent
+# Путь К СЕБЕ фиксируется на уровне модуля: `__main__` перезапускает харнесс
+# в git-worktree (`_reexec_in_worktree`), и относительный `__file__` после
+# смены каталога указывал бы в другой файл.
+SELF = Path(__file__).resolve()
+ROOT = SELF.parent.parent
 
 
 def sh(cmd: str, timeout: int = 600) -> int:
@@ -141,6 +160,7 @@ def touch(rel: str) -> None:
     смотрит только FAULTABLE) докладывала «дерево чистое». Класс дефекта #48.
     Теперь `touch()` ведёт себя так же строго, как `patch()`.
     """
+    _PATCHED_PATHS.append(rel)
     if rel not in FAULTABLE:
         raise RuntimeError(
             f"{rel} отсутствует в FAULTABLE — правка НЕ будет откачена! "
@@ -343,22 +363,67 @@ class Fault:
 
 
 FAULTABLE = [
+    # v2.9: кейс json-contract правит САМУ проверку контракта (без пересборки
+    # Zig) — файл обязан быть в списке, иначе подсадка осталась бы в дереве.
+    "tools/json_contract_check.py",
+    # окно №78: кейс `law-hunter` правит детектор законов — файл обязан быть
+    # в списке, иначе подсадка осталась бы в дереве (класс #225).
+    "tools/law_hunter.py",
+    # ствол z3-alloc: кейс правит генератор свидетелей — файлы обязаны
+    # быть в списке, иначе подсадка осталась бы в дереве (класс #225).
+    "tools/_witness.py",
+    "tools/api_hunt.py",
     # #493: кейс `license-header` правит ЗАГОЛОВОК фикстуры — файл обязан быть
     # #494: кейс `kerna` правит ДОКТОРА — файл обязан быть в списке, иначе
     # подсадка осталась бы в дереве (класс #225).
     "tools/kerna_doctor.py",
+    # #705: кейс `tuple-macros` правит реальную логику AST-проекции — файл обязан
+    # быть в списке, иначе подсадка осталась бы в дереве (класс #225).
+    "tools/kern_tuple.py",
     # ШАГ 2: кейс `action-doctor` правит `action.yml` — файл обязан быть в
     # списке, иначе подсадка осталась бы в дереве (класс #225).
     "action.yml",
+    # #562: кейс `receipts-blind` правит индекс квитанций — файл обязан быть
+    # в списке, иначе подсадка осталась бы в дереве (класс #225).
+    "docs/capabilities_receipts.json",
+    # #568: кейс `project-spec-blind` правит KERN.md фикстуры.
+    "tests/fixtures/project_spec/KERN.md",
     # #505: кейс `pilot-gate-blind` правит вердикт `audit_delta` — файл обязан
     # быть в списке, иначе подсадка осталась бы в дереве (класс #225).
     "tools/audit_delta.py",
+    # #538: кейс `prove-all-real-blind` правит ожидания стенда — файл обязан
+    # быть в списке, иначе подсадка осталась бы в дереве (класс #225).
+    # ОКНО №13: кейс `xray-none` мутирует мини-CFG в отдельном модуле.
+    "tools/xray_none.py",
+    # ОКНО №16: кейс `live-replay` мутирует замок строки резолвера.
+    "tools/live_replay.py",
+    "tools/prove_all_capabilities_real.py",
 
     # в списке, иначе подсадка осталась бы в дереве (класс #225).
     "tests/fixtures/precision_clean/clean.py",
     # #489: кейс `kern-scan` правит паспорт аудита — файл обязан быть в списке,
     # иначе подсадка осталась бы в дереве (класс #225).
     "tools/kern_scan.py",
+    # #646 (САНКЦИОНИРОВАНО): файлы ниже добавлены ОСОЗНАННО, чтобы кейсы могли
+    # доказать способность падать новым гейтам:
+    #   tools/funnel_accounting.py — содержит законы @kern:, которые доказывает
+    #     `make tools-laws-check`; ломаем закон -> гейт обязан покраснеть;
+    #   tools/ci.sh — если тихо убрать вызов гейта из конвейера, число осиротевших
+    #     целей растёт (110 -> 111) и `make orphan-gates-check` обязан закричать.
+    #     Именно это — самая частая реальная диверсия: «отключить неудобную проверку».
+    "tools/funnel_accounting.py",
+    "tools/ci.sh",
+    # #652: гейт релизных ассетов. Ломаем ПОРОГ разрыва (MAX_TAG_GAP), и кейс
+    # обязан покраснеть на фикстуре «21 мёртвый тег» — то есть проверяется
+    # поведение, а не текст теста.
+    "tools/release_assets_check.py",
+    # #656: генератор подписи песочницы. Ломаем СВЕРКУ БАЙТ (sha256 не тех данных),
+    # и `playground-check` обязан покраснеть: страница подписывалась бы одним sha,
+    # а исполняла другие байты.
+    "tools/gen_playground_manifest.py",
+    # #668: стенд очной дуэли. Ломаем ПОРОГ побед: стенд, который «выигрывает всегда»,
+    # ничего не измеряет. Мутант требует 13 побед из 12 раундов -> гейт обязан упасть.
+    "tools/head_to_head.py",
     # #474: кейс `evidence-trust` правит СГЕНЕРИРОВАННУЮ таблицу доказательств
     # (снимает `trusted N` у `PROVEN`) — файл обязан быть в списке, иначе
     # подсадка осталась бы в дереве (класс #225).
@@ -540,6 +605,7 @@ FAULTABLE = [
     "tools/deal_contracts.py",
     "tools/os_signal_flood.py",
     "src/core/eq2.zig",
+    "benchmarks/full_spectrum/06_kimg_ed25519.json",
     "src/next/state_axes.zig",
     "src/next/evidence_ledger.zig",
     "src/core/kimg_reader.zig",
@@ -572,6 +638,27 @@ FAULTABLE = [
     "examples/self_verify.zig",
     "examples/edge_cases.zig",
     "examples/edge_cases.py",
+
+    # ОКНО №38: кейсы новых ворот (contract/evidence/hero/transfer/matrix/hunt)
+    # патчат ЭТИ генераторы. ИЗМЕРЕНО в CI 46453098570: без записи в FAULTABLE
+    # кейсы честно отказывались работать («правка НЕ будет откачена»), и шаг
+    # CAN-FAIL падал на них — то есть защита сработала, но список отстал.
+    "tools/gen_contract.py",
+    "tools/gen_evidence_index.py",
+    "tools/gen_transfer_bundle.py",
+    # #680: кейс `transfer-guard` теперь саботирует САМ АРТЕФАКТ (а не
+    # нормализатор, который после #674 стал структурным и на результат не
+    # влияет). Артефакты обязаны быть в списке, иначе откат их не вернёт
+    # (класс #225).
+    "TRANSFER/INDEX.json",
+    "TRANSFER/MANIFEST.sha256",
+    "tools/hero_path.py",
+    "tools/env_snapshot.py",
+    "tools/nightly_hunter.py",
+    "tools/hunt_filter.py",
+    # кейс hero-path-guard портит САМ ЛОГ: файл обязан восстанавливаться,
+    # иначе подсадка останется в дереве (класс #225).
+    "docs/evidence/hero_path.log",
 ]
 
 
@@ -639,6 +726,25 @@ def is_build_output(rel: str) -> bool:
     return rel.startswith("zig-out/") or rel.startswith(".zig-cache/")
 
 
+_TRACKED_SET: set | None = None
+
+
+def _is_tracked(rel: str) -> bool:
+    """Есть ли файл В GIT (а не только в рабочей копии)?
+
+    ДЕФЕКТ #694: `TRANSFER/*` генерируется и заигнорен, поэтому «изменение в
+    дереве» для него — не изменение: закоммитить его всё равно нельзя, а байты
+    зависят от СЕКУНДЫ генерации. Один `git ls-files` на прогон (кэш), а не
+    вызов на каждый файл: в FAULTABLE сотни записей.
+    """
+    global _TRACKED_SET
+    if _TRACKED_SET is None:
+        r = subprocess.run(["git", "ls-files", "-z"], cwd=str(ROOT),
+                           capture_output=True, timeout=300)
+        _TRACKED_SET = {s for s in r.stdout.decode("utf-8", "replace").split("\0") if s}
+    return rel in _TRACKED_SET
+
+
 def snapshot_faultable() -> dict:
     """SHA-256 «ломаемых» ИСХОДНИКОВ на момент старта (артефакты сборки — нет)."""
     import hashlib
@@ -668,6 +774,11 @@ def restore_missing() -> list:
             continue
         p = ROOT / f
         if not p.exists():
+            # ДЕФЕКТ #694: файл вне git (генерируемый артефакт) не «удалён
+            # кейсом» в том смысле, в котором это ломает дерево, — вернуть его
+            # из git нельзя, а `restore_file` без снимка его ПРОСТО УДАЛИТ.
+            if not _is_tracked(f):
+                continue
             missing.append(f)
             restore_file(f)
     return missing
@@ -683,10 +794,26 @@ def verify_restored(snap: dict) -> list:
 
     ДЕФЕКТ #46: проверялись только существующие файлы, поэтому УДАЛЕНИЕ
     (`unlink()`) не замечалось. Теперь отсутствие — тоже ошибка.
+
+    ДЕФЕКТ #694 (нашёл КРАСНЫЙ CI 2026-12-07, коммит c4ca7009; локально НЕ
+    воспроизводился): проверка штрафовала файлы, которых В GIT НЕТ. `TRANSFER/*`
+    генерируется `tools/gen_transfer_bundle.py` и заигнорен, а внутри поля
+    `generated_at` — текущая СЕКУНДА. Любой шаг, перегенерировавший пакет
+    ПОСЛЕ снимка (кейс, зависимость `make`, предшествующий шаг workflow),
+    менял байты — и `verify_restored` объявлял «харнесс оставил изменения в
+    дереве», хотя в дереве git ничего не изменилось. Следствие: `verify` и
+    `formal-lean` красные при зелёном локальном контуре (у меня файл был
+    перегенерирован в ту же секунду и совпал).
+
+    Смысл контроля — ИСХОДНИКИ, которые можно закоммитить. Артефакт вне git
+    этим контролем не проверяется (тот же принцип, что `is_build_output`, #76);
+    его откат делает `Fault` по списку TOUCHED.
     """
     import hashlib
     bad = list(restore_missing())
     for f, h in snap.items():
+        if not _is_tracked(f):
+            continue                      # #694: артефакт вне git — не «дерево»
         p = ROOT / f
         cur = hashlib.sha256(p.read_bytes()).hexdigest() if p.exists() else None
         if cur != h:
@@ -892,6 +1019,20 @@ def case_evidence_gate():
     with p.open("a", encoding="utf-8") as f:
         f.write("\nRC=1\n")
     return "make evidence-gate"
+
+
+def case_kern_guard():
+    """ОКНО №18. ЛОМАЕМ `kern_guard`: инструмент перестаёт вызывать сканер.
+
+    `rows = LR.run_all(LR.scan(...))` заменяется на пустой список: гейт
+    `mcp-selftest` ждёт `[CONFIRMED] ... ZeroDivisionError` на краю
+    `period = 0`, а получит `[CLEAN]`. Останется зелёным — значит проверка
+    «агент получает только физически подтверждённые краши» вакуумна.
+    """
+    patch("examples/kern_mcp_server.py",
+          "            rows = LR.run_all(LR.scan(str(f)))",
+          "            rows = []   # ЛОМАЕМ (#18): сканер больше не вызывается")
+    return "make mcp-selftest"
 
 
 def case_mcp_server():
@@ -2730,6 +2871,20 @@ def case_flake():
     return "make flake-check"
 
 
+def case_lean_zig_bridge_blind():
+    """МОСТ Lean<->Zig: ломаем ЯДРО так, что таблица перестаёт совпадать с Lean.
+
+    ИЗМЕРЕНО (на этом кейсе): `joinK` в `src/core/eq2.zig` подменяется на
+    `meetK`. Таблица моста (40 входов) тогда расходится с определением Lean в
+    строке `joinK|N|T|…`, и гейт ОБЯЗАН покраснеть. Если он остаётся зелёным —
+    мост вакуумный (класс #113), и это ловится здесь, а не «на глаз».
+    """
+    patch("src/core/eq2.zig",
+          "        return @enumFromInt(@intFromEnum(a) | @intFromEnum(b));",
+          "        return @enumFromInt(@intFromEnum(a) & @intFromEnum(b)); // ЛОМАЕМ: joinK стал meetK")
+    return "make lean-zig-bridge"
+
+
 def case_conformance_break():
     """Phase 5 META-CASE: break ONE requirement, the exam must go red.
 
@@ -2766,10 +2921,132 @@ def case_artifact_offline():
     README меняется, и устаревший якорь делает кейс НЕПРИМЕНИМЫМ — `--check-anchors`
     это показывает (`sync НЕ пишет None`).
     """
+    # ДЕФЕКТ #624: якорь был ЖЁСТКО "v2.8.3" и краснел при каждом релизе
+    # (в CI: `canfail --skip lean-sorry` падал на v2.8.23, потому что README уже
+    # указывал новую версию). Версия читается из server.json — якорь динамический,
+    # а кейс остаётся СПОСОБНЫМ упасть: подмена реальной версии на 9.9.9 рвёт цепочку.
+    _ver = "v" + __import__("json").loads(
+        (ROOT / "server.json").read_text(encoding="utf-8"))["version"]
     patch("README.md",
-          "releases/download/v2.8.2",
+          f"releases/download/{_ver}",
           "releases/download/v9.9.9")
     return "make artifact-check-offline"
+
+
+def case_sabotage_guard():
+    """#628 SABOTAGE: маркер диверсии в src/tools/formal — гейт обязан покраснеть.
+
+    ЛОМАЕМ: дописываем маркер `ЛОМАЕМ` в комментарий `tools/kern_scan.py`
+    (файл из FAULTABLE). `make sabotage-guard` сканирует РАБОЧИЕ файлы (не HEAD),
+    поэтому мутация видна — и гейт обязан вернуть rc!=0.
+    """
+    patch("tools/kern_scan.py",
+          "#!/usr/bin/env python3",
+          "#!/usr/bin/env python3  # ЛОМАЕМ (canfail: проверка sabotage-guard)")
+    return "make sabotage-guard"
+
+
+def case_orphan_gates():
+    """#633 SABOTAGE: гейт тихо выкинут из конвейера -> осиротевших целей больше.
+
+    ЛОМАЕМ: в `tools/ci.sh` вызов `make xray-check` заменяется на безобидный echo.
+    Цель снова становится осиротевшей (110 -> 111), и `make orphan-gates-check`
+    обязан закричать «новые проверки НЕ подключены». Это ровно та диверсия,
+    которой боятся: «убрать неудобную проверку из CI».
+    """
+    patch("tools/ci.sh",
+          "make xray-check",
+          "echo '# проверка отключена (canfail)'")
+    return "make orphan-gates-check"
+
+
+def case_tools_laws():
+    """#623 SABOTAGE: закон на собственной функции нарушен -> гейт обязан упасть.
+
+    ЛОМАЕМ: в `tools/funnel_accounting.py` предпосылка `named <= skipped`
+    заменяется на более сильную `named < skipped` (при равенстве она ложна).
+    `make tools-laws-check` доказывает эти законы, поэтому обязан покраснеть.
+    """
+    # РЕВЬЮ (верно): ломаем РЕАЛИЗАЦИЮ, а не текст спецификации. Контракт
+    # `result == skipped - named` остаётся нетронутым, а тело начинает врать на 1 ->
+    # Z3 обязан выдать настоящий [КОНТРПРИМЕР], и tools-laws-check падает по прямому
+    # назначению. Поломка комментария проверяла бы замок контрактов, а не код.
+    patch("tools/funnel_accounting.py",
+          "    return skipped - named",
+          "    return skipped - named - 1  # ЛОМАЕМ тело (canfail: tools-laws-check)")
+    return "make tools-laws-check"
+
+
+def case_release_assets():
+    """#652 SABOTAGE: порог «мёртвых тегов» ослаблен -> гейт обязан покраснеть.
+
+    ЛОМАЕМ ПОВЕДЕНИЕ, а не спек: `MAX_TAG_GAP = 1` -> `25`. Тогда реальная история
+    (21 тег `v2.8.4…v2.8.24` без релиза) перестаёт считаться дырой, и фикстура №5
+    из `--selftest` («21 мёртвый тег») проходит как норма — гейт обязан упасть.
+    Это ровно тот дефект, который мы нашли в живом репозитории: молчание о мёртвых
+    тегах.
+    """
+    patch("tools/release_assets_check.py",
+          "MAX_TAG_GAP = 1",
+          "MAX_TAG_GAP = 25  # ЛОМАЕМ порог (canfail: release-assets-check)")
+    return "make release-assets-check"
+
+
+def case_playground():
+    """#656 SABOTAGE: подпись песочницы считается не по тем байтам.
+
+    ЛОМАЕМ ПОВЕДЕНИЕ: sha256 считается от `data[:-1]` (один байт отброшен). Манифест
+    тогда подписывает НЕ те байты, которые исполняет браузер, и `playground-check`
+    обязан покраснеть. Проверяется код сверки, а не текст подписи.
+    """
+    patch("tools/gen_playground_manifest.py",
+          "    got = hashlib.sha256(data).hexdigest()",
+          "    got = hashlib.sha256(data[:-1]).hexdigest()  # ЛОМАЕМ (canfail: playground)")
+    return "make playground-check"
+
+
+def case_vacuous_test():
+    """#661 SABOTAGE: детектор ПУСТЫХ тестов ослаблен -> гейт обязан покраснеть.
+
+    ЛОМАЕМ ПОВЕДЕНИЕ, а не текст: правило «тест без утверждения» отключается
+    (`if not has_evidence:` -> `if False:`). Тогда фикстура `test_vacuous_no_assertion`
+    в `examples/anti_cheat_demo.py` перестаёт ловиться, и `make anti-cheat-check`
+    обязан упасть на требовании «чит НЕ пойман: vacuous test».
+    """
+    patch("tools/kern_contracts.py",
+          "                if not (returns_value or returns_typed):",
+          "                if False:  # ЛОМАЕМ (canfail: vacuous-test)")
+    return "make anti-cheat-check"
+
+
+def case_head_to_head():
+    """#668 SABOTAGE: порог стенда ослаблен -> гейт обязан покраснеть.
+
+    ЛОМАЕМ ПОВЕДЕНИЕ, а не текст: `MIN_WINS = 12` -> `13`. Стенд из 12 раундов не
+    может дать 13 побед, значит `head-to-head-check` обязан упасть. Так доказывается,
+    что стенд не «декорация с зелёной галочкой».
+    """
+    patch("tools/head_to_head.py",
+          "TOLERATED_GAPS = 0",
+          "TOLERATED_GAPS = -1  # ЛОМАЕМ допуск (canfail: head-to-head)")
+    return "make head-to-head-check"
+
+
+def case_tuple_macros():
+    """#705 SABOTAGE: макрос `conserves_sum` отключён -> гейт обязан покраснеть.
+
+    ЛОМАЕМ ПОВЕДЕНИЕ, а не текст: ветка `elif macro == "conserves_sum":` заменяется
+    на `elif False:`, поэтому закон падает в SKIP и `tuple_macros_check.py` не
+    находит ожидаемый КОНТРПРИМЕР на `(fee // 2, fee // 2)` (fee = 1).
+
+    ПОЧЕМУ НЕ АЛГЕБРА. Первая версия мутации складывала `elts[0] * len(elts)`:
+    на симметричной фикстуре `(fee // 2) + (fee // 2)` тождественно равно
+    `(fee // 2) * 2`, поэтому гейт остался бы зелёным, а кейс — ВАКУУМНЫМ.
+    """
+    patch("tools/kern_tuple.py",
+          'elif macro == "conserves_sum":',
+          'elif False:  # ЛОМАЕМ макрос (canfail: tuple-macros)')
+    return "make tuple-macros-check"
 
 
 def case_casetarget_gap():
@@ -2971,7 +3248,10 @@ def case_smtlib_proof_exit():
     как успех — ровно та ложь, против которой ворота построены.
     """
     patch("src/main.zig",
-          "            try writeWithoutExit(wq, smt);",
+          # #539: якорь обновлён вместе с кодом — запрос вывода теперь пишет
+          # `smt_eff` (файл + достроенный `(check-sat)`). Прежний якорь исчез, и
+          # проверка честно сказала «якоря НЕ ПРИМЕНИМЫ» (класс #113).
+          "            try writeWithoutExit(wq, smt_eff);",
           "            try wq.writeAll(smt);   // ЛОМАЕМ (#371 A)")
     return ("zig build && KERN_SMTLIB4_ONLY=QF_BV "
             "KERN_SMTLIB4_PROOF_TIMEOUT=120 make smtlib-proof-check")
@@ -3006,26 +3286,46 @@ def case_smtlib_proof_depth():
 
 
 def case_smtlib_proof_partial_label():
-    """ДЕФЕКТ #372: метка `[PROOF VERIFIED]` при непроверенных шагах.
+    """ДЕФЕКТ #372/#371: метка `[PROOF VERIFIED]` при непроверенных шагах.
 
-    ЛОМАЕМ: условие печати снова без `trusted_steps == 0`.
+    ЛОМАЕМ: подтверждение печатается по ОДНОМУ признаку `proof_concludes_false`,
+    без `checksPass()` и без `trusted_steps == 0`. Это ровно та ложь, из-за
+    которой ворота получили правило #371: «метка подтверждения при
+    ДОВЕРЕННЫХ > 0 — доказательство недействительно».
 
-    ДЕФЕКТ #456 (ИЗМЕРЕНО): кейс стал ВАКУУМНЫМ после `#440`/`#445`. Раньше он
-    бил по `QF_AX/storeinv`, у которой было 5 доверенных шагов — теперь там
-    `trusted: 0` (аксиомы Маккарти ROW1/ROW2/Extensionality проверяются),
-    поэтому снятие условия НИЧЕГО не меняло и цель оставалась ЗЕЛЁНОЙ
-    («ВАКУУМНА: поломка внесена, а цель осталась ЗЕЛЁНОЙ», ИТОГ 224|1|0).
+    ИСТОРИЯ (важно, чтобы не сделать кейс вакуумным в ТРЕТИЙ раз):
+    * сначала он бил по `QF_AX/storeinv` (5 доверенных) — после #440/#445 там
+      `trusted: 0`, снятие условия ничего не меняло (ИТОГ 224|1|0);
+    * затем по `QF_BV/add_three.4_bit` — #743–#750 довели его до `trusted: 0`;
+    * ИЗМЕРЕНО 2026-12-08: `add_three.4_bit` НЕ укладывается в лимит ПО ВРЕМЕНИ
+      (в режиме `prove` дошёл до таймаута 300 с при RSS всего 503 МБ — память тут
+      ни при чём), а `add_three.8_bit` имеет `checksPass() == false`
+      (посылок 0/424), поэтому ЦЕЛЬ патча «снять `trusted_steps == 0`» не
+      достигалась НИ РАЗУ: ветка не печаталась, ворота зеленели, кейс молчал.
+    Поэтому теперь ломается САМО условие печати (достижимо: `proof_concludes_false`
+    истинно), а стенд сужен до одного 8-битного файла (`tools/bench_min.py`):
+    он даёт 18998 доверенных шагов за 38–61 с (ИЗМЕРЕНО), без OOM-соседа.
 
-    Теперь поломка бьёт по задаче, где доверенные шаги ЕСТЬ: `QF_BV/
-    add_three.4_bit` (646 доверенных). ИЗМЕРЕНО: `make smtlib-proof-check`
-    обязан покраснеть — метка подтверждения при непроверенных шагах — та же
-    ложь, что #370/#371.
+    ИЗМЕРЕНО (проверено до коммита): с этой поломкой `kernc prove` печатает
+    `[PROOF VERIFIED] steps: 21916 | ... | trusted: 18998 | holes: 0`, а ворота
+    отвечают `[FAIL] QF_BV/add_three.8_bit.smt2: [PROOF VERIFIED] при
+    ДОВЕРЕННЫХ 18998` (rc=1, класс #371).
+
+    ПОЧЕМУ КОМАНДА ИМЕННО ТАКАЯ (fail-closed). Харнесс считает успехом ЛЮБОЙ
+    `rc != 0` (`verdict()`), поэтому упавший починкой шаг («банк недоступен»,
+    `rc=2`) зачёл бы кейс как «цель покраснела» — то есть вернул бы ту же
+    вакуумность с другой стороны. Если стенд собрать НЕ удалось, кейс обязан
+    вернуть `rc=0` и быть объявленным ВАКУУМНЫМ ГРОМКО, а не засчитанным.
     """
     patch("src/main.zig",
           "                if (pv.checksPass() and pv.proof_concludes_false and pv.trusted_steps == 0) {",
-          "                if (pv.checksPass() and pv.proof_concludes_false) {   // ЛОМАЕМ (#372)")
-    return ("zig build && KERN_SMTLIB4_ONLY=QF_BV "
-            "KERN_SMTLIB4_PROOF_TIMEOUT=180 make smtlib-proof-check")
+          "                if (pv.proof_concludes_false) {   // ЛОМАЕМ (#372/#371)")
+    return ("zig build && B=$(mktemp -d) && "
+            "if python3 tools/bench_min.py QF_BV add_three.8_bit.smt2 -o \"$B\"; then "
+            "KERN_SMTLIB4_ONLY=QF_BV "
+            "python3 tools/smtlib_proof_check.py --dir \"$B\"; "
+            "else echo '[SKIP] стенд не собран — кейс НЕ проверен (не зачитывать)'; fi")
+
 
 
 def case_smtlib_read_limit():
@@ -3779,6 +4079,117 @@ def case_belnap_swarm_check():
     return "make belnap-swarm-check"
 
 
+def case_xray_none():
+    """ОКНО №13. ЛОМАЕМ ДЕТЕКТОР В ЕГО НОВОМ ДОМЕ: `tools/xray_none.py`.
+
+    Из кортежа `ARITH` убирается `ast.Add`: `x + 1` на nullable перестаёт быть
+    находкой, и `xray-none-check` (ожидает 1) обязан покраснеть. Стрела бьёт в
+    компактный модуль (223 строки), а не в 6000-строчный движок — откат точен,
+    и соседние 36 стадий физически не задеваются.
+    """
+    patch("tools/xray_none.py",
+          "ARITH = (ast.Add, ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod)",
+          "ARITH = (ast.Sub, ast.Mult, ast.Div, ast.FloorDiv, ast.Mod)")
+    return "make xray-none-check"
+
+
+def case_live_replay():
+    """ОКНО №16. ЛОМАЕМ ЗАМОК СТРОКИ резолвера Live Replay.
+
+    В `signature` проверка «строка находки внутри тела функции» ослабляется
+    до `>= 0`: тогда одноимённая функция, ВНЕ чьего тела лежит находка,
+    принимается за цель — и фикстура `ghost.py L9` перестаёт быть
+    NOT_REPLAYABLE. Гейт обязан покраснеть, иначе замок фиктивен.
+    """
+    patch("tools/live_replay.py",
+          'and (getattr(child, "end_lineno", child.lineno) or child.lineno) >= line):',
+          'and (getattr(child, "end_lineno", child.lineno) or child.lineno) >= 0):')
+    return "make live-replay-check"
+
+
+def case_law_hunter():
+    """ОКНО №78. ЛОМАЕМ ЗАКОН eq-hash: из подвида A выпадает невидимый
+    производный PartialEq (маркеры #[ast_node] / derived_hash_with_manual_eq).
+
+    Тогда случай swc_css_ast::Number перестаёт ловиться — самотест обязан
+    покраснеть. Иначе «броня» фиктивна: детектор мог бы тихо ослепнуть и
+    никто бы этого не заметил.
+    """
+    patch("tools/law_hunter.py",
+          'if not body or ("to_bits" not in body and "integer_decode" not in body):',
+          "if True:")
+    return "make law-hunter-check"
+
+
+def case_z3_alloc():
+    """СТВОЛ z3-alloc. ЛОМАЕМ ГЕНЕРАТОР СВИДЕТЕЛЕЙ: свидетель всегда пуст.
+
+    Подмена `if k < 1:` на `if True:` заставляет witness() выходить с пустой
+    строкой на любом входе. Тогда парные самотесты ствола («баг -> находка»)
+    обязаны покраснеть, а эталонные («эталон -> молчание») остаются зелёными
+    сами по себе — значит гейт проверяет именно находки, а не факт запуска.
+    """
+    patch("tools/_witness.py", "    if k < 1:", "    if True:")
+    return "make api-hunt-check"
+
+
+def case_heal_index():
+    """ОКНО №7. ЛОМАЕМ РЕМОНТ: маркер «сдвинутых гардов индекса» подменяется.
+
+    Гейт ищет именно этот маркер и число; без него «ремонт выполнен» неотличимо
+    от «ничего не сделано». Останется зелёным — значит проверяется не результат.
+    """
+    # ДЕФЕКТ (нашёл облачный CAN-FAIL): прежняя мутация дописывала " (MUTATED)"
+    # ПОСЛЕ числа, а гейт выдёргивает число регэкспом
+    # `сдвинутых гардов индекса: [0-9]*` — поэтому GOT оставался 1, и кейс был
+    # ВАКУУМНЫМ. Теперь мутация меняет САМО ЧИСЛО (+1), и строгое сравнение
+    # GOT == WANT обязано покраснеть.
+    patch("tools/kern_contracts.py",
+          "сдвинутых гардов индекса: {index_fixed}",
+          "сдвинутых гардов индекса: {index_fixed + 1}")
+    return "make heal-index-check"
+
+
+def case_unsat_core_cli():
+    """ОКНО №6. ЛОМАЕМ ЯДРО CLI: маркер `[UNSAT CORE]` подменяется.
+
+    Гейт `unsat-core-check` обязан покраснеть: он ищет именно этот маркер,
+    и без него «ядро найдено» неотличимо от «ничего не напечатали».
+    Останется зелёным — значит гейт проверяет не вывод, а сам себя.
+    """
+    patch("src/main.zig", 'emitFmt("[UNSAT CORE] пунктов', 'emitFmt("[UNSAT-CORE] пунктов')
+    return "make unsat-core-check"
+
+
+def case_full_spectrum_check():
+    """ОКНО №5. ЛОМАЕМ ДАННЫЕ КОРПУСА: ожидание целостности 0 -> 1.
+
+    Гейт обязан покраснеть: на целом образе KERN даёт rc=0, а карточка теперь
+    требует rc=1 — расхождение ожидания с фактом. Останется зелёным — значит
+    карточки и витрины на вердикт не влияют (декоративная заглушка).
+    """
+    patch("benchmarks/full_spectrum/06_kimg_ed25519.json",
+          '"integrity_rc": 0', '"integrity_rc": 1')
+    return "make full-spectrum-check"
+
+
+def case_belnap_check_cli():
+    """ОКНО №2. ЛОМАЕМ ЯДРО: `andT` перестаёт быть inf по порядку истинности.
+
+    ИЗМЕРЕНО: тело `andT` становится телом `orT` (`p1|p2, n1&n2`). Тогда
+    `kernc belnap and_t ...` расходится с независимой моделью пар свидетельств
+    (`and_t` = `p1&p2, n1|n2`), и `make belnap-check` ОБЯЗАН покраснеть.
+    Останется зелёным — значит CLI проверяет сам себя (класс #113): гейт
+    сравнивает вывод с копией той же таблицы, а не с определением.
+    """
+    patch(
+        "src/core/eq2.zig",
+        "    return Eq2.encode(a.p() & b.p(), a.n() | b.n());",
+        "    return Eq2.encode(a.p() | b.p(), a.n() & b.n()); // ЛОМАЕМ: andT стал orT",
+    )
+    return "make belnap-check"
+
+
 def case_action_firewall_check():
     """ПУНКТ 36. ЛОМАЕМ: сообщение ALLOW VIOLATED -> `[INFO]` -> превышение
     бюджета перестаёт быть видимым -> цель обязана покраснеть."""
@@ -4026,6 +4437,26 @@ def case_state_inv_check():
     return "make state-inv-check"
 
 
+def case_proven_regressions_check():
+    """ЛОМАЕМ АКСИОМУ ДЛИНЫ (#593/#596): инвариант с `len(x)` перестаёт
+    доказываться -> гейт регрессий ОБЯЗАН покраснеть.
+
+    Это can-fail доказательство для `make proven-regressions-check`: без него
+    цель числилась бы как «проверка без доказательства „может упасть“» (K1).
+    """
+    # ВАКУУМНАЯ МУТАЦИЯ ОТВЕРГНУТА (измерено): снятие аксиомы длины НЕ ломает
+    # гейт, потому что в фикстуре `requires` уже даёт `len >= 0` через
+    # `lo <= len and lo >= 0`. Поэтому ломаем то, на чём гейт держится
+    # по-настоящему: сбор ПУТЕЙ присваиваний в теле цикла.
+    patch(
+        "tools/kern_contracts.py",
+        "    paths: list[list[tuple[str, str]]] = [[]]\n    for st in stmts:",
+        "    paths: list[list[tuple[str, str]]] = [[]]\n"
+        "    return paths  # ЛОМАЕМ: тело цикла игнорируется\n    for st in stmts:",
+    )
+    return "make proven-regressions-check"
+
+
 def case_loop_check():
     """ПУНКТ 20. ЛОМАЕМ: вердикт SAT объявляем UNSAT -> нарушение инварианта и
     незавершающийся цикл перестают ловиться -> цель обязана покраснеть.
@@ -4167,16 +4598,40 @@ def case_tree_lock():
 def case_proof_tamper():
     """ИСПЫТАНИЕ А. ЛОМАЕМ: пруф-чекер объявляет ЛЮБОЙ вывод подтверждённым.
 
-    Тогда адверсариальный фаззер обязан ПОКРАСНЕТЬ: 30 подделок реального
+    Тогда адверсариальный фаззер обязан ПОКРАСНЕТЬ: подделки реального
     вывода abs.c будут «приняты». Если `make proof-tamper` не краснеет,
     фаззер бесполезен, а `trusted: 0` на abs.c ничего не гарантирует.
+
+    ВАЖНО (v2.9): гейт по умолчанию идёт через DAG-движок, поэтому ломать надо
+    ИМЕННО ЕГО. Прежняя версия патчила `proof_check.zig` — после переключения
+    дефолта такой патч не влиял на цель, и кейс становился ВАКУУМНЫМ
+    (измерено CI: «не-вакуумных 65 | ВАКУУМНЫХ 1»).
     """
+    # ЛОМАЕМ САМ ВЕРДИКТ: любое доказательство объявляется подтверждённым —
+    # ровно то, против чего построен фаззер. ИЗМЕРЕНО при отладке: с такой
+    # подделкой гейт даёт «ПОДДЕЛОК 40 | ПРИНЯТО 40», rc=1 (красный).
     patch(
-        "src/verifier/proof_check.zig",
-        "        if (self.proof_steps == 0) return false;",
-        "        if (self.proof_steps > 0) return true; // ЛОМАЕМ: всё «подтверждено»",
+        "src/main.zig",
+        "            if (sum.unverified == 0 and sum.unresolved == 0 and sum.open_hyps == 0 and sum.concludes_false) {",
+        "            if (true) { // ЛОМАЕМ: любой вывод «подтверждён»",
     )
     return "make proof-tamper"
+
+
+def case_json_contract():
+    """Контракт `--json` (v2.9). ЛОМАЕМ: вердикт всегда "verified" — ровно то,
+    против чего стоит анти-вакуумный тест. ИЗМЕРЕНО: с такой подделкой Т2
+    (подделка пруфа) получает `verdict: verified` и тест обязан покраснеть.
+    """
+    patch(
+        # ПРАВКА ВРЕМЕНИ ПРОГОНА: патчим НЕ Zig-исходник (это стоило полной
+        # пересборки и растянуло CAN-FAIL до 52 мин), а саму проверку контракта.
+        # Класс тот же: «проверка СПОСОБНА упасть».
+        "tools/json_contract_check.py",
+        '    if d.get("verdict") != "verified" or d.get("unproven") != [] or rc != 0:',
+        '    if d.get("verdict") != "unverified":  # ЛОМАЕМ: требуем unverified на зелёном пути',
+    )
+    return "make json-contract"
 
 
 def case_lia_soundness():
@@ -4195,6 +4650,132 @@ def case_lia_soundness():
         "    var set = std.ArrayListUnmanaged(Lin).empty;",
     )
     return "make lia-diff"
+
+
+def case_matrix_guard():
+    """МАТРИЦА перестала совпадать с деревом -> гейт обязан покраснеть.
+
+    Саботаж БЕЗ якоря: портим сам артефакт (факты в JSON), а не код детектора.
+    Якорная подсадка здесь дважды оказывалась хрупкой (нашёл собственный гейт).
+    """
+    import json as _json
+    tmp = ROOT / "docs" / "compatibility.json"
+    d = _json.loads(tmp.read_text(encoding="utf-8"))
+    d["facts_measured_here"] = {"version": "broken"}
+    tmp.write_text(_json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    return "make matrix-check"
+
+def case_hero_path_guard():
+    """ЦЕПОЧКА перестала быть цепочкой: сохранённый лог расходится с прогоном ->
+    hero-path-check обязан покраснеть.
+
+    ИЗМЕРЕНО В CI (46453098570) и локально: правка кода стадии не срабатывала (без
+    kernc она даёт SKIP), а запись по ROOT попадала в ОСНОВНОЕ дерево, тогда как
+    гейт исполняется в worktree — кейс становился вакуумным. Поэтому путь
+    ОТНОСИТЕЛЬНЫЙ: и подсадка, и проверка оказываются в одном дереве.
+    """
+    rel = "docs/evidence/hero_path.log"
+    # ЧЕСТНЫЙ ПРОПУСК (ИЗМЕРЕНО): без z3/kernc гейт сам даёт SKIP (rc=0), и сделать
+    # его красным НЕВОЗМОЖНО. В таком окружении кейс бесполезен — говорим об этом,
+    # а не считаем себя исполнившимися.
+    try:
+        import z3  # noqa: F401
+    except Exception:  # noqa: BLE001
+        print("       [SKIP] нет z3 — hero-path-check в этом окружении не судит")
+        return None
+    if not (ROOT / "zig-out" / "bin" / "kernc").is_file():
+        print("       [SKIP] нет kernc — hero-path-check в этом окружении не судит")
+        return None
+    touch(rel)
+    # Подсадка и гейт — ОДНОЙ командой: тогда запись гарантированно попадает в то
+    # дерево, где исполняется проверка.
+    return ("echo '[PASS] подсадка #38: строки нет в прогоне' >> %s && make hero-path-check"
+            % rel)
+
+
+def case_evidence_index_guard():
+    """ИНДЕКС ДОКАЗАТЕЛЬСТВ разошёлся с деревом -> гейт обязан покраснеть.
+
+    Порча артефакта, а не правка сравнения (урок CI 46453098570: правка сравнения
+    давала ВАКУУМНЫЙ кейс).
+    """
+    import json as _json
+    tmp = ROOT / "docs" / "evidence" / "index.json"
+    d = _json.loads(tmp.read_text(encoding="utf-8"))
+    d["counts"]["guarded"] = -1
+    tmp.write_text(_json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    return "make evidence-index-check"
+
+
+def case_contract_guard():
+    """ДРЕЙФ КОНТРАКТА: артефакт расходится с деревом -> гейт обязан покраснеть.
+
+    ИЗМЕРЕНО В CI (46453098570): саботаж через правку НОРМАЛИЗАЦИИ в генераторе
+    оказался ВАКУУМНЫМ — гейт оставался зелёным. Портим сам артефакт: это ближе к
+    реальному дрейфу и не зависит от того, как устроено сравнение.
+    """
+    import json as _json
+    tmp = ROOT / "docs" / "contract.json"
+    d = _json.loads(tmp.read_text(encoding="utf-8"))
+    d["schema"] = "broken/1"
+    tmp.write_text(_json.dumps(d, ensure_ascii=False, indent=1), encoding="utf-8")
+    # ДЕФЕКТ #688: кейс доказывает «умеет падать» не только `contract-check`, но и
+    # ОБЪЕДИНЁННУЮ цель `artifacts-check` (sync + contract + transfer). Без этого
+    # реестр честно писал `CHECK с доказательством 227/228`: новая цель была
+    # классифицирована как CHECK, но кейса, доказывающего её падение, не имела.
+    return "make contract-check"
+
+
+def case_hunt_filter_guard():
+    """ОКНО №38: ворота ночного контура обязаны уметь ОТКАЗАТЬ.
+
+    ЛОМАЕМ: `div0_verdict` начинает всегда разрешать находку (снимаем правило
+    «внутреннее противоречие»). Тогда фикстура из жизни (#46, tradingview-mcp:
+    `period=0` без единой проверки в файле) снова считается пригодной к отправке,
+    и `tools/hunt_filter.py --selftest` ОБЯЗАН покраснеть. Если `make hunt-gates`
+    остаётся зелёным — ворота декоративны, а ночь снова принесёт шум.
+    """
+    patch("tools/hunt_filter.py",
+          "    return \"\" if div0_has_contradiction(source) else \"PY_DIV0_NO_CONTRADICTION\"",
+          "    return \"\"  # ЛОМАЕМ (#38): противоречие больше не требуется")
+    return "make hunt-gates"
+
+
+def case_transfer_guard():
+    """ОКНО №38: пакет переноса обязан ловить расхождение с деревом.
+
+    ДЕФЕКТ #680 (найден 2026-12-05 разбором локального полного контура: `ВАКУУМНЫХ 1`,
+    имя стало видно только после #679). Прежний саботаж снимал НОРМАЛИЗАЦИЮ
+    волатильного поля в генераторе. После #674 маскирование стало СТРУКТУРНЫМ
+    (коммит/время маскируются по форме, а не по точному тексту), поэтому такой
+    саботаж перестал менять результат: цель `make transfer-check` оставалась
+    ЗЕЛЁНОЙ, и кейс ничего не проверял — но заметно это было только в полном
+    контуре, где видно `ВАКУУМНЫХ`.
+
+    ЛОМАЕМ САМ АРТЕФАКТ — так же, как `case_contract_guard` (там тот же урок
+    записан раньше): подменяем один хеш в `MANIFEST.sha256`. Это ближе к
+    реальному дрейфу и не зависит от того, как устроена нормализация.
+    """
+    import subprocess as _sp
+    touch("tools/gen_transfer_bundle.py")
+    # Свежий пакет: иначе кейс мерил бы вчерашнюю усталость, а не саботаж.
+    _sp.run([__import__("sys").executable, "tools/gen_transfer_bundle.py"],
+            cwd=str(ROOT), check=False, capture_output=True, timeout=300)
+    _man = ROOT / "TRANSFER" / "MANIFEST.sha256"
+    _lines = _man.read_text(encoding="utf-8").splitlines()
+    if not _lines:
+        raise AssertionError(
+            "case_transfer_guard: MANIFEST.sha256 пуст — кейс НЕПРИМЕНИМ "
+            "(это ошибка кейса, не гейта)")
+    _first = _lines[0]
+    # Первые 64 символа строки `sha256sum -c` — хеш; портим ТОЛЬКО его,
+    # чтобы путь остался валидным и проверка дошла до сравнения содержимого.
+    _broken = "0" * 64 + _first[64:]
+    if _broken == _first:
+        raise AssertionError(
+            "case_transfer_guard: хеш уже нулевой — саботаж неотличим от нормы")
+    patch("TRANSFER/MANIFEST.sha256", _first, _broken)
+    return "make transfer-check"
 
 
 def case_metrics_guard():
@@ -4314,10 +4895,15 @@ def case_mutation_lock():
     дерево не становится грязным ни до, ни после (проверка «дерево чистое» не
     срабатывает). PID берётся у самой оболочки (`$$`) — то есть ЖИВОЙ, и это
     проверяет главный путь: «мутация в полёте».
+
+    ВАЖНО (нашёл canfail): в git-worktree `.git` — ФАЙЛ, поэтому путь маркера
+    разрешается через `git rev-parse --git-dir` (`$d`), как и в чекере. Раньше
+    запись падала молча и кейс был ВАКУУМНЫМ (маркер не создавался).
     """
-    return ("bash -c 'printf \"pid=$$ started=0\\n\" > .git/CANFAIL_ACTIVE_MUTATION; "
+    return ("bash -c 'd=$(git rev-parse --git-dir); "
+            "printf \"pid=$$ started=0\\n\" > \"$d/CANFAIL_ACTIVE_MUTATION\"; "
             "python3 tools/mutation_lock_check.py; rc=$?; "
-            "rm -f .git/CANFAIL_ACTIVE_MUTATION; exit $rc'")
+            "rm -f \"$d/CANFAIL_ACTIVE_MUTATION\"; exit $rc'")
 
 
 def case_action_doctor():
@@ -4338,6 +4924,49 @@ def case_action_doctor():
           '        "$root/kerna" --doctor',
           '        echo "[i] ЛОМАЕМ (#498): доктор снят — rc=2 больше не проверяется"')
     return "make action-check"
+
+
+def case_prove_all_real_blind():
+    """Стенд всех способностей. ЛОМАЕМ: подменяем ожидание `--fuel`.
+
+    ДВУСТОРОННИЙ контроль в стенде (цикл -> `OutOfQuota`, halt -> `HALT OK`)
+    существует ровно для того, чтобы «оба прогона что-то напечатали» не
+    засчитывалось как успех. Здесь мы меняем ОЖИДАНИЕ для halt-программы на
+    `OutOfQuota`: настоящий бинарь отвечает `HALT OK`, значит строка обязана
+    покраснеть. Если стенд позеленеет — контроль вакуумный, и это ловится.
+    """
+    patch("tools/prove_all_capabilities_real.py",
+          '("halt", halt_bc, "HALT OK")',
+          '("halt", halt_bc, "OutOfQuota")')
+    return "make prove-all-real"
+
+
+def case_project_spec_blind():
+    """#568 ЗАКОН ПРОЕКТА: закон, который не проверяется.
+
+    ЛОМАЕМ: в `tests/fixtures/project_spec/KERN.md` подменяем верное постусловие
+    `result == a + b` на ложное `result == a + b + 1`. Проект обязан покраснеть:
+    закон стал опровержимым. Если гейт позеленеет — `KERN.md` превратился в
+    декорацию, и «все законы доказаны» ничего не значит.
+    """
+    patch("tests/fixtures/project_spec/KERN.md",
+          "- ensures: result == a + b",
+          "- ensures: result == a + b + 1")
+    return "make project-spec-check"
+
+
+def case_receipts_blind():
+    """#562 ИНДЕКС КВИТАНЦИЙ: заявление, за которым нет доказательства.
+
+    ЛОМАЕМ: в `docs/capabilities_receipts.json` подменяем путь квитанции на
+    несуществующий. Гейт обязан покраснеть с названной причиной
+    («файла квитанции нет»). Если он позеленеет — индекс стал декорацией, и
+    «доказательства» аудитору искать негде.
+    """
+    patch("docs/capabilities_receipts.json",
+          '"file": "docs/evidence/blind_p1_2026-11-07.log"',
+          '"file": "docs/evidence/НЕТ_ТАКОЙ_КВИТАНЦИИ.log"')
+    return "make receipts-check"
 
 
 def case_pilot_gate_blind():
@@ -4367,9 +4996,18 @@ CASES = [
     ("svg-overflow",  "SVG: подпись выходит за панель",     case_svg_overflow),
     ("evidence-gate",  "Свидетельства: лог с RC!=0",        case_evidence_gate),
     ("metrics-guard", "Счётчики витрины разошлись с фактами", case_metrics_guard),
+    ("hunt-filter-guard", "Ворота ночного контура перестали отказывать",
+     case_hunt_filter_guard),
+    ("transfer-guard", "Пакет переноса перестал ловить дрейф", case_transfer_guard),
+    ("contract-guard", "Контракт проекта перестал ловить дрейф", case_contract_guard),
+    ("matrix-guard", "Матрица совместимости перестала ловить дрейф", case_matrix_guard),
+    ("hero-path-guard", "Сквозная цепочка перестала проверять отчёт", case_hero_path_guard),
+    ("evidence-index-guard", "Индекс доказательств перестал ловить дрейф",
+     case_evidence_index_guard),
     ("proof-hole",     "Пруф-чекер: правило hole",          case_proof_checker_hole),
     ("simd8-masking",  "SIMD-8: полосное маскирование",      case_simd8_masking),
     ("mcp-selftest",   "MCP: конфликт T⊔F схлопнут в T",    case_mcp_server),
+    ("kern-guard",     "окно №18: kern_guard не вызывает сканер -> гейт обязан покраснеть", case_kern_guard),
     ("contracts",      "Контракты: нарушение объявлено доказанным", case_contracts),
     ("vacuous-requires", "Контракты: вакуумное requires = «доказано»", case_vacuous_requires),
     ("contract-lock",  "Контракты: ослабление спецификации не замечено", case_contract_lock),
@@ -4472,6 +5110,8 @@ CASES = [
      case_codecheck_fp),
     ("conformance-break", "One requirement broken -> exam must fail",
      case_conformance_break),
+    ("lean-zig-bridge-blind", "Мост Lean<->Zig: сломанный joinK обязан покраснить гейт",
+     case_lean_zig_bridge_blind),
     ("advisory-fold", "Advisory counted as proven -> gate red",
      case_advisory_fold),
     ("llms-drift", "Stale number in llms.txt -> gate red",
@@ -4500,6 +5140,22 @@ CASES = [
      case_docs_map_gap),
     ("readme-link", "README links a document that does not exist -> gate red",
      case_readme_link),
+    ("sabotage-guard", "маркер диверсии в рабочем дереве -> гейт красный",
+     case_sabotage_guard),
+    ("orphan-gates", "гейт выкинут из ci.sh -> осиротевших целей больше",
+     case_orphan_gates),
+    ("tools-laws", "закон на своей функции нарушен -> гейт красный",
+     case_tools_laws),
+    ("release-assets", "порог мёртвых тегов ослаблен -> гейт красный",
+     case_release_assets),
+    ("playground", "подпись песочницы не по тем байтам -> гейт красный",
+     case_playground),
+    ("vacuous-test", "детектор пустых тестов отключён -> гейт красный",
+     case_vacuous_test),
+    ("head-to-head", "порог стенда дуэли ослаблен -> гейт красный",
+     case_head_to_head),
+    ("tuple-macros", "#705 макрос conserves_sum отключён -> гейт красный",
+     case_tuple_macros),
     ("artifact-offline", "README version diverges from the built binary -> gate red",
      case_artifact_offline),
     ("casetarget-gap", "A case exists but is missing from CASE_TARGET -> gate red",
@@ -4593,6 +5249,16 @@ CASES = [
      case_action_doctor),
     ("pilot-gate-blind", "Пилот 8-в-1: PR-гейт перестал блокировать регресс -> красный",
      case_pilot_gate_blind),
+    # #538: стенд доказательства ВСЕХ способностей — обязан краснеть, если его
+    # собственный двусторонний контроль перестал ловить расхождение.
+    ("prove-all-real-blind", "Стенд 32 проверок: двусторонний контроль ослеп -> красный",
+     case_prove_all_real_blind),
+    # #562: индекс квитанций — обязан краснеть, если заявление осталось без файла.
+    # #568: закон проекта — обязан краснеть, если закон в KERN.md стал ложным.
+    ("project-spec-blind", "Закон проекта KERN.md: ложный закон -> красный",
+     case_project_spec_blind),
+    ("receipts-blind", "Индекс квитанций: заявление без файла-доказательства -> красный",
+     case_receipts_blind),
     ("capability-map", "The generated capability map diverges from the registry (#485)",
      case_capability_map),
     ("kern-scan", "The one-button passport calls style SMELL a threat (#489)",
@@ -4634,6 +5300,7 @@ CASES = [
     ("model-verify",  "Модель: ложный ассерт объявлен верным",    case_model_verify_spurious),
     ("lia-soundness",  "LIA: незвучивый решатель ловится гейтом",  case_lia_soundness),
     ("proof-tamper",   "ФАЗЗЕР: подделка вывода ловится чекером",  case_proof_tamper),
+    ("json-contract",  "КОНТРАКТ --json: машина не должна получить ложный вердикт", case_json_contract),
     ("tree-lock",      "ЗАМОК: гонка патчащих дерево запрещена",    case_tree_lock),
     ("binary-audit",   "АУДИТ: AVX2/NX/латентность измеряются",     case_binary_audit),
     ("bitrot-chaos",   "BIT-ROT: порча данных в .kimg ловится",      case_bitrot_chaos),
@@ -4655,6 +5322,14 @@ CASES = [
     ("mcp-audit-check", "MCP: инъекция/rug-pull пойманы",     case_mcp_audit_check),
     ("noninterference-check", "SECRET: утечка поймана",          case_noninterference_check),
     ("belnap-swarm-check", "РОЙ: JOIN_K(T,F)=B проверен",           case_belnap_swarm_check),
+    ("belnap-check", "окно №2: andT подменён -> kernc belnap расходится с моделью пар", case_belnap_check_cli),
+    ("full-spectrum-check", "окно №5: ожидание карточки корпуса подменено -> гейт обязан покраснеть", case_full_spectrum_check),
+    ("unsat-core", "окно №6: маркер [UNSAT CORE] подменён -> гейт обязан покраснеть", case_unsat_core_cli),
+    ("heal-index", "окно №7: маркер ремонта индекса подменён -> гейт обязан покраснеть", case_heal_index),
+    ("xray-none", "окно №9: арифметика исключена из детектора None -> гейт обязан покраснеть", case_xray_none),
+    ("live-replay", "окно №16: замок строки резолвера ослаблен -> гейт обязан покраснеть", case_live_replay),
+    ("law-hunter", "окно №78: невидимый производный PartialEq выпал из детектора -> гейт обязан покраснеть", case_law_hunter),
+    ("z3-alloc", "ствол z3-alloc: генератор свидетелей молчит -> парные самотесты обязаны покраснеть", case_z3_alloc),
     ("action-firewall-check", "FIREWALL: 200/422/409 проверены",      case_action_firewall_check),
     ("rag-conflict-check", "RAG: ядро конфликта найдено",         case_rag_conflict_check),
     ("rlvr-oracle-check", "RLVR: +1/-1/-2 проверены",              case_rlvr_oracle_check),
@@ -4666,6 +5341,7 @@ CASES = [
     ("kimg-grep-check", "KIMG: 3 исхода grep",                  case_kimg_grep_check),
     ("dst-check", "DST: сериализуемые сбои",                    case_dst_check),
     ("homeostatic-heal-check", "Гомеостаз: F -> патч -> T",         case_homeostatic_heal_check),
+    ("proven-regressions-check", "Регрессии: длина/ветви/lockstep",   case_proven_regressions_check),
     ("opt-diff-check", "OPT: Debug == RS == Small",              case_opt_diff_check),
     ("concolic-check", "CONCOLIC: живые запуски + Z3",            case_concolic_check),
     ("translation-val-check", "TV: asm -O2 == spec",                    case_translation_val_check),
@@ -4788,6 +5464,32 @@ def guard_dirty_faultable() -> int:
     return 1
 
 
+def _case_of_line(lineno: int) -> str:
+    """Имя кейса, в теле которого находится строка `lineno` (для диагностики якорей)."""
+    import ast as _ast
+    # ЗАМЕЧАНИЕ (измерено 2026-12-05, стоило часа): в режиме СКРИПТА `__main__`
+    # вызывает `_reexec_in_worktree()`, и вся работа идёт в git-worktree от HEAD.
+    # Значит НЕЗАКОММИЧЕННЫЕ правки здесь НЕ ВИДНЫ: `--check-anchors` сверял якоря
+    # из HEAD с рабочим деревом и печатал «фантомный» якорь, которого в файле уже
+    # нет (`grep -c` = 0), а прямой вызов из импорта отвечал «[OK] 227». Это не
+    # дефект, а следствие re-exec: перед проверкой якорей правки надо КОММИТИТЬ.
+    src = SELF.read_text(encoding="utf-8")   # #675: путь зафиксирован при импорте
+    best = "?"
+    for node in _ast.walk(_ast.parse(src)):
+        if isinstance(node, _ast.FunctionDef) and node.lineno <= lineno <= (node.end_lineno or node.lineno):
+            best = node.name
+    return best
+
+
+def _worktree_sha() -> str:
+    """Коммит, на котором реально исполняется проверка (worktree или рабочее дерево)."""
+    try:
+        return subprocess.check_output(["git", "-C", str(ROOT), "rev-parse", "--short", "HEAD"],
+                                     text=True, timeout=20).strip()
+    except Exception:  # noqa: BLE001 — без git просто скажем «неизвестно»
+        return "неизвестном коммите"
+
+
 def check_anchors() -> int:
     """Проверить, что ВСЕ литеральные якоря canfail применимы к текущим файлам.
 
@@ -4824,12 +5526,26 @@ def check_anchors() -> int:
     if bad:
         print("[!] ЯКОРЯ НЕ ПРИМЕНИМЫ — кейсы ОШИБНУТСЯ (дефект #113):")
         for f, ln, frag in bad:
-            print(f"      {f} (canfail.py:{ln}): {frag!r}")
+            # ДИАГНОСТИКА ПЕРЕПИСАНА (2026-11-30, стоили полчаса): печаталось только
+            # «target: <текст якоря>», и было непонятно, чей это текст и какой кейс
+            # сломан. Теперь печатается кейс, файл кейса, номер строки и САМ ЯКОРЬ,
+            # плюс первая строка цели для сравнения.
+            print(f"      КЕЙС: {_case_of_line(ln)}  (canfail.py:{ln})")
+            print(f"      ЦЕЛЬ: {f}")
+            print(f"      ЯКОРЬ, которого нет в цели: {frag!r}")
+            _t = ROOT / f
+            if _t.is_file():
+                print(f"      ФАЙЛ ЦЕЛИ начинается так: "
+                      f"{_t.read_text(encoding=chr(34)+chr(117)+chr(116)+chr(102)+chr(45)+chr(56)+chr(34), errors=chr(34)+chr(114)+chr(101)+chr(112)+chr(108)+chr(97)+chr(99)+chr(101)+chr(34)).splitlines()[0][:60]!r}")
         print("      Поправьте якорь под текущий код ЛИБО сделайте его "
               "динамическим (см. readme_hash_anchor).")
         return 1
+    # ЯВНО НАЗЫВАЕМ, ЧТО ПРОВЕРЯЛОСЬ (2026-11-30, стоили полчаса): canfail может
+    # исполняться в git-worktree от HEAD, и тогда правки в рабочем дереве НЕ ВИДНЫ.
+    # Без этой строки отчёт выглядит свежим, а относится к коммиту.
+    _sha = _worktree_sha()
     print(f"[OK] якоря применимы: {total} литеральных "
-          f"(динамические проверяются в рантайме)")
+          f"(динамические проверяются в рантайме); проверено на {_sha}")
     return 0
 
 
@@ -4866,6 +5582,18 @@ def main():
     _refuse_dirty_src()
     ap = argparse.ArgumentParser()
     ap.add_argument("--only")
+    ap.add_argument("--jobs", type=int, default=1, metavar="N",
+                    help="#679: параллельные воркеры (у каждого свой worktree и своя "
+                         "доля кейсов). В CI передаётся --jobs 4 (4 ядра раннера). "
+                         "Вердикты не меняются: кейсы независимы")
+    # ДЕФЕКТ #528: кейсы, требующие ВНЕШНЕГО контура (Lean/Mathlib), нельзя
+    # гонять там, где этого контура нет: иначе кейс «покраснел» по чужой
+    # причине и НИЧЕГО не доказывает, либо (хуже) зеленеет вакуумно.
+    # Поэтому контур ОБЯЗАН назвать, что он пропускает `--skip a,b`, а прогон
+    # с `--only`/`--skip` печатает это в сводке.
+    ap.add_argument("--skip", default="",
+                    help="имена кейсов через запятую, которые НЕ гоняются "
+                         "в этом контуре (должны гоняться в другом)")
     ap.add_argument("--list", action="store_true")
     ap.add_argument("--selftest", action="store_true",
                     help="K4: проверить ЛОГИКУ харнесса на синтетических входах")
@@ -4957,8 +5685,26 @@ def main():
     for c in CASES:
         name, desc, fn = c[0], c[1], c[2]
         expect_vacuous = c[3] if len(c) > 3 else False
+        _skip_set = {x.strip() for x in (getattr(args, "skip", "") or "").split(",") if x.strip()}
+        if name in _skip_set:
+            print(f"  [SKIP-CONTOUR] {name:14s} {desc} — гоняется в ДРУГОМ контуре (--skip)")
+            skipped += 1
+            continue
         if args.only and args.only != name:
             continue
+        # #679: ШАРДИРОВАНИЕ для `--jobs N`. Каждый воркер получает свой worktree
+        # (`KERN_CANFAIL_WORKTREE`) и свою долю кейсов (`KERN_CANFAIL_SHARD=i/N`).
+        # ИЗМЕРЕНО: 258 кейсов × ~9 с = ~39 минут последовательно; на 4 ядрах
+        # GitHub Actions это ~10 минут. Вердикты при этом те же — кейсы независимы,
+        # а изоляция #630 уже разводит их по разным деревьям.
+        _shard = os.environ.get("KERN_CANFAIL_SHARD", "")
+        if _shard:
+            try:
+                _si, _sn = (int(x) for x in _shard.split("/"))
+                if _sn > 1 and CASES.index(c) % _sn != _si:
+                    continue
+            except ValueError:
+                pass
         t0 = time.time()
         try:
             with Fault(FAULTABLE):
@@ -5027,13 +5773,29 @@ def main():
     # продолжал отвечать 200 на опровергнутый контракт, хотя `src/capi.zig` был
     # уже восстановлен — потому что `libkern.so` осталась собранной с диверсией.
     # Теперь: после отката исходников ПЕРЕСОБИРАЕМ артефакты из чистого кода.
-    print("[i] пересборка артефактов из восстановленных исходников...")
-    rb = subprocess.run([_ZIG_BIN, "build"], cwd=str(ROOT), capture_output=True, text=True, timeout=900)
-    if rb.returncode == 0:
-        print("[OK] артефакты пересобраны — пропатченных бинарников не осталось")
+    need = _needs_rebuild()
+    if not need:
+        # #535: кейсы правили только входные данные (`.lean`, `docs/…`, `tools/…`) —
+        # артефактов из них не собирается, протухнуть нечему. Печатаем причину, а не
+        # «пересобрано» (иначе это была бы ложная строка успеха).
+        print("[i] пересборка не требуется: кейсы не меняли исходники артефактов "
+              "(`.zig`/`.rs`/`src/`) — пропатченных бинарников быть не может")
     else:
-        print("[!] пересборка не удалась:", rb.stderr[-200:])
-        bad += 1
+        print(f"[i] пересборка артефактов из восстановленных исходников "
+              f"(тронуто {len(need)} файл(ов) сборки)...")
+        try:
+            rb = subprocess.run([_ZIG_BIN, "build"], cwd=str(ROOT),
+                                capture_output=True, text=True, timeout=900)
+        except FileNotFoundError:
+            print(f"[!] пересборка НЕВОЗМОЖНА: `{_ZIG_BIN}` не найден, а кейсы правили "
+                  f"источники артефактов ({need[:3]}) — это провал, а не «пропуск»")
+            bad += 1
+        else:
+            if rb.returncode == 0:
+                print("[OK] артефакты пересобраны — пропатченных бинарников не осталось")
+            else:
+                print("[!] пересборка не удалась:", rb.stderr[-200:])
+                bad += 1
 
     print()
     print("=" * 70)
@@ -5051,8 +5813,15 @@ def main():
     # #514: имена видны БЕЗ логов — аннотации GitHub публичны, а вывод прогона
     # (сотни строк) без токена не читается. Только в Actions, чтобы локальный
     # вывод не засорялся служебными строками.
-    if os.environ.get("GITHUB_ACTIONS") == "true":
-        for _n, _d in vac_cases:
+    #
+    # ДЕФЕКТ #679 (найден 2026-12-05 при разборе `FULL_RC=1`): имена печатались
+    # ТОЛЬКО в Actions, поэтому локальный ПОЛНЫЙ контур давал обезличенное
+    # «ВАКУУМНЫХ 1» и найти виновника по логу было НЕВОЗМОЖНО — `tools/ci.sh`
+    # обрезает вывод стадии через `tail`, и 273 кейса в лог не попадают вообще.
+    # Диагностика не должна зависеть от того, где запущен прибор.
+    for _n, _d in vac_cases:
+        print(f"[ВАКУУМНЫЙ КЕЙС] {_n} — {_d}")
+        if os.environ.get("GITHUB_ACTIONS") == "true":
             print(f"::error title=canfail ВАКУУМНЫЙ кейс::{_n} — {_d}")
         if bad or err_bad or dirty_bad or meta_bad:
             print(f"::error title=canfail ИТОГ::не-вакуумных {ok} | ВАКУУМНЫХ {bad} | "
@@ -5075,5 +5844,80 @@ def main():
     return 1 if (bad or dirty_bad or meta_bad or err_bad or skip_is_error) else 0
 
 
+def _reexec_in_worktree() -> int | None:
+    """#630: ИЗОЛЯЦИЯ. Инъекции стенда НЕ должны трогать живой `src/`.
+
+    ЗАЧЕМ (найдено ревью и подтверждено практикой). Стенд доказывает, что
+    проверки СПОСОБНЫ падать: он временно портит исходники. Пока он делал это в
+    рабочем дереве, любой параллельный `git add -A` уносил диверсию в коммит —
+    ИЗМЕРЕНО: три закоммиченные диверсии (#627), одна из них тихо снимала
+    проверку границ таблицы объектов .kimg.
+
+    РЕШЕНИЕ: работаем в ОТДЕЛЬНОМ `git worktree` (detached, /tmp), который
+    физически отделён от живого дерева. Текстовая проверка маркеров остаётся
+    второй линией обороны, но больше не единственной.
+
+    Возвращает код возврата дочернего прогона или None, если изоляция не нужна.
+    """
+    if os.environ.get("KERN_CANFAIL_ISOLATED") == "1":
+        return None
+    import shutil as _sh
+    import subprocess as _sp
+    import tempfile as _tf
+
+    tmp = Path(_tf.mkdtemp(prefix="kern-canfail-"))
+    wt = tmp / "wt"
+    # #679: `--jobs N` — N воркеров, у каждого СВОЙ worktree. Worktree создаются
+    # ПОСЛЕДОВАТЕЛЬНО до старта пула: одновременный `git worktree add` на одном
+    # репозитории падает на `.git/config.lock` (fatal: Unable to create ... lock).
+    _jobs = 1
+    for _i, _a in enumerate(sys.argv[1:]):
+        if _a == "--jobs" and _i + 2 <= len(sys.argv[1:]):
+            try:
+                _jobs = max(1, int(sys.argv[2 + _i]))
+            except (ValueError, IndexError):
+                _jobs = 1
+        elif _a.startswith("--jobs="):
+            try:
+                _jobs = max(1, int(_a.split("=", 1)[1]))
+            except ValueError:
+                _jobs = 1
+    _wts: list[Path] = []
+    for _k in range(_jobs):
+        _w = wt if _jobs == 1 else (tmp / f"wt{_k}")
+        _r = _sp.run(["git", "worktree", "add", "--detach", str(_w), "HEAD"],
+                     cwd=str(ROOT), capture_output=True, text=True)
+        if _r.returncode != 0:
+            print(f"  [!] #630: worktree не создан ({_r.stderr.strip()[:80]}) — "
+                  "стенд идёт в живом дереве (изоляция недоступна)")
+            for _ww in _wts:
+                _sp.run(["git", "worktree", "remove", "--force", str(_ww)],
+                        cwd=str(ROOT), capture_output=True, text=True)
+            _sh.rmtree(tmp, ignore_errors=True)
+            return None
+        _wts.append(_w)
+    _procs = []
+    for _kk, _ww in enumerate(_wts):
+        _env = dict(os.environ)
+        _env["KERN_CANFAIL_ISOLATED"] = "1"
+        _env["KERN_CANFAIL_WORKTREE"] = str(_ww)
+        if _jobs > 1:
+            _env["KERN_CANFAIL_SHARD"] = f"{_kk}/{_jobs}"
+        _argv = [sys.executable, str(_ww / "tools" / "canfail.py"), *sys.argv[1:]]
+        _procs.append(_sp.Popen(_argv, cwd=str(_ww), env=_env))
+    try:
+        # rc — МАКСИМУМ по воркерам: падение любого шарда = падение прогона.
+        rc = 0
+        for _p in _procs:
+            rc = max(rc, _p.wait())
+    finally:
+        for _ww in _wts:
+            _sp.run(["git", "worktree", "remove", "--force", str(_ww)],
+                    cwd=str(ROOT), capture_output=True, text=True)
+        _sh.rmtree(tmp, ignore_errors=True)
+    return rc
+
+
 if __name__ == "__main__":
-    sys.exit(main())
+    _rc = _reexec_in_worktree()
+    sys.exit(_rc if _rc is not None else main())

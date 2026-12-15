@@ -7,6 +7,10 @@
 # Красный CI = мержить нельзя.
 name: KERN CI
 
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 on:
   push:
     branches: [ main, zig-0.17-migration ]
@@ -19,7 +23,13 @@ jobs:
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     steps:
+      # ПОЛНАЯ ИСТОРИЯ И ТЕГИ: in-flight проверка переноса зовёт `git describe --tags`,
+      # а на shallow-клоне это «fatal: No names found, cannot describe anything» —
+      # гейт краснел по причине, которой у разработчика не бывает.
+      # ИЗМЕРЕНО 2026-12-01 (прогон 46661850712).
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
 
       # Zig 0.17 (ветка zig-0.17-migration). Действие ставит нужную версию.
       - name: Установка Zig 0.17.0
@@ -36,35 +46,119 @@ jobs:
       - name: z3-solver (без системного apt)
         run: pip install -r requirements.txt
 
-      # Lean 4 + Mathlib для формальных доказательств (7 файлов, 0 sorry).
-      - name: Lean 4 (elan)
-        run: |
-          curl -sSfL https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
-            | sh -s -- -y --default-toolchain leanprover/lean4:v4.34.0
-          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
-
       - name: "CI-контур (быстрый: без Lean/canfail)"
         run: ./tools/ci.sh --fast
 
-      # Lean и canfail — самая долгая часть; запускаются отдельно,
-      # чтобы падение было видно по имени стадии.
-      #
-      # Mathlib: 5 из 7 файлов импортируют Mathlib. Собирать его из исходников
-      # часами нельзя, поэтому берём ПРЕДСОБРАННЫЙ кэш (lake exe cache get).
+      # ДЕШЁВЫЕ ГЕЙТЫ ДОКУМЕНТАЦИИ — В БЫСТРЫЙ КОНТУР (v2.9.0).
+      # ЗАЧЕМ (измерено на этой вехе): docs-parity, docs-map и сверка чисел стоят
+      # СЕКУНДЫ, но жили только в полном контуре (ночью). Из-за этого EN/RU
+      # расхождения, доки, выпавшие из карты, и устаревшие числа (471 вместо 605)
+      # жили до СОТКИ часов и приходили бот-issue «nightly-full красный».
+      - name: "документация: паритет EN/RU, карта, числа"
+        run: |
+          python3 tools/check_metrics_consistency.py
+          make docs-parity
+          make docs-map-check
+
+      # CAN-FAIL в этом контуре НЕ гоняет кейс `lean-sorry`: он требует Lean,
+      # которого здесь СОЗНАТЕЛЬНО нет (внешний установщик ронял весь контур на
+      # 17-й секунде при шторме CDN). Кейс живёт в job `formal-lean`, где Lean
+      # есть — поэтому он НЕ выпадает из проверки и НЕ становится вакуумным.
+      - name: CAN-FAIL (проверки СПОСОБНЫ упасть, вкл. мета; без Lean-кейса)
+        run: |
+          python3 tools/canfail.py --selftest
+          python3 tools/hunt_filter.py --selftest
+          python3 tools/rust_laws_extra.py --selftest
+          python3 tools/confirm_rust.py --selftest
+          # #679: 4 воркера = 4 ядра раннера; 258 кейсов x ~9 с = ~39 мин -> ~10 мин.
+          # Вердикты те же (кейсы независимы, у каждого свой worktree).
+          python3 tools/canfail.py --jobs 4 --skip lean-sorry
+
+  # ---------------------------------------------------------------------------
+  # ОТДЕЛЬНЫЙ контур формальных доказательств (дефект #528).
+  # ЗАЧЕМ ОТДЕЛЬНО. ИЗМЕРЕНО 2026-11-08: при шторме CDN GitHub (релизные ассеты
+  # отдавали HTTP 504; установщик `elan-init.sh` внутри сам качает бинарник с
+  # GitHub Releases и падал с 504) шаг «Lean 4 (elan)» умирал на 17-й секунде и
+  # красил ВЕСЬ `verify` — включая проверки, к которым Lean не имеет отношения.
+  # Теперь Lean изолирован: его сетевой отказ виден по имени job'а, а контур
+  # кода (быстрый контур + CAN-FAIL) идёт независимо.
+  # Кэш `~/.elan` по хешу `lean-toolchain`: после первого успешного прогона
+  # внешний CDN не нужен вовсе.
+  formal-lean:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v7
+
+      # МОСТ Lean<->Zig (#558) СРАВНИВАЕТ таблицу Lean с РЕАЛЬНЫМ БИНАРЁМ
+      # `kernx`, поэтому этому job'у нужен Zig. Без него `make lean-zig-bridge`
+      # (цель зависит от `build`) падал на установке Zig — это и был красный
+      # `formal-lean` на 611fe6c3: не Lean, а отсутствующий инструмент сборки
+      # (класс «гейт не называет причину» — теперь причина в комментарии).
+      - name: Установка Zig 0.17.0
+        uses: mlugg/setup-zig@v2
+        with:
+          version: 0.17.0
+
+      - name: Python
+        uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+
+      - name: Кэш Lean 4 (elan)
+        uses: actions/cache@v4
+        with:
+          path: ~/.elan
+          key: elan-${{ runner.os }}-${{ hashFiles('lean-toolchain') }}
+
+      - name: Lean 4 (elan, с повторами)
+        run: |
+          set -euo pipefail
+          if [ -x "$HOME/.elan/bin/lean" ]; then
+            echo "[i] elan из кэша — внешняя сеть не нужна"
+          else
+            ok=0
+            for attempt in 1 2 3 4 5; do
+              echo "[i] установка elan, попытка $attempt/5"
+              # ИЗМЕРЕНО 2026-11-08: на машине, где IPv6 сломан, `curl` уходит в
+              # IPv6 (GitHub отдаёт AAAA для raw.githubusercontent.com) и висит —
+              # `curl -6` не подключается за 11 мс, `curl -4` отдаёт 200.
+              # Поэтому форсируем IPv4, с ФОЛБЭКОМ на обычный curl: если у раннера
+              # IPv4 недоступен, а IPv6 работает — установка всё равно произойдёт.
+              if { curl -4 -sSfL --retry 5 --retry-all-errors --retry-delay 10 \
+                     --max-time 300 \
+                     https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+                   || curl -sSfL --retry 5 --retry-all-errors --retry-delay 10 \
+                     --max-time 300 \
+                     https://raw.githubusercontent.com/leanprover/elan/master/elan-init.sh \
+                 ; } | sh -s -- -y --default-toolchain "$(cat lean-toolchain)"; then
+                ok=1; break
+              fi
+              echo "[!] попытка $attempt не удалась (сеть/CDN) — пауза 30 с"; sleep 30
+            done
+            [ "$ok" = 1 ] || { echo "[!] elan не установился за 5 попыток — это СЕТЕВОЙ отказ CDN GitHub, а не дефект кода" >&2; exit 1; }
+          fi
+          echo "$HOME/.elan/bin" >> "$GITHUB_PATH"
+
       - name: Mathlib (prebuilt cache)
         run: ./formal/setup_mathlib.sh "$HOME/mathlib_proj"
 
-      # KERN_REQUIRE_MATHLIB=1: если Mathlib недоступен, стадия ПАДАЕТ,
-      # а не рапортует «0 errors, 0 sorry» по 2 из 7 файлов.
       - name: Lean 4 (0 errors, 0 sorry)
         env:
           KERN_REQUIRE_MATHLIB: "1"
         run: ./formal/check.sh
 
-      - name: CAN-FAIL (проверки СПОСОБНЫ упасть, вкл. мета)
-        run: |
-          python3 tools/canfail.py --selftest
-          python3 tools/canfail.py
+      # КЕЙС `lean-sorry` ГОНЯЕТСЯ ЗДЕСЬ — там, где Lean реально есть.
+      - name: "CAN-FAIL: кейс Lean (проверка способна упасть)"
+        run: python3 tools/canfail.py --only lean-sorry
+
+      # МОСТ Lean <-> Zig (#558): здесь ЕСТЬ Lean, поэтому таблица решётки B4
+      # сверяется исчерпывающе (40 входов). В job без Lean гейт корректно
+      # отказывает (rc=2), поэтому запускать его можно ТОЛЬКО тут.
+      - name: "Мост Lean<->Zig: таблица B4 (исчерпание домена)"
+        run: make lean-zig-bridge
+      - name: "Мост Lean<->Zig: самотест (подмена строки обязана ловиться)"
+        run: make lean-zig-bridge-selftest
 
   # 0K.11: кросс-сборка C-ABI под macOS. Ядро (kernc) для macOS не собирается:
   # шаг `install` тянет `kernx`, который линкуется с системным sqlite3, а его
@@ -75,6 +169,8 @@ jobs:
     timeout-minutes: 20
     steps:
       - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
       - name: Установка Zig 0.17.0
         uses: mlugg/setup-zig@v2
         with:

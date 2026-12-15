@@ -95,7 +95,8 @@ def kern_counts(path: Path) -> tuple[int, int]:
             int(violated.group(1)) if violated else -1)
 
 
-def check(extra: tuple[str, str, str] | None = None) -> int:
+def check(extra: tuple[str, str, str] | None = None,
+          expect_survivor: bool = False) -> int:
     src = FIXTURE.read_text(encoding="utf-8")
     py = find_pytest_python()
     if py is None:
@@ -154,7 +155,12 @@ def check(extra: tuple[str, str, str] | None = None) -> int:
         print(f"  метрика: TP={tp}/{n}  FN={fn}  TN={N_CONTRACTS}/{N_CONTRACTS}  "
               f"FP=0  J={tp / n:.2f}")
         if fn or tp != n:
-            print(f"\n[!] НЕ УБИТЫХ МУТАНТОВ: {fn} — тезис закрыт НЕ полностью")
+            # В САМОПРОВЕРКЕ выживший мутант — ОЖИДАЕМЫЙ (эквивалентная мутация, которую
+            # нельзя убить). ИЗМЕРЕНО 2026-12-01: эта строка уезжала в тело Issue ночного
+            # контура как «дыра в тезисе», хотя это была собственная калибровка гейта.
+            # Печатаем предупреждение только для РЕАЛЬНОГО прогона.
+            if not expect_survivor:
+                print(f"\n[!] НЕ УБИТЫХ МУТАНТОВ: {fn} — тезис закрыт НЕ полностью")
             return 1
         print("\n[OK] все мутанты выжили за спиной pytest и убиты kern "
               "(контрпример предъявлен); J=1.00")
@@ -166,7 +172,7 @@ def check(extra: tuple[str, str, str] | None = None) -> int:
 def main(argv: list[str]) -> int:
     if "--selftest" in argv:
         # На ЭКВИВАЛЕНТНОМ мутанте гейт обязан покраснеть (увидеть выжившего).
-        rc = check(extra=SELFTEST_SURVIVOR)
+        rc = check(extra=SELFTEST_SURVIVOR, expect_survivor=True)
         if rc != 0:
             print("  [OK] --selftest: эквивалентный мутант распознан как ВЫЖИВШИЙ "
                   "(гейт способен падать)")

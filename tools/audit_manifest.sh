@@ -45,10 +45,21 @@ echo "────────────────────────�
 # ЛОЖНЫЙ FAIL для Core (Debug), Memory Safety и Decision Coverage.
 
 # --- 1. Ядро (Debug) ---------------------------------------------------------
-core_out="$($ZIG test --dep compat -Mroot=src/test_root.zig -Mcompat=src/compat.zig 2>&1 | tail -2)"
-if echo "$core_out" | grep -q 'All .* tests passed'; then
+# ДЕФЕКТ #668 (нашёл чистый полный контур 2026-12-05, FULL_RC=1): комментарий
+# выше УЖЕ описывал формат 0.17 («N passed; M skipped; K failed»), а критерий
+# остался прежним — `All .* tests passed`. ИЗМЕРЕНО: `463 passed; 8 skipped;
+# 0 failed` при 471 тесте давало ЛОЖНЫЙ FAIL, то есть манифест краснел на
+# зелёном тесте. Это класс «намерение записано, код не сделан» (#178/#183).
+# Теперь принимаются ОБА формата, но зелёный — только при `0 failed`.
+core_out="$($ZIG test --dep compat -Mroot=src/test_root.zig -Mcompat=src/compat.zig 2>&1 | tail -3)"
+if echo "$core_out" | grep -qE 'All .* tests passed|(^|[^0-9])0 failed'; then
   n=$(echo "$core_out" | grep -oE '[0-9]+' | head -1)
-  line "Core (Debug)" "$(ok) — $n/$n tests"
+  sk=$(echo "$core_out" | grep -oE '[0-9]+ skipped' | grep -oE '[0-9]+' || echo 0)
+  if [ "${sk:-0}" != "0" ]; then
+    line "Core (Debug)" "$(ok) — $n passed, $sk skipped, 0 failed (пропуски названы)"
+  else
+    line "Core (Debug)" "$(ok) — $n/$n tests"
+  fi
 else
   line "Core (Debug)" "$(bad)"
 fi
@@ -73,8 +84,9 @@ else
 fi
 
 # --- 2. ReleaseSafe (детектор UB) -------------------------------------------
-rs_out="$($ZIG test --dep compat -Mroot=src/test_root.zig -Mcompat=src/compat.zig -O ReleaseSafe 2>&1 | tail -2)"
-if echo "$rs_out" | grep -q 'All .* tests passed'; then
+rs_out="$($ZIG test --dep compat -Mroot=src/test_root.zig -Mcompat=src/compat.zig -O ReleaseSafe 2>&1 | tail -3)"
+# ДЕФЕКТ #668: тот же формат 0.17, что и у Core (Debug) — см. выше.
+if echo "$rs_out" | grep -qE 'All .* tests passed|(^|[^0-9])0 failed'; then
   line "Memory Safety" "$(ok) — ReleaseSafe, 0 UB"
 else
   line "Memory Safety" "$(bad)"
@@ -88,11 +100,21 @@ else
 fi
 
 # --- 4. Lean 4 ---------------------------------------------------------------
+# ДЕФЕКТ #668 (вторая половина): `formal/check.sh` при ОТСУТСТВУЮЩЕМ Mathlib
+# честно печатает `LEAN PROOFS OK ЧАСТИЧНО: 3/8 файлов, 0 errors, 0 sorry` —
+# это НАЗВАННЫЙ ПРОПУСК (5 файлов не скомпилированы, потому что Mathlib не
+# установлен), а манифест ставил FAIL. Пропуск обязан выглядеть как пропуск.
 if [ -x formal/check.sh ] || [ -f formal/check.sh ]; then
-  lean_out="$(bash formal/check.sh 2>&1 | tail -1)"
+  # ДЕФЕКТ #668: `tail -1` брал ПОСЛЕДНЮЮ строку, а это примечание в скобках
+# («Mathlib-файлы не скомпилированы»), а не строка вердикта — критерий не
+# видел ни ALL, ни ЧАСТИЧНО. Берём две строки и ищем вердикт в них.
+  lean_out="$(bash formal/check.sh 2>&1 | tail -2)"
   if echo "$lean_out" | grep -q 'ALL LEAN PROOFS OK'; then
     files=$(ls -1 formal/*.lean 2>/dev/null | wc -l)
     line "Kernel Invariants" "$(ok) — Lean 4 ($files files, 0 errors, 0 sorry)"
+  elif echo "$lean_out" | grep -q 'LEAN PROOFS OK ЧАСТИЧНО'; then
+    part=$(echo "$lean_out" | grep -oE '[0-9]+/[0-9]+' | head -1)
+    line "Kernel Invariants" "$(skip) — Lean $part, 0 errors, 0 sorry; Mathlib не установлен (названный пропуск)"
   else
     line "Kernel Invariants" "$(bad)"
   fi

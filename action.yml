@@ -12,22 +12,30 @@
 # изменение. Если `base` не задан, базой считается ПУСТОЕ дерево — тогда
 # «новой» является каждая находка (режим полного аудита).
 #
-# ЧТО ЗДЕСЬ НЕ ОБЕЩАЕТСЯ (измерено, а не забыто). SARIF в режиме `--xray`
-# апплаенс НЕ выпускает: `./kerna --xray DIR --sarif OUT` принимает флаг и НЕ
-# создаёт файл (проверено на kerna-dist-v2.8.1), а `--github-annotations` в этом
-# режиме печатает 0 аннотаций. Поэтому выхода `sarif-file` больше нет: обещание
-# SARIF без файла — ровно класс #497/#370. SARIF остаётся у контрактного пути
-# (`kern_contracts.py … --sarif`), см. `.github/workflows/code-scanning.yml`.
+# SARIF 2.1.0 (`sarif-file`). Дефект #497 закрыт ДЕЛОМ, а не вырезанием
+# обещания: раньше `--sarif` принимался, а файл не создавался. Теперь и
+# `--xray DIR --sarif OUT`, и `--delta BASE HEAD --sarif OUT` пишут валидный
+# SARIF 2.1.0 с ПРАВИЛАМИ KERN005–KERN009 и РЕАЛЬНЫМ номером строки (из текста
+# находки, «строка 12»). Если строка в находке не указана — `startLine: 1` и это
+# написано в сообщении (догадка не выдаётся за факт). Файл создаётся только
+# когда он запрошен; проверяется гейтом `make action-check` (файл на диске,
+# `version == "2.1.0"`, число results == числу регрессов, `startLine >= 1`).
 #
 # КОДЫ ВОЗВРАТА (проверяются гейтом `make action-check`, а не «на глаз»):
 #   0 — новых находок нет;  1 — есть (PR блокируется);
 #   2 — ДИСТРИБУТИВ НЕПОЛОН / нет решателя (`--doctor`), это НЕ «код чист»;
+#       ТАКЖЕ rc=2, если запрошен `block-on-diverged`, а поведенческий слой в
+#       апплаенсе недоступен: спросили именно его — его отсутствие блокирует.
+#       ИЗМЕРЕНО 2026-12-02: раньше rc=2 выдавался ВСЕГДА при недоступном слое, то
+#       есть на любой правке `.py`, и гейт был красным по умолчанию. Теперь при
+#       `block-on-diverged: false` это НАЗВАННЫЙ пропуск (`semantic_incomplete`),
+#       а вердикт даёт X-ray: есть новые находки -> 1, нет -> 0;
 #   3 — артефакт релиза не сошёлся по SHA-256 или не распаковался.
 #
 # `KERN_RELEASE_BASE` — точка подмены источника релиза (локальный `file://` в
 # гейте `make action-check`: те же шаги без сети). В CI она не задаётся.
-name: 'KERN verification gate'
-description: 'Zero-trust gate for AI-generated code: downloads the KERN appliance archive, VERIFIES its SHA-256 before extracting, then blocks a pull request only on findings that THIS change introduced (audit delta base -> head). The appliance needs no Python or Zig; the delta report step uses the runner python3.'
+name: 'KERN Zero-Trust Verification Gate'
+description: 'Zero-trust gate for AI PRs: Z3 SMT contracts, SARIF 2.1.0 delta audits & native Zig proof-DAG checker (trusted: 0).'
 author: 'Vital Kalinousky'
 branding:
   icon: 'shield'
@@ -39,7 +47,11 @@ inputs:
     required: false
     default: '.'
   base:
-    description: 'Git ref to compare against (e.g. origin/main). Empty = empty tree, so EVERY finding counts as new.'
+    description: 'Branch or commit to compare against (e.g. main). Both `main` and the `origin/main` form work — the input is normalised. Empty = empty tree, so EVERY finding counts as new.'
+    required: false
+    default: ''
+  sarif-file:
+    description: 'If set, write a SARIF 2.1.0 report of findings INTRODUCED by this change to this path (upload it with github/codeql-action/upload-sarif).'
     required: false
     default: ''
   block-on-diverged:
@@ -49,7 +61,7 @@ inputs:
   version:
     description: 'KERN release tag whose kerna-dist archive is downloaded.'
     required: false
-    default: 'v2.8.2'
+    default: 'v2.9.0'
 
 outputs:
   report:
@@ -104,9 +116,26 @@ runs:
         mkdir -p "$base_dir"
         ref="${{ inputs.base }}"
         if [ -n "$ref" ]; then
-          git fetch --no-tags --depth=1 origin "$ref"
+          # ИЗМЕРЕНО 2026-12-02 (демо-репозиторий, PR #1): ПРИМЕР ИЗ ЭТОЙ ЖЕ
+          # ДОКУМЕНТАЦИИ — `base: origin/main` — ПАДАЛ: `git fetch origin origin/main`
+          # даёт «fatal: couldn't find remote ref origin/main» и exit 128. То есть
+          # пользователь, скопировавший пример, получал красный гейт на пустом месте.
+          # Причина: `origin/main` — это ЛОКАЛЬНАЯ ссылка, а fetch ждёт ref на remote.
+          # Нормализуем все три формы (ветка, refs/heads/ветка, origin/ветка) и,
+          # если ветки нет, честно пробуем сырую ссылку (SHA).
+          norm="$ref"
+          case "$norm" in refs/heads/*) norm="${norm#refs/heads/}" ;; esac
+          case "$norm" in origin/*) norm="${norm#origin/}" ;; esac
+          got=0
+          for cand in "refs/heads/$norm" "$ref" "$norm"; do
+            if git fetch --no-tags --depth=1 origin "$cand" 2>/dev/null; then got=1; break; fi
+          done
+          if [ "$got" != 1 ]; then
+            echo "::error::KERN: базу '$ref' получить не удалось. Назовите ВЕТКУ (main) или SHA коммита; 'origin/main' тоже понимается."
+            exit 2
+          fi
           git archive --format=tar FETCH_HEAD | tar -x -C "$base_dir"
-          echo "[i] база: $ref (файлов: $(find "$base_dir" -type f | wc -l))"
+          echo "[i] база: $ref -> $cand (файлов: $(find "$base_dir" -type f | wc -l))"
         else
           echo "[i] база не задана: пустое дерево, КАЖДАЯ находка считается новой"
         fi
@@ -136,9 +165,20 @@ runs:
         # Поэтому теперь честный путь — САМ апплаенс, и он же покрыт
         # `make action-check REAL=1` и `kerna-check` (R6 — DIVERGED,
         # R7 — сломанный `kernc` обязан дать rc=2, а не «НЕ разошлось»).
+        sarif="${{ inputs.sarif-file }}"
+        sarif_arg=""
+        [ -n "$sarif" ] && sarif_arg="--sarif $sarif"
         rc=0
-        "$KERNA_APP/kerna" --delta "$KERN_BASE" "${{ inputs.path }}" $flag --json \
+        "$KERNA_APP/kerna" --delta "$KERN_BASE" "${{ inputs.path }}" $flag $sarif_arg --json \
           > "$report" || rc=$?
+        if [ -n "$sarif" ]; then
+          if [ -s "$sarif" ]; then
+            echo "::notice::KERN: SARIF 2.1.0 записан в $sarif"
+          else
+            echo "::error::KERN: запрошен sarif-file, но файл НЕ создан ($sarif)"
+            exit 2
+          fi
+        fi
         cat "$report"
         echo "report=$report" >> "$GITHUB_OUTPUT"
         if [ "$rc" -eq 1 ]; then

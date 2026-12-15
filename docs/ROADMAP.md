@@ -1,6 +1,6 @@
 # KERN — Roadmap (v2.5.1)
 
-> **Факты (EN/RU, синхронизируются `make sync`):** core <!-- fact:core_tests -->460 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->491 · CHECK <!-- fact:check_targets -->201 · cases <!-- fact:canfail_cases -->246 · anchors <!-- fact:anchors -->205 · registry <!-- fact:registry_targets -->273 · META <!-- fact:meta_targets -->54 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff.
+> **Факты (EN/RU, синхронизируются `make sync`):** core <!-- fact:core_tests -->606 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->637 · CHECK <!-- fact:check_targets -->228 · cases <!-- fact:canfail_cases -->275 · anchors <!-- fact:anchors -->228 · registry <!-- fact:registry_targets -->319 · META <!-- fact:meta_targets -->68 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff.
 
 > **Правило проекта.** Каждый пункт приходит с **can-fail кейсом** (`tools/canfail.py`
 > доказывает, что проверка СПОСОБНА покраснеть) и **проверяемым числом** из команды этого
@@ -185,7 +185,7 @@ Marketplace (шаг в UI) · решение по лицензии (GNU AGPL-3.0
 | **8** Упаковка v2.5.1 + полный мутационный аудит | 40 | ✅ **1 / 1** |
 
 **Итого закрыто: 40 из 40 пунктов (v2.5.1).** Lean 4: **<!-- fact:lean_theorems -->147 теорем, 0 errors, 0 sorry**.
-Реестр: **<!-- fact:registry_targets -->273 цели, <!-- fact:check_targets -->201/<!-- fact:check_targets -->201 CHECK**; якоря: <!-- fact:anchors -->205.
+Реестр: **<!-- fact:registry_targets -->319 цели, <!-- fact:check_targets -->228/<!-- fact:check_targets -->228 CHECK**; якоря: <!-- fact:anchors -->228.
 
 ---
 
@@ -237,7 +237,41 @@ Marketplace (шаг в UI) · решение по лицензии (GNU AGPL-3.0
 
 ---
 
+## 11. Стволы охоты за багами (состояние на 2026-11-24)
+
+Это не эшелоны 1–8: там инструмент доказывал СЕБЯ. Здесь он работает на чужом коде, и
+единственная валюта — влитый патч. Всего за сессии: **23 публичных репорта, 0 ложных**,
+1 PR влит (`zed`, ~60k ★), 3 на ревью, 2 закрыты авторами как «задумано».
+
+| Ствол (`tools/api_hunt.py` + `tools/law_hunter.py`) | Что ищет | Живой результат |
+|:--|:--|:--|
+| `eq-hash` | `Eq` числовой, `Hash` по битам (`-0.0 == 0.0`, хеши разные) | `zed` (влито), `surrealdb`, `databend`, `bevy`, `kiss3d` |
+| `eq-ord` | `derive(Ord)` на рациональных полях → лексикографический порядок | `scheme.rs`, `Woxi`, `abacus`, `gluesql` |
+| `lru-effects` | побочный эффект в мемоизированной функции (часы в `@cache`) | `dagster` |
+| `z3-alloc` | переполнение размера кучи: `malloc(w * h * … )` в 32-битном `int` | `iio` → PR #24 |
+
+**Фильтр свежести — `pushed_at >= "2025-06-01"`**, а не возраст репозитория. Возраст
+рубил зрелые библиотеки: живой проект старше двух лет — ровно тот, который правят.
+`has_issues == False` тоже **не** повод отсекать: приватные Security Advisories
+работают и при выключенной вкладке Issues. Калибровок у ствола `z3-alloc` — **21**
+(последняя: свидетель строится по реально tainted множителям, локальный
+`channels = 1` не даёт молчаливого `65536 × 65536`, а допущение печатается в свидетеле).
+
+**Гейт намеренности — ДО отправки репорта.** Два последних крупных репорта закрыты не
+потому, что измерение было неверным, а потому что автор считал поведение задуманным
+(`typst` — «intentional, not planned»; `gleam` — «does not demonstrate any problem»).
+Перед отправкой проверяются три вещи: (1) есть ли тест, закрепляющий текущее поведение;
+(2) есть ли комментарий-объяснение над спорным кодом; (3) нет ли `intentional`/`by design`
+в `CONTRIBUTING`/`docs`. Для C-парсеров эквивалент — `if (w > MAX_DIM)` в вызывающей
+функции или явное ограничение формата (16-битный заголовок). При любом «да» форма
+репорта меняется: не «баг», а «вот расхождение, это задумано?».
+
+**Статус `iio`.** PR [#24](https://github.com/mnhrdt/iio/pull/24) открыт, ждёт реакции
+автора; неделю не пинать. Патч для `imscript` (номера строк +48) держится локально и **не**
+открывается до ответа по первому — два PR в два его репозитория за день читаются как давление.
+
 ## 10. «ЗОЛОТАЯ ШАПКА» — вставлять в начало каждого задания агенту
+
 
 ```text
 [ПРОТОКОЛ СЕССИИ KERN — БЕЗ ОБХОДОВ И ХВОСТОВ]

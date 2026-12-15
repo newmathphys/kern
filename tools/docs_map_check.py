@@ -58,11 +58,42 @@ MAP = DOCS / "README.md"
 EXEMPT = {
     "README.md": "сама карта документации",
     "RELEASE_NOTES_v2.5.0.md": "исторические релиз-ноты",
+    "RELEASE_NOTES_v2.5.0.en.md": "исторические релиз-ноты (EN-зеркало)",
     "RELEASE_NOTES_v2.5.1.md": "исторические релиз-ноты",
     "RELEASE_NOTES_v2.5.1.en.md": "исторические релиз-ноты (EN-зеркало)",
     "RELEASE_NOTES_v2.5.2.md": "исторические релиз-ноты",
     "RELEASE_NOTES_v2.5.2.en.md": "исторические релиз-ноты (EN-зеркало)",
     "RELEASE_NOTES_v2.7.2.md": "исторические релиз-ноты",
+    "RELEASE_NOTES_v2.7.2.en.md": "исторические релиз-ноты (EN-зеркало)",
+    "RELEASE_NOTES_v2.8.21.md": "исторические релиз-ноты",
+    "RELEASE_NOTES_v2.8.21.en.md": "исторические релиз-ноты (EN-зеркало)",
+    "RELEASE_NOTES_v2.8.22.md": "исторические релиз-ноты",
+    "RELEASE_NOTES_v2.8.22.en.md": "исторические релиз-ноты (EN-зеркало)",
+    "RELEASE_NOTES_v2.8.23.md": "исторические релиз-ноты",
+    "RELEASE_NOTES_v2.8.23.en.md": "исторические релиз-ноты (EN-зеркало)",
+    "RELEASE_NOTES_v2.8.24.md": "исторические релиз-ноты",
+    "RELEASE_NOTES_v2.8.25.md": "исторические релиз-ноты",
+    "RELEASE_NOTES_v2.8.26.md": "исторические релиз-ноты",
+    "RELEASE_NOTES_v2.8.27.md": "исторические релиз-ноты",
+    "RELEASE_NOTES_v2.8.28.md": "исторические релиз-ноты",
+    "PILOT_T7.md": "инструкция внешнему проверяющему (T7)",
+    "HUNT_LOG.md": "рабочий журнал охоты (не ограничение верификатора)",
+    "HUNT_LOG.ru.md": "RU-зеркало HUNT_LOG.md",
+    "PILOT_T7.ru.md": "RU-зеркало PILOT_T7.md",
+    "ACTION_PR_DELTA.md": "дельта на PR: action, workflow, границы",
+    "ACTION_PR_DELTA.ru.md": "RU-зеркало ACTION_PR_DELTA.md",
+    "CONTRACT.md": "ГЕНЕРИРУЕМЫЙ контракт проекта (make contract)",
+    "CONTRACT.ru.md": "RU-зеркало CONTRACT.md (генерируется)",
+    "FIRST_RUN.md": "минимальный внешний путь: установка -> запуск -> отчёт",
+    "FIRST_RUN.ru.md": "RU-зеркало FIRST_RUN.md",
+    "COMPATIBILITY.md": "ГЕНЕРИРУЕМАЯ матрица совместимости (make matrix)",
+    "PROOF.md": "короткая внешняя proof story: что, почему, как воспроизвести, как увидеть отказ",
+    "CHANGE_POLICY.md": "политика изменений после baseline (что без релизного решения)",
+    "CHANGE_POLICY.ru.md": "RU-зеркало CHANGE_POLICY.md",
+    "COMPATIBILITY_POLICY.md": "поддерживаемые версии, ритм релизов, дрейф vs деградация",
+    "COMPATIBILITY_POLICY.ru.md": "RU-зеркало COMPATIBILITY_POLICY.md",
+    "TRUST_BUNDLE.md": "внешний пакет доверия: шесть пунктов по порядку",
+    "TRUST_BUNDLE.ru.md": "RU-зеркало TRUST_BUNDLE.md",
     "BELNAP_SOURCES.en.md": "EN-зеркало описано в строке BELNAP_SOURCES.md",
     "CORPORA.en.md": "EN-зеркало описано в строке CORPORA.md",
     "SELF_VERIFICATION.ru.md": "RU-зеркало описано в строке SELF_VERIFICATION.md",
@@ -233,27 +264,33 @@ def selftest() -> int:
 
         orig = MAP.read_text(encoding="utf-8")
 
-        # 2. Склейка строки
-        MAP.write_text(orig.replace("| Документ | Что внутри |",
-                                    "| Документ | Что внутри |  || | дубль |", 1),
-                       encoding="utf-8")
-        if check() == 0:
-            failures.append("склейка `||` НЕ поймана")
-        MAP.write_text(orig, encoding="utf-8")
+        # ДЕФЕКТ #758 (ИЗМЕРЕНО в ночном прогоне 48155911693): откат карты НЕ был
+        # гарантирован — подсадки ниже восстанавливались обычной строкой, а не в
+        # `finally`. Прерывание между подсадкой и откатом (таймаут, отмена джобы,
+        # OOM) ОСТАВЛЯЛО в РЕАЛЬНОМ `docs/README.md` поддельную строку
+        # `| **[nope.md](nope.md)** | нет такого файла |`, после чего гейт краснел
+        # уже не на дефекте, а на собственном мусоре. Теперь откат гарантирован.
+        try:
+            # 2. Склейка строки
+            MAP.write_text(orig.replace("| Документ | Что внутри |",
+                                        "| Документ | Что внутри |  || | дубль |", 1),
+                           encoding="utf-8")
+            if check() == 0:
+                failures.append("склейка `||` НЕ поймана")
 
-        # 3. Ссылка в никуда
-        MAP.write_text(orig + "\n| **[nope.md](nope.md)** | нет такого файла |\n",
-                       encoding="utf-8")
-        if check() == 0:
-            failures.append("ссылка в никуда НЕ поймана")
-        MAP.write_text(orig, encoding="utf-8")
+            # 3. Ссылка в никуда
+            MAP.write_text(orig + "\n| **[nope.md](nope.md)** | нет такого файла |\n",
+                           encoding="utf-8")
+            if check() == 0:
+                failures.append("ссылка в никуда НЕ поймана")
 
-        # 4. Устаревший диапазон `§N` (R4; дефекты #404/#406 — «журнал вырос,
-        #    карта нет»). Подсадка делается в ПЕРВЫЙ диапазон `§1–§B` карты.
-        MAP.write_text(RANGE_FROM_ONE.sub("§1–§1", orig, count=1), encoding="utf-8")
-        if check() == 0:
-            failures.append("устаревший диапазон `§N` НЕ пойман")
-        MAP.write_text(orig, encoding="utf-8")
+            # 4. Устаревший диапазон `§N` (R4; дефекты #404/#406 — «журнал вырос,
+            #    карта нет»). Подсадка делается в ПЕРВЫЙ диапазон `§1–§B` карты.
+            MAP.write_text(RANGE_FROM_ONE.sub("§1–§1", orig, count=1), encoding="utf-8")
+            if check() == 0:
+                failures.append("устаревший диапазон `§N` НЕ пойман")
+        finally:
+            MAP.write_text(orig, encoding="utf-8")
 
     DOCS, MAP = saved_docs, saved_map
     if failures:

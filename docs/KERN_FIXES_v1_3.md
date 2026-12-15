@@ -1,5 +1,7 @@
 # KERN v1.3 — отчёт об устранении дефектов (доказательства)
 
+> English version: [`KERN_FIXES_v1_3.en.md`](KERN_FIXES_v1_3.en.md).
+
 > ⚠️ **HISTORICAL ARCHIVE (v1.3, 2026-10-10).** Документ описывает состояние на
 > момент v1.3 и НЕ является текущим. Актуально: `README.md`, `docs/METRICS.md`
 > (блок `CURRENT STATE`), `docs/CAPABILITY_STATUS.md`.
