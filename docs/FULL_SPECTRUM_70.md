@@ -8,6 +8,11 @@ of the engine's tables (bit-pair semantics for B4, CPython execution for code).
 **Law of integrity:** `confirmed == total`. If a single card is not confirmed, the
 runner exits with `rc=1` and writes no showcase at all.
 
+**Quoted phrases in backticks are KERN's own diagnostics and are kept verbatim** —
+the engine prints them in Russian (`после патча: 0`, `нарушено 0 / НЕ РЕШЕНО 0`,
+`ОБЪЕКТ <i> ПОВРЕЖДЁН`, `Образ слишком мал`, `подпись=НЕВЕРНА`). Translating a quote
+would make it a lie; all explanatory prose in this file is English.
+
 Corpora: `01_belnap_b4.json`, `02_auto_heal_cegis.json`, `03_unsat_explain.json`, `04_state_machines.json`, `05_concolic_branches.json`, `06_kimg_ed25519.json`, `07_rlvr_reward.json`.
 
 ## Cards

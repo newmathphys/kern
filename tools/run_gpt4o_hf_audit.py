@@ -280,6 +280,49 @@ def main() -> int:
 
 
 
+def _detail_en(text: str) -> str:
+    """Перевод МАШИННЫХ шаблонов графы «причина» для EN-документа (#753).
+
+    ЗАЧЕМ. `write_docs` писал ОДИН и тот же `detail` в оба документа, поэтому
+    `docs/GPT4O_AUDIT.md` был английским всюду, кроме 1515 строк колонки «reason»
+    (из них 1403 — одна фраза «списки/строки/циклы — вне модели KERN»). Это не
+    «цитата инструмента», а НАШ шаблон, и его место — на языке документа.
+
+    ЧЕГО НЕ ДЕЛАЕМ: `[КОНТРПРИМЕР] …` и `[UNKNOWN] …` — дословный вывод ядра,
+    он печатается по-русски и остаётся как есть (перевод цитаты был бы ложью);
+    в шапке EN-файла это сказано явно.
+    """
+    pairs = (
+        ("списки/строки/циклы — вне модели KERN",
+         "lists/strings/loops — outside the KERN model"),
+        ("[!] нет одноимённых функций в подмножестве — сравнивать нечего",
+         "[!] no same-named functions in the subset — nothing to compare"),
+        ("тело содержит абстракцию (_havoc_k) — расхождение НЕДОКАЗУЕМО в этой модели",
+         "the body contains an abstraction (_havoc_k) — the divergence is "
+         "UNDECIDABLE in this model"),
+        ("бинарный оператор (только + - * / // %)",
+         "binary operator (only + - * / // %)"),
+        ("истинное деление / (float) вне подмножества",
+         "true division / (float) outside the subset"),
+        ("степень с нелитеральным/большим показателем",
+         "power with a non-literal/large exponent"),
+        ("узел Tuple", "Tuple node"),
+        ("доказано KERN", "proven by KERN"),
+        ("литерал '", "literal '"),
+        ("литерал ", "literal "),
+    )
+    for ru, en in pairs:
+        text = text.replace(ru, en)
+    # «путь без `return` (стр. 4): функция вернула бы None»
+    text = re.sub(r"путь без `return` \(стр\. (\d+)\): функция вернула бы None",
+                  r"path without `return` (line \1): the function would return None",
+                  text)
+    # «[EQUIVALENT] кортеж: все 2 компонент эквивалентны»
+    text = re.sub(r"\[EQUIVALENT\] кортеж: все (\d+) компонент эквивалентны",
+                  r"[EQUIVALENT] tuple: all \1 components are equivalent", text)
+    return text
+
+
 def write_docs(res):
     import collections
     cnt = {k: sum(1 for r in res if r["status"] == k) for k in
@@ -292,6 +335,9 @@ def write_docs(res):
             by[(c, "DIVERGED")], by[(c, "SKIP")], by[(c, "OUT_OF_DOMAIN")])
         for c in corpora)
     head_en = ("# Real frontier-model candidates under the KERN gate (4 NVIDIA corpora)\n\n"
+               "> **Quoted kernel output is kept verbatim.** `[КОНТРПРИМЕР] …` and\n"
+               "> `[UNKNOWN] …` lines are printed by KERN in Russian and are quoted\n"
+               "> as-is; everything this runner writes is translated (#753).\n\n"
                "Source: **`nvidia/Scoring-Verifiers`** on Hugging Face: plain HTTPS GET, no keys,\n"
                "no rate limit. We take the model OWN candidates (rank >= 2 and 0 < score < 1,\n"
                "i.e. those that passed PART of the author tests) and judge them against the\n"
@@ -324,9 +370,12 @@ def write_docs(res):
         lines = [head, "| " + " | ".join(cols) + " |",
                  "|" + "|".join([":--"] * len(cols)) + "|"]
         for r in res:
+            detail = r["detail"] or "—"
+            if idx == 0:
+                detail = _detail_en(detail)
             lines.append("| " + " | ".join([
                 f"`{r['task_id']}`", str(r.get("score")), str(r["status"]),
-                (r["detail"] or "—").replace("|", "\\|")[:100]]) + " |")
+                detail.replace("|", "\\|")[:100]]) + " |")
         s = (f"**Result: {len(res)} pairs, {cnt.get('EQUIVALENT', 0)} proven equivalent, "
              f"{cnt['DIVERGED']} diverged, {cnt['SKIP']} honest skips.**" if idx == 0 else
              f"**Итог: {len(res)} пар, {cnt.get('EQUIVALENT', 0)} доказано эквивалентными, "

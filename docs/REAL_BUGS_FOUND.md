@@ -1,6 +1,11 @@
 # Real bugs found in real projects (before-fix / after-fix)
 
-> Russian version: [`REAL_BUGS_FOUND.ru.md`](REAL_BUGS_FOUND.ru.md) — тот же реестр на русском.
+> Russian version: [`REAL_BUGS_FOUND.ru.md`](REAL_BUGS_FOUND.ru.md) — the same registry in Russian.
+>
+> **Tool output is quoted verbatim.** KERN prints its diagnostics in Russian
+> (`[КОНТРПРИМЕР]`, `ОБЪЕКТ ПОВРЕЖДЁН`, `возможен выход за границы`), so those lines
+> stay exactly as the tool emitted them — translating a quote would make it a lie.
+> Everything written by the author of this file is in English.
 
 
 > Related: [`AI_AGENT_EXAM.md`](AI_AGENT_EXAM.md) — the five defects found in **KERN itself** (#731–#735) while live models were being examined. Those are instrument defects, not upstream bugs, and they are registered there with before/after measurements.
@@ -32,9 +37,9 @@ $ python3 tools/kern_contracts.py --diff-equiv idx_before.py idx_after.py
 **Live proof (real Python, the extracted logic):**
 
 ```
-before(-1, 0) = 1   <- ПРИНИМАЕТ недопустимый индекс (баг)
-after(-1, 0)  = 0   <- отвергает (фикс)
-before(-6, 5) = 1   <- тоже принимает индекс -6 при длине 5
+before(-1, 0) = 1   <- ACCEPTS an invalid index (bug)
+after(-1, 0)  = 0   <- rejects it (fix)
+before(-6, 5) = 1   <- also accepts index -6 with length 5
 after(-6, 5)  = 0
 ```
 
@@ -52,8 +57,8 @@ exist.
 **Live proof:**
 
 ```
-before(val=4, len_=2) = ACCEPT   <- 4 не влезает в 2 бита (баг)
-after (val=4, len_=2) = REJECT   <- фикс отвергает
+before(val=4, len_=2) = ACCEPT   <- 4 does not fit into 2 bits (bug)
+after (val=4, len_=2) = REJECT   <- the fix rejects it
 ```
 
 Real consequence, as the commit message itself states: `Bits(4, 2)` produced the
@@ -77,7 +82,7 @@ def gcd(a, b):                   def gcd(a, b):
 **Live proof:**
 
 ```
-gcd_buggy(1, 2) -> RecursionError   <- реальный краш до фикса
+gcd_buggy(1, 2) -> RecursionError   <- a real crash before the fix
 gcd_fixed(1, 2) = 1
 ```
 
