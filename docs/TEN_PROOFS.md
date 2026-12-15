@@ -8,6 +8,10 @@
 >
 > Companions: `docs/CAPABILITY_MATRIX.md` (all capabilities with gates),
 > `docs/CORPORA.md` (corpus inventory), `docs/EXAMPLE_WHY_KERN.md` (the `lcm` story).
+>
+> **Quoted tool output is kept verbatim.** KERN prints its verdicts in Russian, so
+> every `[КОНТРПРИМЕР] …`, `[ОТКАЗ] …`, `[OK] …` line below is quoted exactly as the
+> tool emitted it — translating a quote would make it a lie. All prose is English.
 
 > **Facts (EN/RU, kept in sync by `make sync`):** core <!-- fact:core_tests -->606 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->637 · CHECK <!-- fact:check_targets -->228 · cases <!-- fact:canfail_cases -->275 · anchors <!-- fact:anchors -->228 · registry <!-- fact:registry_targets -->319 · META <!-- fact:meta_targets -->68 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff
 

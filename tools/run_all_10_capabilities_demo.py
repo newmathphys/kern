@@ -238,6 +238,8 @@ en = ["# All 10 KERN capabilities: live examples and verbatim output", "",
       "> This document is **generated** by `tools/run_all_10_capabilities_demo.py`:",
       "> every section is a command that was really executed, with its real output.",
       "> Nothing is written by hand, so the document cannot drift from the code.", "",
+      "> **Quoted tool output is kept verbatim.** KERN prints its verdicts in Russian,",
+      "> so the `Real output:` blocks below are quoted as-is; the prose is English.", "",
       "Run: `make demo-all`", "", FACTS, ""]
 for i, (title, why, cmd, out) in enumerate(SECTIONS, 1):
     t_en, w_en = EN_TEXT.get(i, (title, why))
