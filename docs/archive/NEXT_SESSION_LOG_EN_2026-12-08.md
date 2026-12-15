@@ -77,14 +77,20 @@ A second red that evening was **not ours**: `pages build and deployment` failed 
 > stale in the very commit that adds it (this line was corrected twice already). The
 > authority is `git log -1` and `docs/STATUS.md`, never this line.
 
-> **Facts (EN/RU, kept in sync by `make sync`):** core <!-- fact:core_tests -->471 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->504 · CHECK <!-- fact:check_targets -->227 · cases <!-- fact:canfail_cases -->274 · anchors <!-- fact:anchors -->227 · registry <!-- fact:registry_targets -->318 · META <!-- fact:meta_targets -->68 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff
+> **Facts as of 2026-12-08 (HISTORICAL SNAPSHOT, deliberately NOT live anchors):** core 471 · next 53 · catalog 504 · CHECK 227 · cases 274 · anchors 227 · registry 318 · META 68 · Lean 147 · QuixBugs 6/40 SMT + 40/40 diff
+>
+> This file is an archive entry. It used to carry `<!-- fact:… -->` anchors like the live
+> docs, but it is not in `SURFACES`, so nothing ever rewrote them and their numbers drifted
+> silently from `docs/facts.json`. Correct fix: an archive must be *history*, not a live
+> showcase — the anchors were removed (2026-12-15, full-contour gate #240). Live numbers
+> live only in `docs/facts.json` and the files listed in `SURFACES` (`tools/sync_state.py`).
 
 ## Where we are
 
 | Check | Value |
 |:--|:--|
 | Branch / tree | `main` = `d98953c`, clean |
-| Registry | <!-- fact:registry_targets -->318 targets · **<!-- fact:check_targets -->227/<!-- fact:check_targets -->227 CHECK** · <!-- fact:canfail_cases -->274 non-vacuous cases |
+| Registry | 318 targets · **227/227 CHECK** · 274 non-vacuous cases (snapshot, see note above) |
 | Release | `v2.8.0` published (4 assets, `artifact-check` chained, `seal` valid) |
 | Open technical defects | **0** (`#672` closed — the index clamp is local now) |
 
