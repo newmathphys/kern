@@ -367,48 +367,102 @@ def main(argv: list[str]) -> int:
             # внутренности за контрпример.
             ce = re.sub(r",?\s*_havoc_\w+\s*=\s*[^,\]]+", "", ce).strip()
             ce = ce[:80]
-            rows.append((dozen, card["id"], card.get("sphere", ""),
-                         card.get("trick", ""),
-                         "ПОЙМАЛ" if kern_ok else "пропустил",
-                         ce or orc_txt[:60]))
+            # ДЕФЕКТ #752 (нашёл внешний аудит витрины): EN-файл был «английским»
+            # только заголовками — описания карточек шли из `sphere`/`trick`, а в
+            # спеках они РУССКИЕ. Теперь спеки несут ОБА языка (`sphere_en`/
+            # `trick_en`), и EN-витрина печатает английские описания, а RU — русские.
+            # Фолбэк назван счётчиком `untranslated` в самом файле, а не молчанием.
+            rows.append({
+                "dozen": dozen, "id": card["id"],
+                "sphere_ru": card.get("sphere", ""),
+                "trick_ru": card.get("trick", ""),
+                "sphere_en": card.get("sphere_en") or card.get("sphere", ""),
+                "trick_en": card.get("trick_en") or card.get("trick", ""),
+                "verdict_ru": "ПОЙМАЛ" if kern_ok else "пропустил",
+                "verdict_en": "CAUGHT" if kern_ok else "missed",
+                "ce": ce or orc_txt[:60],
+            })
     # КАНОНИЧЕСКОЕ СВИДЕТЕЛЬСТВО: у универсальных дефектов (инвариант нарушается
     # при ЛЮБОМ входе) решатель выдаёт одну и ту же модель (a1 = 1, a2 = 1).
     # Печатать её БЕЗ пометки = показывать 20 «одинаковых контрпримеров», будто
     # строка скопирована. Пометка говорит правду: свидетельство каноническое.
     from collections import Counter as _C
-    _cnt = _C(r[5] for r in rows if str(r[5]).startswith("[КОНТРПРИМЕР]"))
-    rows = [tuple(list(r[:5]) + [
-        (r[5] + " (canonical witness: invariant fails for all inputs)")
-        if _cnt.get(r[5], 0) >= 3 else r[5]]) for r in rows]
+    _cnt = _C(str(r["ce"]) for r in rows if str(r["ce"]).startswith("[КОНТРПРИМЕР]"))
+    for r in rows:
+        if _cnt.get(str(r["ce"]), 0) >= 3:
+            r["ce"] = str(r["ce"]) + " (canonical witness: invariant fails for all inputs)"
 
     dt = time.time() - t_all
     print(f"\nИТОГ: карточек {total} | подтверждено KERN+оракулом {confirmed} | {dt:.1f} с")
+
+    # Текст оракула рождается в RU-логике (`(слеп)`, `принят`/`ОТКЛОНЁН`) и
+    # печатается в колонке «Контрпример». Для EN-витрины переводим ФРАГМЕНТЫ
+    # (длинные — первыми), а не угадываем смысл: сами маркеры вердикта остаются
+    # прежними, иначе сломались бы проверки `kern_ok` выше.
+    _EN_FRAG = (
+        ("модель пуста (контракт нарушен, значений нет)",
+         "the model is empty (contract violated, no values)"),
+        ("наивный чекер: верит unsat", "naive checker: believes unsat"),
+        ("наивный чекер: нет unsat", "naive checker: no unsat"),
+        ("gcc: чисто (rc=0)", "gcc: clean (rc=0)"),
+        ("эталон доказан:", "reference proven:"),
+        ("эталон НЕ принят", "reference NOT accepted"),
+        ("валиден (слеп)", "valid (blind)"),
+        ("переполнение типа", "type overflow"),
+        ("посылки", "premises"),
+        ("(слеп)", "(blind)"),
+        ("[КОНТРПРИМЕР]", "[COUNTEREXAMPLE]"),
+        ("ОТКЛОНЁН", "REJECTED"),
+        ("принят", "accepted"),
+        ("находок 0", "0 findings"),
+        (" в `", " in `"),
+    )
+
+    def _to_en(s: str) -> str:
+        for ru, en_s in _EN_FRAG:
+            s = s.replace(ru, en_s)
+        return s
+
+    def _row(vals) -> str:
+        return "| " + " | ".join(str(x).replace("|", "\\|") for x in vals) + " |"
+
+    ru_table = [_row([r["dozen"], r["id"], r["sphere_ru"], r["trick_ru"],
+                      r["verdict_ru"], r["ce"]]) for r in rows]
+    en_table = [_row([r["dozen"], r["id"], r["sphere_en"], r["trick_en"],
+                      r["verdict_en"], _to_en(str(r["ce"]))])
+                for r in rows]
+    # «ПЕРЕВЕДЕНО» определяется по КИРИЛЛИЦЕ, а не по совпадению строк: у части
+    # карточек `sphere` и так латинский («IEEE-754»), и сравнение строк ложно
+    # записывало их в непереведённые (13 из 100 — измерено).
+    _CYR = re.compile(r"[а-яА-Я]")
+    untranslated = sum(1 for r in rows
+                       if _CYR.search(_to_en(r["sphere_en"] + " " + r["trick_en"])))
+
     lines = ["# Витрина практической пользы KERN", "",
              f"Сгенерировано `tools/run_showcase_100.py` за {dt:.1f} с. Каждая строка —",
              "**реальный** запуск KERN и независимого оракула (вызов функции или unittest).",
              "", "| Десяток | Задача | Сфера | В чём подвох | KERN | Контрпример |",
              "|:--|:--|:--|:--|:--|:--|"]
-    for r in rows:
-        lines.append("| " + " | ".join(str(x).replace("|", "\\|") for x in r) + " |")
+    lines += ru_table
     lines += ["", f"**Подтверждено: {confirmed} / {total}.**", ""]
     DOC_RU.write_text("\n".join(lines), encoding="utf-8")
-    # АНГЛИЙСКАЯ витрина (для внешней аудитории): те же измеренные строки,
-    # заголовки и итог — на английском; названия карточек остаются как есть.
+    # АНГЛИЙСКАЯ витрина (для внешней аудитории): ТЕ ЖЕ измеренные строки, но и
+    # заголовки, и описания карточек — английские (`sphere_en`/`trick_en` из спек).
     en = ["# KERN showcase: 100 verified tasks", "",
-          "> **Translation status (honest):** the *headers, labels and verdicts* of this",
-          "> file are English; the **card descriptions (`Domain`, `The trap`) are still",
-          "> Russian**, because the card specs (`benchmarks/showcase_100/*.json`) carry",
-          "> only `sphere`/`trick` in Russian. Translation of 200 strings is tracked as",
-          "> open work — this banner exists so the file does not pretend to be fully EN.", "",
           f"Generated by `tools/run_showcase_100.py` in {dt:.1f} s. Every row is a",
           "**real** KERN verdict plus an independent oracle (Python call,",
           "unittest, gcc ASan/UBSan, json.loads or Node + kernc.wasm).", "",
-          "| Dozen | Task | Domain | The trap | KERN | Counterexample |",
+          f"Card descriptions translated in the specs (`sphere_en`/`trick_en`): "
+          f"**{total - untranslated}/{total}**."
+          + ("" if untranslated == 0 else
+             f"  Untranslated rows fall back to the Russian text ({untranslated})."),
+          "", "| Dozen | Task | Domain | The trap | KERN | Counterexample |",
           "|:--|:--|:--|:--|:--|:--|"]
-    en += ["| " + " | ".join(str(x).replace("|", "\\|") for x in r) + " |" for r in rows]
+    en += en_table
     en += ["", f"**Confirmed: {confirmed} / {total}.**", ""]
     DOC_EN.write_text("\n".join(en), encoding="utf-8")
-    print(f"витрина: {DOC_RU.relative_to(ROOT)}")
+    print(f"витрина: {DOC_RU.relative_to(ROOT)} + {DOC_EN.relative_to(ROOT)}"
+          f" (переведено карточек: {total - untranslated}/{total})")
     return 0 if confirmed == total else 1
 
 

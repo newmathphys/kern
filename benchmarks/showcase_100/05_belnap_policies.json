@@ -11,7 +11,9 @@
       "expect": "JOIN B",
       "oracle": {
         "kind": "belnap"
-      }
+      },
+      "sphere_en": "Cloud IAM",
+      "trick_en": "Data allows reading the bucket, SecOps forbids it without MFA"
     },
     {
       "id": "er_doctor_record",
@@ -23,7 +25,9 @@
       "expect": "JOIN B",
       "oracle": {
         "kind": "belnap"
-      }
+      },
+      "sphere_en": "Healthcare",
+      "trick_en": "the ER doctor requests a sealed patient record"
     },
     {
       "id": "vip_vs_antifraud",
@@ -35,7 +39,9 @@
       "expect": "JOIN B",
       "oracle": {
         "kind": "belnap"
-      }
+      },
+      "sphere_en": "Banking",
+      "trick_en": "the VIP limit allows the transfer, anti-fraud blocks it"
     },
     {
       "id": "vpn_vs_zerotrust",
@@ -47,7 +53,9 @@
       "expect": "JOIN B",
       "oracle": {
         "kind": "belnap"
-      }
+      },
+      "sphere_en": "Network",
+      "trick_en": "the corporate VPN allows access, the Zero-Trust segment forbids it"
     },
     {
       "id": "gdpr_vs_tax",
@@ -59,7 +67,9 @@
       "expect": "JOIN B",
       "oracle": {
         "kind": "belnap"
-      }
+      },
+      "sphere_en": "Compliance",
+      "trick_en": "GDPR demands deletion, the tax archive demands 5 years of retention"
     },
     {
       "id": "promo_vs_margin",
@@ -71,7 +81,9 @@
       "expect": "JOIN B",
       "oracle": {
         "kind": "belnap"
-      }
+      },
+      "sphere_en": "Marketing",
+      "trick_en": "the promo code allows the discount, the margin rule forbids it"
     },
     {
       "id": "hotfix_vs_freeze",
@@ -83,7 +95,9 @@
       "expect": "JOIN B",
       "oracle": {
         "kind": "belnap"
-      }
+      },
+      "sphere_en": "Production",
+      "trick_en": "a DB hotfix is allowed during an incident, the Friday freeze forbids it"
     },
     {
       "id": "plc_thrust_vs_temp",
@@ -95,7 +109,9 @@
       "expect": "JOIN B",
       "oracle": {
         "kind": "belnap"
-      }
+      },
+      "sphere_en": "Industry",
+      "trick_en": "the PLC requires holding thrust, the overheat sensor forbids it"
     },
     {
       "id": "mod_whitelist_vs_stopword",
@@ -107,7 +123,9 @@
       "expect": "JOIN B",
       "oracle": {
         "kind": "belnap"
-      }
+      },
+      "sphere_en": "Moderation",
+      "trick_en": "the author whitelist allows it, the stop word forbids it"
     },
     {
       "id": "dlp_vs_share",
@@ -119,7 +137,9 @@
       "expect": "JOIN B",
       "oracle": {
         "kind": "belnap"
-      }
+      },
+      "sphere_en": "DLP",
+      "trick_en": "external sharing is allowed by the owner, the department DLP forbids it"
     }
   ]
 }

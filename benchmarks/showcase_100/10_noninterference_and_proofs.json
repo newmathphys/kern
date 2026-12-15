@@ -19,7 +19,9 @@
         "smt": "a.smt2",
         "proof": "p.proof",
         "expect_verified": false
-      }
+      },
+      "sphere_en": "Z3 certificates",
+      "trick_en": "a constant inside a proof step is tampered with"
     },
     {
       "id": "proof_drop_false",
@@ -39,7 +41,9 @@
         "smt": "a.smt2",
         "proof": "p.proof",
         "expect_verified": false
-      }
+      },
+      "sphere_en": "Z3 certificates",
+      "trick_en": "the final `false` inference is truncated"
     },
     {
       "id": "proof_inject_trust",
@@ -59,7 +63,9 @@
         "smt": "a.smt2",
         "proof": "p.proof",
         "expect_verified": false
-      }
+      },
+      "sphere_en": "Z3 certificates",
+      "trick_en": "an untrusted `trust` rule is injected"
     },
     {
       "id": "proof_break_parens",
@@ -79,7 +85,9 @@
         "smt": "a.smt2",
         "proof": "p.proof",
         "expect_verified": false
-      }
+      },
+      "sphere_en": "Z3 certificates",
+      "trick_en": "the bracket integrity of the DAG is broken"
     },
     {
       "id": "proof_broken_mid",
@@ -99,7 +107,9 @@
         "smt": "a.smt2",
         "proof": "p.proof",
         "expect_verified": false
-      }
+      },
+      "sphere_en": "Z3 certificates",
+      "trick_en": "the bracket structure is broken in the MIDDLE of the DAG (the kernel must not trust it)"
     },
     {
       "id": "nf_balance_leak",
@@ -120,7 +130,9 @@
         "pub": "100",
         "sec1": "5000000",
         "sec2": "10"
-      }
+      },
+      "sphere_en": "Banking",
+      "trick_en": "a foreign balance influences the public error code"
     },
     {
       "id": "nf_pin_timing",
@@ -141,7 +153,9 @@
         "pub": "'ivan'",
         "sec1": "1234",
         "sec2": "9999"
-      }
+      },
+      "sphere_en": "Authentication",
+      "trick_en": "a secret PIN changes the public response"
     },
     {
       "id": "nf_salary_report",
@@ -162,7 +176,9 @@
         "pub": "'eng'",
         "sec1": "250000",
         "sec2": "90000"
-      }
+      },
+      "sphere_en": "HR",
+      "trick_en": "a salary influences an aggregate report built from one record"
     },
     {
       "id": "nf_tenant_limit",
@@ -183,7 +199,9 @@
         "pub": "'k-1'",
         "sec1": "1000",
         "sec2": "5"
-      }
+      },
+      "sphere_en": "SaaS",
+      "trick_en": "a neighbouring tenant's secret limit changes the API response"
     },
     {
       "id": "nf_debug_branch",
@@ -204,7 +222,9 @@
         "pub": "'home'",
         "sec1": "42",
         "sec2": "7"
-      }
+      },
+      "sphere_en": "Debugging",
+      "trick_en": "a hidden branch on a secret key changes the output"
     }
   ]
 }

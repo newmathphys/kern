@@ -17,7 +17,9 @@
         "kind": "gcc",
         "file": "c11_promo_bounds.c",
         "expect_crash": true
-      }
+      },
+      "sphere_en": "C memory",
+      "trick_en": "uint8_t i-1 with i=0 -> b[-1] (C11 6.3.1.1 promotion)"
     },
     {
       "id": "size_t_wrap_bounds",
@@ -35,7 +37,9 @@
         "kind": "gcc",
         "file": "size_t_wrap_bounds.c",
         "expect_crash": true
-      }
+      },
+      "sphere_en": "C memory",
+      "trick_en": "size_t i-1 with i=0 -> wrap-around"
     },
     {
       "id": "int64_neg_index",
@@ -53,7 +57,9 @@
         "kind": "gcc",
         "file": "int64_neg_index.c",
         "expect_crash": true
-      }
+      },
+      "sphere_en": "C memory",
+      "trick_en": "int64_t index without a guard: b[i-1] with i=0"
     },
     {
       "id": "uint16_promo",
@@ -71,7 +77,9 @@
         "kind": "gcc",
         "file": "uint16_promo.c",
         "expect_crash": true
-      }
+      },
+      "sphere_en": "C memory",
+      "trick_en": "uint16_t i-1 with i=0: promotion to int yields -1 -> b[-1]"
     },
     {
       "id": "neg_int_min",
@@ -89,7 +97,9 @@
         "kind": "gcc",
         "file": "neg_int_min.c",
         "expect_crash": true
-      }
+      },
+      "sphere_en": "Arithmetic",
+      "trick_en": "unary minus on INT_MIN without a guard"
     },
     {
       "id": "guard_reset",
@@ -107,7 +117,9 @@
         "kind": "gcc",
         "file": "guard_reset.c",
         "expect_crash": true
-      }
+      },
+      "sphere_en": "Arithmetic",
+      "trick_en": "the guard is reset by reassignment: w = y; -w"
     },
     {
       "id": "div_zero_path",
@@ -125,7 +137,9 @@
         "kind": "gcc",
         "file": "div_zero_path.c",
         "expect_crash": true
-      }
+      },
+      "sphere_en": "Division",
+      "trick_en": "division by a parameter with no `!= 0` guard"
     },
     {
       "id": "promo_guarded",
@@ -144,7 +158,9 @@
         "file": "promo_guarded.c",
         "expect_crash": false
       },
-      "expect_absent": " PATH]"
+      "expect_absent": " PATH]",
+      "sphere_en": "C memory (twin)",
+      "trick_en": "the same b[i-1], but under the guard i>=1"
     },
     {
       "id": "neg_guarded",
@@ -163,7 +179,9 @@
         "file": "neg_guarded.c",
         "expect_crash": false
       },
-      "expect_absent": " PATH]"
+      "expect_absent": " PATH]",
+      "sphere_en": "Arithmetic (twin)",
+      "trick_en": "-w under the guard w < -MAXWB"
     },
     {
       "id": "div_guarded",
@@ -182,7 +200,9 @@
         "file": "div_guarded.c",
         "expect_crash": false
       },
-      "expect_absent": " PATH]"
+      "expect_absent": " PATH]",
+      "sphere_en": "Division (twin)",
+      "trick_en": "the same division, but under the guard b != 0"
     }
   ]
 }

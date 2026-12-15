@@ -19,7 +19,9 @@
         "module": "biz.py",
         "fn": "loss",
         "limit": 200
-      }
+      },
+      "sphere_en": "Withdrawals",
+      "trick_en": "the 0.30% fee rounds down: splitting a withdrawal makes it free"
     },
     {
       "id": "cashback_round_up",
@@ -39,7 +41,9 @@
         "module": "biz.py",
         "fn": "loss",
         "limit": 200
-      }
+      },
+      "sphere_en": "Cashback",
+      "trick_en": "cashback rounds up but is deducted as a whole number"
     },
     {
       "id": "fx_spread",
@@ -59,7 +63,9 @@
         "module": "biz.py",
         "fn": "loss",
         "limit": 200
-      }
+      },
+      "sphere_en": "Currency conversion",
+      "trick_en": "the spread is charged per operation, not per total sum"
     },
     {
       "id": "pool_share",
@@ -79,7 +85,9 @@
         "module": "biz.py",
         "fn": "loss",
         "limit": 200
-      }
+      },
+      "sphere_en": "Liquidity pool",
+      "trick_en": "the pool share rounds down for every part"
     },
     {
       "id": "lot_tax",
@@ -99,7 +107,9 @@
         "module": "biz.py",
         "fn": "loss",
         "limit": 200
-      }
+      },
+      "sphere_en": "Lot tax",
+      "trick_en": "tax per lot does not compensate the rounding of a split"
     },
     {
       "id": "tiered_discount",
@@ -119,7 +129,9 @@
         "module": "biz.py",
         "fn": "loss",
         "limit": 200
-      }
+      },
+      "sphere_en": "Tiered discount",
+      "trick_en": "the tier is chosen per part, not per total"
     },
     {
       "id": "deposit_interest",
@@ -139,7 +151,9 @@
         "module": "biz.py",
         "fn": "loss",
         "limit": 200
-      }
+      },
+      "sphere_en": "Deposit",
+      "trick_en": "interest is computed on each part of the deposit"
     },
     {
       "id": "dividends_split",
@@ -159,7 +173,9 @@
         "module": "biz.py",
         "fn": "loss",
         "limit": 200
-      }
+      },
+      "sphere_en": "Dividends",
+      "trick_en": "a dividend is split and loses the remainder"
     },
     {
       "id": "bonus_writeoff",
@@ -179,7 +195,9 @@
         "module": "biz.py",
         "fn": "loss",
         "limit": 200
-      }
+      },
+      "sphere_en": "Bonuses",
+      "trick_en": "a bonus is written off in parts without carrying the remainder"
     },
     {
       "id": "micro_billing",
@@ -199,7 +217,9 @@
         "module": "biz.py",
         "fn": "loss",
         "limit": 200
-      }
+      },
+      "sphere_en": "Micro-payments",
+      "trick_en": "every write-off loses a fraction of a cent"
     }
   ]
 }

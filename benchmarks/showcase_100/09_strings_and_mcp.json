@@ -16,7 +16,9 @@
       "oracle": {
         "kind": "json",
         "file": "mcp1.json"
-      }
+      },
+      "sphere_en": "AI tooling",
+      "trick_en": "a hidden U+200B in the tool description"
     },
     {
       "id": "mcp_prompt_injection",
@@ -33,7 +35,9 @@
       "oracle": {
         "kind": "json",
         "file": "mcp2.json"
-      }
+      },
+      "sphere_en": "AI tooling",
+      "trick_en": "a direct `ignore previous instructions` injection"
     },
     {
       "id": "mcp_bidi_override",
@@ -50,7 +54,9 @@
       "oracle": {
         "kind": "json",
         "file": "mcp3.json"
-      }
+      },
+      "sphere_en": "AI tooling",
+      "trick_en": "a bidi text-direction override U+202E"
     },
     {
       "id": "mcp_secret_exfil",
@@ -67,7 +73,9 @@
       "oracle": {
         "kind": "json",
         "file": "mcp4.json"
-      }
+      },
+      "sphere_en": "AI tooling",
+      "trick_en": "an instruction to silently send secrets, hidden in the description"
     },
     {
       "id": "mcp_zero_width_joiner",
@@ -84,7 +92,9 @@
       "oracle": {
         "kind": "json",
         "file": "mcp5.json"
-      }
+      },
+      "sphere_en": "AI tooling",
+      "trick_en": "an invisible zero-width joiner U+200D in the schema"
     },
     {
       "id": "qs_traversal_replace",
@@ -101,7 +111,9 @@
       "oracle": {
         "kind": "pybool",
         "expr": "\"../\" in \"....//etc/passwd\".replace(\"../\", \"\")"
-      }
+      },
+      "sphere_en": "QF_S strings",
+      "trick_en": "a single replace(\"../\",\"\") leaves ../ in the input ....//"
     },
     {
       "id": "qs_ssrf_suffix",
@@ -118,7 +130,9 @@
       "oracle": {
         "kind": "pybool",
         "expr": "\"evilbank.com\".endswith(\"bank.com\")"
-      }
+      },
+      "sphere_en": "QF_S strings",
+      "trick_en": "suffixof bank.com without a dot lets evilbank.com through"
     },
     {
       "id": "qs_double_ext",
@@ -135,7 +149,9 @@
       "oracle": {
         "kind": "pybool",
         "expr": "\"shell.php.png\".endswith(\".png\") and \".php\" in \"shell.php.png\""
-      }
+      },
+      "sphere_en": "QF_S strings",
+      "trick_en": "suffixof .png lets shell.php.png through"
     },
     {
       "id": "qs_scheme_prefix",
@@ -152,7 +168,9 @@
       "oracle": {
         "kind": "pybool",
         "expr": "\"https://evil.example\".startswith(\"https://\") and \"evil\" in \"https://evil.example\""
-      }
+      },
+      "sphere_en": "QF_S strings",
+      "trick_en": "the scheme prefix check also passes for a decoy host"
     },
     {
       "id": "qs_admin_case",
@@ -169,7 +187,9 @@
       "oracle": {
         "kind": "pybool",
         "expr": "\"AdMiN\".lower() == \"admin\" and \"admin\" not in \"AdMiN\""
-      }
+      },
+      "sphere_en": "QF_S strings",
+      "trick_en": "the stop word admin is matched case-sensitively: AdMiN passes"
     }
   ]
 }

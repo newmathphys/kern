@@ -10,9 +10,20 @@
         "old.py": "def pages(n, per_page):\n    return (n + per_page - 1) // per_page\n",
         "new.py": "def pages(n, per_page):\n    return n // per_page\n"
       },
-      "run": ["old.py", "new.py"],
+      "run": [
+        "old.py",
+        "new.py"
+      ],
       "expect": "DIVERGED",
-      "oracle": {"kind": "diff", "old": "old.py", "new": "new.py", "fn": "pages", "args": "11, 10"}
+      "oracle": {
+        "kind": "diff",
+        "old": "old.py",
+        "new": "new.py",
+        "fn": "pages",
+        "args": "11, 10"
+      },
+      "sphere_en": "API pagination",
+      "trick_en": "the page count is computed without rounding up: the last page is lost"
     },
     {
       "id": "clamp_swap",
@@ -23,9 +34,20 @@
         "old.py": "def clamp(x, lo, hi):\n    return lo if x < lo else (hi if x > hi else x)\n",
         "new.py": "def clamp(x, lo, hi):\n    return hi if x > hi else (lo if x < lo else x)\n"
       },
-      "run": ["old.py", "new.py"],
+      "run": [
+        "old.py",
+        "new.py"
+      ],
       "expect": "DIVERGED",
-      "oracle": {"kind": "diff", "old": "old.py", "new": "new.py", "fn": "clamp", "args": "5, 10, 1"}
+      "oracle": {
+        "kind": "diff",
+        "old": "old.py",
+        "new": "new.py",
+        "fn": "clamp",
+        "args": "5, 10, 1"
+      },
+      "sphere_en": "Numeric limits",
+      "trick_en": "the clamp branches are swapped: behaviour changes when lo > hi"
     },
     {
       "id": "rate_limit_off_by_one",
@@ -36,9 +58,20 @@
         "old.py": "def allowed(used, cap):\n    return used < cap\n",
         "new.py": "def allowed(used, cap):\n    return used <= cap\n"
       },
-      "run": ["old.py", "new.py"],
+      "run": [
+        "old.py",
+        "new.py"
+      ],
       "expect": "DIVERGED",
-      "oracle": {"kind": "diff", "old": "old.py", "new": "new.py", "fn": "allowed", "args": "5, 5"}
+      "oracle": {
+        "kind": "diff",
+        "old": "old.py",
+        "new": "new.py",
+        "fn": "allowed",
+        "args": "5, 5"
+      },
+      "sphere_en": "Rate limit",
+      "trick_en": "a strict comparison became non-strict: one extra request slips through"
     },
     {
       "id": "delivery_free_threshold",
@@ -49,9 +82,20 @@
         "old.py": "def shipping(total):\n    return 0 if total >= 3000 else 300\n",
         "new.py": "def shipping(total):\n    return 0 if total > 3000 else 300\n"
       },
-      "run": ["old.py", "new.py"],
+      "run": [
+        "old.py",
+        "new.py"
+      ],
       "expect": "DIVERGED",
-      "oracle": {"kind": "diff", "old": "old.py", "new": "new.py", "fn": "shipping", "args": "3000"}
+      "oracle": {
+        "kind": "diff",
+        "old": "old.py",
+        "new": "new.py",
+        "fn": "shipping",
+        "args": "3000"
+      },
+      "sphere_en": "Delivery pricing",
+      "trick_en": "the free-delivery threshold drifted by one cent"
     },
     {
       "id": "retry_fee_rounding",
@@ -62,9 +106,20 @@
         "old.py": "def fee(amount):\n    return amount * 3 // 100\n",
         "new.py": "def fee(amount):\n    return amount // 100 * 3\n"
       },
-      "run": ["old.py", "new.py"],
+      "run": [
+        "old.py",
+        "new.py"
+      ],
       "expect": "DIVERGED",
-      "oracle": {"kind": "diff", "old": "old.py", "new": "new.py", "fn": "fee", "args": "50"}
+      "oracle": {
+        "kind": "diff",
+        "old": "old.py",
+        "new": "new.py",
+        "fn": "fee",
+        "args": "50"
+      },
+      "sphere_en": "Retry fee",
+      "trick_en": "an \"optimisation\" of operation order: divide then multiply — cents are lost"
     },
     {
       "id": "vat_rounding",
@@ -75,9 +130,20 @@
         "old.py": "def vat(net):\n    return net * 20 // 100\n",
         "new.py": "def vat(net):\n    return net // 100 * 20\n"
       },
-      "run": ["old.py", "new.py"],
+      "run": [
+        "old.py",
+        "new.py"
+      ],
       "expect": "DIVERGED",
-      "oracle": {"kind": "diff", "old": "old.py", "new": "new.py", "fn": "vat", "args": "150"}
+      "oracle": {
+        "kind": "diff",
+        "old": "old.py",
+        "new": "new.py",
+        "fn": "vat",
+        "args": "150"
+      },
+      "sphere_en": "Tax/VAT",
+      "trick_en": "VAT is computed on an already rounded base: cents leak to the budget"
     },
     {
       "id": "quota_gb",
@@ -88,9 +154,20 @@
         "old.py": "def left(used, quota):\n    return max(quota - used, 0)\n",
         "new.py": "def left(used, quota):\n    return quota - used\n"
       },
-      "run": ["old.py", "new.py"],
+      "run": [
+        "old.py",
+        "new.py"
+      ],
       "expect": "DIVERGED",
-      "oracle": {"kind": "diff", "old": "old.py", "new": "new.py", "fn": "left", "args": "120, 100"}
+      "oracle": {
+        "kind": "diff",
+        "old": "old.py",
+        "new": "new.py",
+        "fn": "left",
+        "args": "120, 100"
+      },
+      "sphere_en": "Disk quota",
+      "trick_en": "the quota remainder is not clamped below zero: the user goes negative"
     },
     {
       "id": "bonus_points_threshold",
@@ -101,9 +178,20 @@
         "old.py": "def spend(points, cost):\n    return points - cost if points >= cost else points\n",
         "new.py": "def spend(points, cost):\n    return points - cost if cost else points\n"
       },
-      "run": ["old.py", "new.py"],
+      "run": [
+        "old.py",
+        "new.py"
+      ],
       "expect": "DIVERGED",
-      "oracle": {"kind": "diff", "old": "old.py", "new": "new.py", "fn": "spend", "args": "10, 50"}
+      "oracle": {
+        "kind": "diff",
+        "old": "old.py",
+        "new": "new.py",
+        "fn": "spend",
+        "args": "10, 50"
+      },
+      "sphere_en": "Bonus points",
+      "trick_en": "the write-off threshold is checked modulo: points are always deducted"
     },
     {
       "id": "cooldown_window",
@@ -114,9 +202,20 @@
         "old.py": "def ready(last, now, win):\n    return now - last >= win\n",
         "new.py": "def ready(last, now, win):\n    return now - last > win\n"
       },
-      "run": ["old.py", "new.py"],
+      "run": [
+        "old.py",
+        "new.py"
+      ],
       "expect": "DIVERGED",
-      "oracle": {"kind": "diff", "old": "old.py", "new": "new.py", "fn": "ready", "args": "100, 160, 60"}
+      "oracle": {
+        "kind": "diff",
+        "old": "old.py",
+        "new": "new.py",
+        "fn": "ready",
+        "args": "100, 160, 60"
+      },
+      "sphere_en": "Cooldown window",
+      "trick_en": "the window boundary became open: a request exactly on the boundary passes"
     },
     {
       "id": "group_seats",
@@ -127,9 +226,20 @@
         "old.py": "def per_group(seats, groups):\n    return seats // groups if groups > 0 else 0\n",
         "new.py": "def per_group(seats, groups):\n    return seats // (groups + 1)\n"
       },
-      "run": ["old.py", "new.py"],
+      "run": [
+        "old.py",
+        "new.py"
+      ],
       "expect": "DIVERGED",
-      "oracle": {"kind": "diff", "old": "old.py", "new": "new.py", "fn": "per_group", "args": "30, 0"}
+      "oracle": {
+        "kind": "diff",
+        "old": "old.py",
+        "new": "new.py",
+        "fn": "per_group",
+        "args": "30, 0"
+      },
+      "sphere_en": "Seat allocation",
+      "trick_en": "the seat remainder is split without the per-group minimum"
     }
   ]
 }

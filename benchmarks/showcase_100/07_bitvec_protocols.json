@@ -16,7 +16,9 @@
       "oracle": {
         "kind": "cex",
         "expr": "((lo + hi) & M) >> 1 < lo"
-      }
+      },
+      "sphere_en": "Algorithms",
+      "trick_en": "midpoint (lo+hi)>>1 overflows on u32"
     },
     {
       "id": "align_bad_mask",
@@ -33,7 +35,9 @@
       "oracle": {
         "kind": "cex",
         "expr": "(x & ~(8-2)) % 8 != 0"
-      }
+      },
+      "sphere_en": "Allocator",
+      "trick_en": "alignment addr & ~(align-2) is not a multiple of align"
     },
     {
       "id": "align_forward_overflow",
@@ -50,7 +54,9 @@
       "oracle": {
         "kind": "cex",
         "expr": "(a + 7) & M < a"
-      }
+      },
+      "sphere_en": "Allocator",
+      "trick_en": "addr + (align-1) overflows at 0xFFFFFFFF"
     },
     {
       "id": "pow2_false_positive",
@@ -67,7 +73,9 @@
       "oracle": {
         "kind": "cex",
         "expr": "x == 0"
-      }
+      },
+      "sphere_en": "Bit checks",
+      "trick_en": "(x & (x-1)) == 0 also holds for x == 0"
     },
     {
       "id": "rgb565_misshift",
@@ -84,7 +92,9 @@
       "oracle": {
         "kind": "cex",
         "expr": "((r & 31) << 12 >> 11) != (r & 63)"
-      }
+      },
+      "sphere_en": "Graphics",
+      "trick_en": "shifting the channel one bit past its mask loses bits"
     },
     {
       "id": "ipv4_dirty_net",
@@ -101,7 +111,9 @@
       "oracle": {
         "kind": "cex",
         "expr": "(ip & mask) != (net & mask)"
-      }
+      },
+      "sphere_en": "Networking",
+      "trick_en": "a net with non-zero host bits breaks the comparison"
     },
     {
       "id": "flags_toggle_bug",
@@ -118,7 +130,9 @@
       "oracle": {
         "kind": "cex",
         "expr": "(r & ~f) != 0"
-      }
+      },
+      "sphere_en": "Permissions",
+      "trick_en": "flags ^ bit flips a foreign flag instead of clearing it"
     },
     {
       "id": "byte_shift_nomask",
@@ -135,7 +149,9 @@
       "oracle": {
         "kind": "cex",
         "expr": "(v >> 24) >= 128"
-      }
+      },
+      "sphere_en": "Codec",
+      "trick_en": "the high byte without & 0xFF yields a negative value"
     },
     {
       "id": "mul32_overflow",
@@ -152,7 +168,9 @@
       "oracle": {
         "kind": "cex",
         "expr": "(i * s) & M == 0"
-      }
+      },
+      "sphere_en": "Allocator",
+      "trick_en": "items*size overflows the 32-bit size"
     },
     {
       "id": "align_good_mask",
@@ -168,7 +186,9 @@
       "expect": "ДОКАЗАНО",
       "oracle": {
         "kind": "no_cex"
-      }
+      },
+      "sphere_en": "Allocator (reference)",
+      "trick_en": "the correct addr & ~(align-1) is always a multiple of align"
     }
   ]
 }

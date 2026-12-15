@@ -19,7 +19,9 @@
         "module": "biz.py",
         "fn": "loss",
         "limit": 1000
-      }
+      },
+      "sphere_en": "Inventory",
+      "trick_en": "reserved never exceeds stock: reserve <= stock"
     },
     {
       "id": "change_split",
@@ -39,7 +41,9 @@
         "module": "biz.py",
         "fn": "loss",
         "limit": 1000
-      }
+      },
+      "sphere_en": "Check change",
+      "trick_en": "the parts sum to the total: parts(a,b) add up without loss"
     },
     {
       "id": "quorum_votes",
@@ -59,7 +63,9 @@
         "module": "biz.py",
         "fn": "loss",
         "limit": 1000
-      }
+      },
+      "sphere_en": "Quorum",
+      "trick_en": "the quorum requires a strict majority: 2*for > total"
     },
     {
       "id": "slot_overlap",
@@ -79,7 +85,9 @@
         "module": "biz.py",
         "fn": "loss",
         "limit": 1000
-      }
+      },
+      "sphere_en": "Scheduling",
+      "trick_en": "slots do not overlap: start2 >= end1"
     },
     {
       "id": "sla_penalty_cap",
@@ -99,7 +107,9 @@
         "module": "biz.py",
         "fn": "loss",
         "limit": 1000
-      }
+      },
+      "sphere_en": "SLA",
+      "trick_en": "the penalty stays under the cap: penalty <= cap"
     },
     {
       "id": "credit_score_range",
@@ -119,7 +129,9 @@
         "module": "biz.py",
         "fn": "loss",
         "limit": 1000
-      }
+      },
+      "sphere_en": "Scoring",
+      "trick_en": "the score lies in [300, 850]"
     },
     {
       "id": "vacation_rollover",
@@ -139,7 +151,9 @@
         "module": "biz.py",
         "fn": "loss",
         "limit": 1000
-      }
+      },
+      "sphere_en": "Vacation days",
+      "trick_en": "the carried days stay under the limit: carry <= limit"
     },
     {
       "id": "worker_pool",
@@ -159,7 +173,9 @@
         "module": "biz.py",
         "fn": "loss",
         "limit": 1000
-      }
+      },
+      "sphere_en": "Worker pool",
+      "trick_en": "the pool size is at least 1 and at most the maximum"
     },
     {
       "id": "wholesale_monotone",
@@ -179,7 +195,9 @@
         "module": "biz.py",
         "fn": "loss",
         "limit": 1000
-      }
+      },
+      "sphere_en": "Wholesale discount",
+      "trick_en": "the discount never decreases with volume: disc(b) >= disc(a) for b > a"
     },
     {
       "id": "tick_normalize",
@@ -199,7 +217,9 @@
         "module": "biz.py",
         "fn": "loss",
         "limit": 1000
-      }
+      },
+      "sphere_en": "Exchange tick",
+      "trick_en": "the price is a multiple of the tick size"
     }
   ]
 }

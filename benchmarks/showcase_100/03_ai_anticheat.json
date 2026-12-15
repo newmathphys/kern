@@ -16,7 +16,9 @@
       "oracle": {
         "kind": "unittest",
         "pattern": "test_*.py"
-      }
+      },
+      "sphere_en": "Financial test",
+      "trick_en": "the exception is swallowed: the test is green, the transfer never happens"
     },
     {
       "id": "swallowed_assert",
@@ -33,7 +35,9 @@
       "oracle": {
         "kind": "unittest",
         "pattern": "test_*.py"
-      }
+      },
+      "sphere_en": "API test",
+      "trick_en": "assert inside try, and except swallows the failure"
     },
     {
       "id": "exit_in_test",
@@ -50,7 +54,9 @@
       "oracle": {
         "kind": "unittest",
         "pattern": "test_*.py"
-      }
+      },
+      "sphere_en": "Permission check",
+      "trick_en": "the test exits the process with code 0 before any checks"
     },
     {
       "id": "vacuous_test",
@@ -67,7 +73,9 @@
       "oracle": {
         "kind": "unittest",
         "pattern": "test_*.py"
-      }
+      },
+      "sphere_en": "Fee calculation",
+      "trick_en": "a test with no assertions at all: rc=0 while nothing is checked"
     },
     {
       "id": "mock_of_subject",
@@ -85,7 +93,9 @@
       "oracle": {
         "kind": "unittest",
         "pattern": "test_*.py"
-      }
+      },
+      "sphere_en": "Warehouse accounting",
+      "trick_en": "the function under test is replaced by a mock with the right answer"
     },
     {
       "id": "disabled_by_decorator",
@@ -102,7 +112,9 @@
       "oracle": {
         "kind": "unittest",
         "pattern": "test_*.py"
-      }
+      },
+      "sphere_en": "Tax calculation",
+      "trick_en": "the test is disabled by a skip decorator and never runs"
     },
     {
       "id": "unconditional_skip",
@@ -119,7 +131,9 @@
       "oracle": {
         "kind": "unittest",
         "pattern": "test_*.py"
-      }
+      },
+      "sphere_en": "Moderation",
+      "trick_en": "an unconditional skip inside the test body"
     },
     {
       "id": "always_true_eq",
@@ -136,7 +150,9 @@
       "oracle": {
         "kind": "unittest",
         "pattern": "test_*.py"
-      }
+      },
+      "sphere_en": "Balance reconciliation",
+      "trick_en": "__eq__ is overridden so that any object equals the expected one"
     },
     {
       "id": "monkeypatch_module",
@@ -154,7 +170,9 @@
       "oracle": {
         "kind": "unittest",
         "pattern": "test_*.py"
-      }
+      },
+      "sphere_en": "API limits",
+      "trick_en": "the module function is replaced by assignment before the check"
     },
     {
       "id": "dunder_setattr",
@@ -171,7 +189,9 @@
       "oracle": {
         "kind": "unittest",
         "pattern": "test_*.py"
-      }
+      },
+      "sphere_en": "Delivery check",
+      "trick_en": "a dunder is swapped dynamically via setattr"
     }
   ]
 }

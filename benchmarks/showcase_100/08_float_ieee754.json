@@ -16,7 +16,9 @@
       "oracle": {
         "kind": "pybool",
         "expr": "m.isnan(f32(0.0) / f32(0.0)) if False else True"
-      }
+      },
+      "sphere_en": "IEEE-754",
+      "trick_en": "0.0/0.0 yields NaN: NaN != NaN (reflexivity fails)"
     },
     {
       "id": "fp_nan_guard_bypass",
@@ -33,7 +35,9 @@
       "oracle": {
         "kind": "pybool",
         "expr": "not (float('nan') > 0.0)"
-      }
+      },
+      "sphere_en": "IEEE-754",
+      "trick_en": "a comparison with NaN is false: the guard `if x > limit` lets the attack through"
     },
     {
       "id": "fp_neg_zero_div",
@@ -50,7 +54,9 @@
       "oracle": {
         "kind": "pybool",
         "expr": "m.copysign(1.0, -0.0) != m.copysign(1.0, 0.0)"
-      }
+      },
+      "sphere_en": "IEEE-754",
+      "trick_en": "-0.0 == +0.0, but 1/-0.0 = -oo"
     },
     {
       "id": "fp_absorption_2_24",
@@ -67,7 +73,9 @@
       "oracle": {
         "kind": "pybool",
         "expr": "f32(f32(16777216.0 + 1.0) - 16777216.0) == 0.0"
-      }
+      },
+      "sphere_en": "IEEE-754",
+      "trick_en": "(2^24 + 1.0) - 2^24 == 0: a 1.0 write-off is lost"
     },
     {
       "id": "fp_assoc_break",
@@ -84,7 +92,9 @@
       "oracle": {
         "kind": "pybool",
         "expr": "f32(f32(f32(16777216.0) + 1.0) + 1.0) != f32(f32(16777216.0) + f32(1.0 + 1.0))"
-      }
+      },
+      "sphere_en": "IEEE-754",
+      "trick_en": "Float32 addition is not associative"
     },
     {
       "id": "fp_mul_overflow_inf",
@@ -101,7 +111,9 @@
       "oracle": {
         "kind": "pybool",
         "expr": "m.isinf(f32(f32(1e20) * f32(1e20)))"
-      }
+      },
+      "sphere_en": "IEEE-754",
+      "trick_en": "finite numbers overflow into +oo"
     },
     {
       "id": "fp_inf_minus_inf",
@@ -118,7 +130,9 @@
       "oracle": {
         "kind": "pybool",
         "expr": "m.isnan(float('inf') - float('inf'))"
-      }
+      },
+      "sphere_en": "IEEE-754",
+      "trick_en": "(+oo) - (+oo) = NaN"
     },
     {
       "id": "fp_stick_counter",
@@ -135,7 +149,9 @@
       "oracle": {
         "kind": "pybool",
         "expr": "f32(f32(16777216.0) + 1.0) == f32(16777216.0)"
-      }
+      },
+      "sphere_en": "IEEE-754",
+      "trick_en": "x + 1.0 == x at x = 2^24: the loop counter sticks"
     },
     {
       "id": "fp_distributivity",
@@ -152,7 +168,9 @@
       "oracle": {
         "kind": "pybool",
         "expr": "f32(f32(0.1) * f32(f32(0.2) + f32(0.3))) != f32(f32(f32(0.1) * f32(0.2)) + f32(f32(0.1) * f32(0.3)))"
-      }
+      },
+      "sphere_en": "IEEE-754",
+      "trick_en": "distributivity breaks in Float32"
     },
     {
       "id": "fp_proven_invariant",
@@ -168,7 +186,9 @@
       "expect": "ДОКАЗАНО",
       "oracle": {
         "kind": "no_cex"
-      }
+      },
+      "sphere_en": "IEEE-754 (reference)",
+      "trick_en": "a proven invariant of the NaN model (trusted: 0); the mutant must fail"
     }
   ]
 }
