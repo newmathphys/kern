@@ -49,6 +49,13 @@ if [ -n "$r" ]; then
   _n="docs/RELEASE_NOTES_${r}.md"
   if [ -s "$_n" ]; then v_notes="$r"; else v_notes="НЕТ ($_n)"; fi
 fi
+# 16-я поверхность (дефект #755, найдено 2026-12-15 ПЕРЕД релизом v2.9.1):
+# `server.json.serverInfo.version` — это поле читают каталоги Smithery/Glama и
+# КЛИЕНТЫ в `initialize`; оно тянулось из константы в `examples/kern_mcp_server.py`
+# и врало на четыре минорных версии («2.5.1» при проекте 2.9.0). Дубль убран
+# (версия читается из server.json), но поверхность сверяется ЗДЕСЬ, чтобы дубль
+# не вернулся молча.
+v_sinfo=$(python3 -c "import json;print(json.load(open('server.json'))['serverInfo']['version'])" 2>/dev/null)
 
 
 echo "  kernc --version : ${v_c:-нет}"
@@ -64,6 +71,7 @@ echo "  action.yml      : ${v_act:-нет} (тег, с которого Action �
 echo "  smithery.yaml   : v${v_smith:-нет} (13-я поверхность, дефект #356)"
 echo "  kern-gate.yml   : ${v_pin:-нет} (14-я поверхность, дефект #641 — пиннинг образца)"
 echo "  заметки релиза  : ${v_notes:-нет} (15-я поверхность, дефект #654 — без них Release падает)"
+echo "  serverInfo      : v${v_sinfo:-нет} (16-я поверхность, дефект #755 — её читают Smithery/Glama и clients)"
 
 [ -n "$v_c" ] || bad "не удалось прочитать версию из kernc --version"
 [ "$v_c" = "$b_c" ] || bad "kernc: --version ($v_c) != баннер ($b_c) — версия продублирована и разошлась"
@@ -75,6 +83,8 @@ echo "  заметки релиза  : ${v_notes:-нет} (15-я поверхн�
 [ "$v_next" = "$v_c" ] || bad "src/next/main.zig ($v_next) != kernc ($v_c)"
 [ "$v_capi" = "$v_c" ] || bad "src/capi.zig ($v_capi) != kernc ($v_c)"
 [ "v$v_srv" = "$v_c" ] || bad "server.json (v$v_srv) != kernc ($v_c)"
+[ -n "$v_sinfo" ] || bad "не удалось прочитать serverInfo.version из server.json"
+[ "v$v_sinfo" = "$v_c" ] || bad "server.json:serverInfo (v$v_sinfo) != kernc ($v_c) — клиенты и каталоги увидят другую версию (#755)"
 [ -n "$v_act" ] || bad "не удалось прочитать default-тег из action.yml"
 [ "$v_act" = "$v_c" ] || bad "action.yml ($v_act) != kernc ($v_c) — Action скачает другой релиз"
 [ -n "$v_smith" ] || bad "не удалось прочитать version из smithery.yaml"

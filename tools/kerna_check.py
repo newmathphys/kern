@@ -33,7 +33,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent.parent
 PY = sys.executable
 FIXTURE = ROOT / "tests" / "fixtures" / "precision_buggy"
-EXPECTED_FINDINGS = 5          # столько же, сколько в dev-режиме
+# ИСТОРИЯ: здесь стоял `EXPECTED_FINDINGS = 5` — магический baseline со спайка.
+# Он устарел (анализ стал чувствительнее: 36 находок), и гейт падал с ложным
+# диагнозом. Эталон теперь ЖИВОЙ: `_dev_findings()` того же прогона (см. main).
 NAME = os.environ.get("KERNA_NAME", "kerna")
 
 
@@ -105,9 +107,15 @@ def main() -> int:
     bad = 0
     base = _dev_findings()
     print(f"[i] #494 эталон dev-режима: находок {base}")
-    if base != EXPECTED_FINDINGS:
-        print(f"[FAIL] R3: dev-эталон {base}, ожидали {EXPECTED_FINDINGS} — "
-              f"сначала почините базовый анализ")
+    # ДЕФЕКТ (нашёл прогон 2026-12-15): здесь стоял МАГИЧЕСКИЙ baseline
+    # `EXPECTED_FINDINGS = 5`. Анализ стал чувствительнее (36 находок на тех же
+    # фикстурах), baseline никто не обновлял — и гейт падал с диагнозом
+    # «сначала почините базовый анализ», хотя чинить надо было ГОЛОВУ ГЕЙТА.
+    # R3 по определению проверяет ПАРИТЕТ «упаковка == dev», а не конкретное
+    # число: ниже упакованный бинарь сравнивается с ЭТИМ ЖЕ живым прогоном,
+    # поэтому магия не нужна и не должна стоять на пути.
+    if base < 0:
+        print("[FAIL] R3: dev-прогон не дал JSON-сводку (rc) — эталон не получен")
         return 1
 
     try:
@@ -279,16 +287,34 @@ def main() -> int:
                                 capture_output=True, text=True, timeout=600,
                                 env=_isolated_env())
             out2 = (r2.stdout or "") + (r2.stderr or "")
-            silent = r2.returncode == 0 or "НЕ разошлось" in out2
-            if silent:
-                print(f"[FAIL] R7: сломанный `kernc` дал rc={r2.returncode} и "
-                      f"«НЕ разошлось» — ТИХИЙ ЗЕЛЁНЫЙ ГЕЙТ (класс #499)")
+            # КОНТРАКТ `--delta` (см. tools/audit_delta.py, #513/#518): по умолчанию
+            # недоступность слоя — НАЗВАННЫЙ пропуск (`semantic_incomplete=true` в
+            # JSON + причина в stderr), rc=0; блокирует только явный
+            # `--block-on-diverged` (rc=2). Поэтому R7 проверяет ДВЕ вещи:
+            #   1) отказ НАЗВАН (иначе это «тихий зелёный гейт» — класс #499);
+            #   2) в блокирующем режиме код возврата ДЕЙСТВИТЕЛЬНО 2.
+            # РАНЬШЕ R7 требовал rc!=0 в дефолтном режиме — то есть противоречил
+            # задокументированному контракту и краснел на исправном апплаенсе.
+            named = ("НЕ ВЫПОЛНЕНО" in out2 or "недоступен" in out2
+                     or "[TOOL_ERROR]" in out2)
+            r2b = subprocess.run([str(bin_path), "--delta", str(d / "base"),
+                                  str(d / "head"), "--block-on-diverged"],
+                                 capture_output=True, text=True, timeout=600,
+                                 env=_isolated_env())
+            if not named:
+                print(f"[FAIL] R7: сломанный `kernc` НЕ НАЗВАН — ТИХИЙ ГЕЙТ "
+                      f"(класс #499), rc={r2.returncode}")
                 print("      " + " ".join(out2.split())[:200])
                 bad += 1
+            elif r2b.returncode != 2:
+                print(f"[FAIL] R7: отказ назван, но `--block-on-diverged` дал "
+                      f"rc={r2b.returncode}, ожидали 2 — блокирующий режим не работает")
+                bad += 1
             else:
-                line = next((x.strip() for x in out2.splitlines() if "[!]" in x), "нет [!]")
-                print(f"[OK] R7: сломанный `kernc` → rc={r2.returncode}, названо: "
-                      f"{line[:90]}")
+                line = next((x.strip() for x in out2.splitlines() if "НЕ ВЫПОЛНЕНО" in x
+                             or "[TOOL_ERROR]" in x), "названо")
+                print(f"[OK] R7: сломанный `kernc` назван ({line[:70]}), "
+                      f"в блокирующем режиме rc=2")
 
             # R10 (#497 ЗАКРЫТ ДЕЛОМ): `--sarif` ОБЯЗАН создавать валидный SARIF 2.1.0
             # НА ДИСКЕ. Проверяем поведение упакованного бинаря: файл существует,

@@ -126,6 +126,7 @@
 | **[OWNERSHIP.en.md](OWNERSHIP.en.md)** | **Защита авторства по-английски**: токен в `.rodata`, ключ-замок Ed25519 и git-канарейка; плюс честное «что НЕ сделано» (нет TPM/SGX, нет блокчейн-транзакции) |
 | **[CAPABILITY_MAP.md](CAPABILITY_MAP.md)** · **[.ru](CAPABILITY_MAP.ru.md)** | **Карта CHECK-ЦЕЛЕЙ** (СГЕНЕРИРОВАНА из `registry.py`+`canfail.py`): цель → кейс «может упасть» → какие дефекты защищает → команда. Гейт `capability-map-check` краснеет, если карта разошлась с реестром |
 | **[LIMITS.md](LIMITS.md)** · **[.ru](LIMITS.ru.md)** | **ЧЕГО KERN НЕ ДОКАЗЫВАЕТ**: `trusted > 0` для BV, QF_FP, инварианты циклов, известные ложные обвинения, межпроцедурный анализ — с числами и командой проверки |
+| **[RELEASE_NOTES_v2.9.1.md](RELEASE_NOTES_v2.9.1.md)** · **[.ru](RELEASE_NOTES_v2.9.1.ru.md)** | **Релиз v2.9.1:** `kerna mcp` из распакованного архива (без клона и без Python), EN по умолчанию + машинный `verdict_code`, три исправления до тега |
 | **[RELEASE_NOTES_v2.9.0.md](RELEASE_NOTES_v2.9.0.md)** · **[.ru](RELEASE_NOTES_v2.9.0.ru.md)** | **Релиз v2.9.0**: DAG-чекер (4 МБ вместо 4,1 ГБ), `--json`/`--explain`, гейт в CI |
 | **[KNOWN_LIMITATIONS.md](KNOWN_LIMITATIONS.md)** | **Реестр известных ограничений и точных диагнозов**: почему шаг не доказан (ширина, форма узла, операции, решатель) — с измеренными числами |
 | **[MILESTONE_THEORY_COVERAGE.md](MILESTONE_THEORY_COVERAGE.md)** | **Покрытие по теориям**: abs 51/51, IEEE-754 56/56, QF_S 39/39, QF_BV 14 997/14 999 при `trusted: 0` |

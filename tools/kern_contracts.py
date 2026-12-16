@@ -15911,8 +15911,25 @@ def cmd_anti_cheat(path: str, allowlist: str | None = None) -> int:
         print(f"[!] --anti-cheat: файл не найден: {path}")
         return 2
     src = _p.read_text(encoding="utf-8", errors="replace")
+    # ДЕФЕКТ (найдено 2026-12-15, полный контур): `--anti-cheat` на НЕ-Python
+    # файле падал СЫРЫМ ТРЕЙСБЕКОМ `SyntaxError` из `ast.parse` — то есть на
+    # обычном C/C++/Rust/JS файле AI-агент получал Python-трейсбек вместо
+    # отказа. Правило проекта (#370/#371/#427): состояние обязано быть
+    # НАЗВАННЫМ. Здесь — rc=2 и подсказка, каким инструментом пользоваться.
+    if _p.suffix.lower() not in (".py", ".pyi"):
+        print(f"[!] --anti-cheat применим ТОЛЬКО к Python, а получен "
+              f"'{_p.suffix or 'без расширения'}': {path}")
+        print("    Подсказки: C/C++/Rust/JS/Go — `--xray` (рентген без аннотаций); "
+              "контракты — по файлу с `@kern:`.")
+        return 2
+    try:
+        tree = ast.parse(src)
+    except SyntaxError as e:
+        print(f"[!] --anti-cheat: файл не разбирается как Python "
+              f"(строка {e.lineno}): {e.msg}")
+        return 2
     sc = _CheatScan()
-    sc.visit(ast.parse(src))
+    sc.visit(tree)
     allowed: set[str] | None = None
     if allowlist:
         data = json.loads(Path(allowlist).read_text(encoding="utf-8"))

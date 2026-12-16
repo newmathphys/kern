@@ -73,6 +73,22 @@ KERN — Zero-Dependency Appliance
    Только рентген (JSON):      ./kerna --xray /путь/к/проекту --xray-json
    Доказать контракты в файле: ./kerna /путь/к/файлу.py
 
+4) MCP-СЕРВЕР ДЛЯ Cursor / Claude Desktop / OpenCode (без клона, без Python):
+   ./kerna mcp                 — сервер по stdio (JSON-RPC 2.0)
+   Конфиг клиента:
+     {"mcpServers": {"kern": {"command": "/путь/к/kerna", "args": ["mcp"]}}}
+   По умолчанию отвечает ПО-АНГЛИЙСКИ; русский: добавьте "env": {"KERN_LANG": "ru"}.
+   В stdout — ТОЛЬКО протокол (диагностика в stderr). Каждый ответ начинается с
+   машинного `verdict_code` (proven/refuted/conflict/unknown/timeout/error).
+
+4b) MCP SERVER FOR Cursor / Claude Desktop / OpenCode (same, in English):
+   ./kerna mcp                 — headless MCP server over stdio (JSON-RPC 2.0)
+   Client config:
+     {"mcpServers": {"kern": {"command": "/path/to/kerna", "args": ["mcp"]}}}
+   Answers in English by default; Russian: add "env": {"KERN_LANG": "ru"}.
+   stdout carries the PROTOCOL ONLY (diagnostics go to stderr); every reply starts
+   with a machine-stable `verdict_code` (proven/refuted/conflict/unknown/timeout/error).
+
 ЧТО ЗНАЧИТ КОД ВОЗВРАТА (ИЗМЕРЕНО НА ЭТОМ АРХИВЕ, не «по документации»)
   rc=0   — анализ ВЫПОЛНЕН. Это НЕ «находок 0» и НЕ «код чист»: паспорт
            печатается всегда, находки перечислены в отчёте. ИЗМЕРЕНО:

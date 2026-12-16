@@ -81,7 +81,7 @@ to stderr).
 {
   "mcpServers": {
     "kern": {
-      "command": "/abs/path/kerna-dist-v2.9.0/kerna",
+      "command": "/abs/path/kerna-dist-v2.9.1/kerna",
       "args": ["mcp"]
     }
   }

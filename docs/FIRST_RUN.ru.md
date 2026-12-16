@@ -82,7 +82,7 @@ $ ./kerna /tmp/mydir --sample 5 --json | tail -3
 {
   "mcpServers": {
     "kern": {
-      "command": "/абсолютный/путь/kerna-dist-v2.9.0/kerna",
+      "command": "/абсолютный/путь/kerna-dist-v2.9.1/kerna",
       "args": ["mcp"]
     }
   }

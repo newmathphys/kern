@@ -104,7 +104,26 @@ def _bootstrap_env() -> list[str]:
         missing.append("kernc")
     return missing
 PROTOCOL = "2024-11-05"
-SERVER_INFO = {"name": "kern", "version": "2.5.1"}
+def _kern_version() -> str:
+    """Версия ПРОЕКТА из `server.json` — единый источник, без дубля в коде.
+
+    ЗАЧЕМ (найдено 2026-12-15 перед релизом): здесь стояло `"version": "2.5.1"`,
+    и `gen_mcp_manifests.py` тянул версию ИМЕННО отсюда -> `server.json.serverInfo
+    .version` (поверхность, которую читают каталоги Smithery/Glama и клиенты в
+    `initialize`) врала на четыре минорных версии. Дубль убран: читаем manifest.
+    `env_resolver.resource_path` умеет и dev, и упаковку (server.json вшит).
+    """
+    try:
+        if env_resolver is not None:
+            p = env_resolver.resource_path("server.json")
+        else:
+            p = Path(__file__).resolve().parent.parent / "server.json"
+        return str(json.loads(Path(p).read_text(encoding="utf-8"))["version"])
+    except Exception:  # noqa: BLE001 — версия не должна ронять сервер
+        return "0.0.0"
+
+
+SERVER_INFO = {"name": "kern", "version": _kern_version()}
 
 TOOLS = [
     {
