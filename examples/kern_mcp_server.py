@@ -39,13 +39,38 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 
-# ЯЗЫК ВЫВОДА (Фаза 2 UX-полировки). MCP-сервер говорит по-английски ПО УМОЛЧАНИЮ:
-# его аудитория — Cursor / Claude Desktop / OpenCode. Обычный CLI остаётся на
-# русском (tools/kern_lang.py: дефолт `ru`) — 606 тестов и 228 якорей can-fail
-# завязаны на русские маркеры, и менять дефолт ради MCP нельзя.
-# Если пользователь ЯВНО задал `KERN_LANG=ru`, уважаем его выбор.
+# ПУТИ (Фаза 3 UX): в упаковке `kerna` `__file__` указывает ВНУТРЬ распаковки
+# (ловушка #494), поэтому корни берём у `env_resolver`: RESOURCE_ROOT (вшитые
+# данные) и HOST_ROOT (рядом с бинарником — там `kernc`, `.venv/bin/z3`).
 sys.path.insert(0, str(ROOT / "tools"))
 import kern_lang  # noqa: E402
+
+try:  # dev: модуль лежит рядом; упаковка: вшит через --hidden-import
+    import env_resolver  # noqa: E402
+    ROOT = env_resolver.HOST_ROOT
+except Exception:  # noqa: BLE001 — без резолвера остаёмся в dev-корне
+    env_resolver = None
+
+
+def _extractor_cmd() -> list[str]:
+    """База команды экстрактора контрактов.
+
+    dev     : `python3 <repo>/tools/kern_contracts.py …`
+    frozen  : `kerna <синтетический путь>kern_contracts.py …` — `kerna_main`
+              ОТРЕЗАЕТ первый аргумент, оканчивающийся на `kern_contracts.py`,
+              и уходит в режим экстрактора (это и есть ABI #494). Системный
+              Python при этом НЕ нужен: `sys.executable` — сам бинарь.
+    """
+    if env_resolver is not None and env_resolver.is_frozen():
+        return [sys.executable, "kern_contracts.py"]
+    return [sys.executable, str(ROOT / "tools" / "kern_contracts.py")]
+
+
+def _extractor_available() -> bool:
+    """Есть ли экстрактор: в упаковке он ВШИТ, файла на диске нет."""
+    if env_resolver is not None and env_resolver.is_frozen():
+        return True
+    return (ROOT / "tools" / "kern_contracts.py").exists()
 
 if kern_lang.ENV not in os.environ:
     kern_lang.set_lang("en")
@@ -337,15 +362,14 @@ def run_python_contracts(src: str) -> str:
     Переиспользуется `tools/kern_contracts.py` (тот же код, что в `make contracts`):
     дублировать трансляцию Python -> SMT здесь нельзя — разошлись бы версии.
     """
-    tool = ROOT / "tools" / "kern_contracts.py"
-    if not tool.exists():
-        return kern_lang.t(f"[!] не найден экстрактор контрактов: {tool}",
-                   f"[!] contract extractor not found: {tool}")
+    if not _extractor_available():
+        return kern_lang.t("[!] не найден экстрактор контрактов (tools/kern_contracts.py)",
+                           "[!] contract extractor not found (tools/kern_contracts.py)")
     with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False) as tf:
         tf.write(src)
         path = tf.name
     try:
-        r = subprocess.run([sys.executable, str(tool), path],
+        r = subprocess.run([*_extractor_cmd(), path],
                            capture_output=True, text=True, timeout=300,
                            cwd=str(ROOT))
     except subprocess.TimeoutExpired:
@@ -375,10 +399,9 @@ def run_diff_equiv(old_src: str, new_src: str) -> str:
     """Доказать эквивалентность рефакторинга (УЛУЧШЕНИЕ №3) через тот же
     `tools/kern_contracts.py` — версии трансляции Python -> SMT не расходятся.
     """
-    tool = ROOT / "tools" / "kern_contracts.py"
-    if not tool.exists():
-        return kern_lang.t(f"[!] не найден экстрактор контрактов: {tool}",
-                   f"[!] contract extractor not found: {tool}")
+    if not _extractor_available():
+        return kern_lang.t("[!] не найден экстрактор контрактов (tools/kern_contracts.py)",
+                           "[!] contract extractor not found (tools/kern_contracts.py)")
     paths = []
     try:
         for src in (old_src, new_src):
@@ -386,7 +409,7 @@ def run_diff_equiv(old_src: str, new_src: str) -> str:
                                              delete=False) as tf:
                 tf.write(src)
                 paths.append(tf.name)
-        r = subprocess.run([sys.executable, str(tool), "--diff-equiv",
+        r = subprocess.run([*_extractor_cmd(), "--diff-equiv",
                             paths[0], paths[1]],
                            capture_output=True, text=True, timeout=300,
                            cwd=str(ROOT))
@@ -435,7 +458,6 @@ def call_tool(name: str, args: dict) -> dict:
 def _call_tool_inner(name: str, args: dict) -> dict:
     if name in ("kern_xray_code", "kern_rlvr_reward", "kern_verify_action"):
         import tempfile
-        ex = ROOT / "tools" / "kern_contracts.py"
         with tempfile.TemporaryDirectory() as td:
             if name == "kern_xray_code":
                 src = args.get("source", "")
@@ -464,7 +486,7 @@ def _call_tool_inner(name: str, args: dict) -> dict:
                 af.write_text(json.dumps(act), encoding="utf-8")
                 pf.write_text(json.dumps(pol), encoding="utf-8")
                 argv = ["--verify-action", str(af), str(pf)]
-            r = subprocess.run([sys.executable, str(ex), *argv],
+            r = subprocess.run([*_extractor_cmd(), *argv],
                                capture_output=True, text=True, timeout=300)
             out = ((r.stdout or "") + (r.stderr or "")).strip()
             return text_result(out or kern_lang.t("(пустой вывод)", "(empty output)"),

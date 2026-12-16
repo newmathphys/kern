@@ -36,9 +36,12 @@ mkdir -p "$ROOT/.build-kerna"
 "$PYTHON" -m PyInstaller --onefile --noconfirm \
   --name "$NAME" \
   --paths "$ROOT/tools" \
+  --paths "$ROOT/examples" \
   --add-data "$ROOT/server.json:." \
   --hidden-import audit_delta --hidden-import sema_probe --hidden-import project_spec \
   --hidden-import kerna_doctor --hidden-import env_resolver --hidden-import kern_scan \
+  --hidden-import kern_lang --hidden-import kern_mcp_server \
+  --hidden-import live_replay --hidden-import xray_none \
   --distpath "$OUT" \
   --workpath "$ROOT/.build-kerna/work" \
   --specpath "$ROOT/.build-kerna" \

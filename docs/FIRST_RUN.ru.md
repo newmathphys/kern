@@ -71,3 +71,34 @@ $ ./kerna /tmp/mydir --sample 5 --json | tail -3
 Если нужен гейт на pull request, а не разовый прогон — см.
 [`ACTION_PR_DELTA.ru.md`](ACTION_PR_DELTA.ru.md): он показывает только то, что принесло
 изменение.
+
+## 4. MCP-сервер для Cursor / Claude Desktop / OpenCode (без клона и без Python)
+
+Распакованный архив — это уже всё, что нужно MCP-серверу: **ни клонирования
+репозитория, ни `pip`, ни Zig, ни системного Python**. Сервер говорит по JSON-RPC
+2.0 через stdio и в stdout пишет ТОЛЬКО протокол; вся диагностика — в stderr.
+
+```json
+{
+  "mcpServers": {
+    "kern": {
+      "command": "/абсолютный/путь/kerna-dist-v2.9.0/kerna",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Тот же сниппет — для Claude Desktop (`claude_desktop_config.json`) и OpenCode.
+
+Что даёт: 9 инструментов. Каждый ответ начинается с **машинного
+`verdict_code`** (`proven | refuted | conflict | unknown | timeout | error`),
+который не зависит от языка; затем идёт локализованный текст и `evidence` —
+дословная строка вердикта ядра (KERN печатает её по-русски; цитата не
+переводится).
+
+Язык: MCP-сервер по умолчанию отвечает **по-английски**; `"env":
+{"KERN_LANG": "ru"}` переключает на русский (сам CLI остаётся русским, если не
+передать `--lang en`).
+
+Проверить appliance перед подключением: `./kerna --doctor`.

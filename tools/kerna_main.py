@@ -75,6 +75,18 @@ def main(argv: list[str] | None = None) -> int:
     # аргументом, и диспетчер ушёл бы в режим сканера (#494-класс).
     args = kern_lang.take_flag(args)
 
+    # ФАЗА 3 UX: `kerna mcp` — MCP-СЕРВЕР по stdio (JSON-RPC 2.0).
+    # STDOUT ОБЯЗАН БЫТЬ СТЕРИЛЬНЫМ: клиент (Cursor / Claude Desktop / OpenCode)
+    # читает оттуда ТОЛЬКО протокол. Поэтому здесь НЕТ ни доктора, ни баннеров:
+    # `kerna_doctor` печатает в stdout (измерено), а нехватка зависимостей
+    # вернётся НАЗВАННОЙ ошибкой внутри протокола (`kernc not found`).
+    if args and args[0] == "mcp":
+        examples = Path(__file__).resolve().parent.parent / "examples"
+        if examples.is_dir() and str(examples) not in sys.path:
+            sys.path.insert(0, str(examples))
+        import kern_mcp_server  # noqa: PLC0415 — вшит в бинарь тем же путём
+        return kern_mcp_server.main()
+
     if args and args[0] in ("--doctor", "doctor"):
         rest = [] if len(args) < 2 else ["--json"] if "--json" in args else []
         rc = kerna_doctor.main(rest)
