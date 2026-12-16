@@ -11,16 +11,28 @@ displayName: "KERN — zero-trust verification gateway"
 description: >-
   Formal verification gate for AI-written code: native Z3 proof-DAG checker
   (trusted: 0), Belnap B4 logic, Lean 4 soundness theorems, 7-language
-  zero-annotation X-Ray, MCP server with 8 tools.
+  zero-annotation X-Ray, MCP server with 9 tools. Installs from one release
+  archive: no repository clone, no system Python, no Zig.
 repository: "https://github.com/newmathphys/kern"
 homepage: "https://newmathphys.github.io/kern/"
 license: "AGPL-3.0-or-later"
-runtime: python
+# АППЛАЕНС, А НЕ pip-ПАКЕТ (v2.9.1): в распакованном архиве уже лежат `kerna`
+# (onefile со своим Python), `zig-out/bin/kernc` и `.venv/bin/z3`. Поэтому тип
+# рантайма — `binary`, а команда указывает на бинарь в каталоге распаковки.
+runtime: binary
 startCommand:
   type: stdio
   configSchema:
     type: object
-    properties: {}
+    properties:
+      kern_dir:
+        type: string
+        description: >-
+          Absolute path to the unpacked kerna-dist-v2.9.1 directory (the one
+          that contains `kerna`, `zig-out/bin/kernc` and `.venv/bin/z3`).
     additionalProperties: false
   commandFunction: |-
-    (config) => ({ command: "python3", args: ["examples/kern_mcp_server.py"] })
+    (config) => ({ command: (config.kern_dir || ".") + "/kerna", args: ["mcp"] })
+  # DEV-ЗАПАСНОЙ ПУТЬ (только при клонированном репозитории):
+  #   python3 examples/kern_mcp_server.py
+  # Основной путь — архив: https://github.com/newmathphys/kern/releases/latest

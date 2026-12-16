@@ -1,6 +1,12 @@
 {
   "mcpServers": {
     "kern": {
+      "command": "/abs/path/kerna",
+      "args": [
+        "mcp"
+      ]
+    },
+    "kern-dev": {
       "command": "python3",
       "args": [
         "examples/kern_mcp_server.py"

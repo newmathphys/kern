@@ -10,13 +10,34 @@
   "maintainers": [
     "newmathphys"
   ],
-  "runtime": "python",
+  "runtime": "binary",
   "startCommand": {
     "type": "stdio",
-    "command": "python3",
+    "command": "./kerna",
     "args": [
-      "examples/kern_mcp_server.py"
+      "mcp"
     ]
+  },
+  "install": {
+    "kind": "release-archive",
+    "asset": "kerna-dist-v2.9.1.tar.gz",
+    "url": "https://github.com/newmathphys/kern/releases/download/v2.9.1/kerna-dist-v2.9.1.tar.gz",
+    "unpack": "tar -xzf kerna-dist-v2.9.1.tar.gz && cd kerna-dist-v2.9.1",
+    "run": {
+      "command": "./kerna",
+      "args": [
+        "mcp"
+      ]
+    },
+    "doctor": "./kerna --doctor",
+    "requires_runtime": "none: own Python inside, kernc + z3 next to the binary",
+    "dev_alternative": {
+      "command": "python3",
+      "args": [
+        "examples/kern_mcp_server.py"
+      ],
+      "note": "only with a cloned repository"
+    }
   },
   "tools": [
     {

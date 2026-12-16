@@ -82,6 +82,25 @@ def manifest_tools(tools: list[dict]) -> list[dict]:
 
 def build(tools: list[dict], info: dict) -> dict[str, dict]:
     t = manifest_tools(tools)
+    # УСТАНОВКА (v2.9.1). Основной путь — РАСПАКОВАННЫЙ РЕЛИЗНЫЙ АРХИВ: в нём
+    # лежат `kerna` (onefile со своим Python), `zig-out/bin/kernc` и `.venv/bin/z3`,
+    # поэтому клиенту НЕ нужны ни клон репозитория, ни системный Python, ни Zig.
+    # Замер: `env -i PATH=/nonexistent ./kerna mcp` даёт 9 инструментов и
+    # `verdict_code: proven`. Dev-запуск из репозитория оставлен ЗАПАСНЫМ и назван.
+    archive_run = {"command": "./kerna", "args": ["mcp"]}
+    dev_run = {"command": "python3", "args": ["examples/kern_mcp_server.py"]}
+    asset = f"kerna-dist-v{VERSION}.tar.gz"
+    install = {
+        "kind": "release-archive",
+        "asset": asset,
+        "url": (f"https://github.com/newmathphys/kern/releases/download/"
+                f"v{VERSION}/{asset}"),
+        "unpack": f"tar -xzf {asset} && cd kerna-dist-v{VERSION}",
+        "run": archive_run,
+        "doctor": "./kerna --doctor",
+        "requires_runtime": "none: own Python inside, kernc + z3 next to the binary",
+        "dev_alternative": dict(dev_run, note="only with a cloned repository"),
+    }
     common = {
         "name": "io.github.newmathphys/kern",
         "title": "KERN — zero-trust verification gateway",
@@ -102,18 +121,18 @@ def build(tools: list[dict], info: dict) -> dict[str, dict]:
         "$schema": "https://static.modelcontextprotocol.io/schemas/2025-07-09/server.schema.json",
         **common,
         "transport": {"type": "stdio"},
-        "entrypoint": {"command": "python3", "args": ["examples/kern_mcp_server.py"]},
+        "entrypoint": archive_run,
+        "install": install,
         "serverInfo": {"name": info.get("name", "kern"),
                        "version": info.get("version", VERSION)},
         "tools": t,
     }
+    # Клиентский сниппет: основной вариант — архив (то, что человек вставляет в
+    # конфиг), dev-вариант — рядом и назван, чтобы не пришлось угадывать.
     desktop = {
         "mcpServers": {
-            "kern": {
-                "command": "python3",
-                "args": ["examples/kern_mcp_server.py"],
-                "env": {"PYTHONUNBUFFERED": "1"},
-            }
+            "kern": {"command": "/abs/path/kerna", "args": ["mcp"]},
+            "kern-dev": dict(dev_run, env={"PYTHONUNBUFFERED": "1"}),
         }
     }
     wellknown = {
@@ -124,7 +143,8 @@ def build(tools: list[dict], info: dict) -> dict[str, dict]:
         "license": LICENSE_FIELD,
         "homepage": common["homepage"],
         "transport": "stdio",
-        "entrypoint": server["entrypoint"],
+        "entrypoint": archive_run,
+        "install": install,
         "tools": [{"name": x["name"], "title": x["annotations"]["title"],
                    "inputSchema": x["inputSchema"], "annotations": x["annotations"]}
                   for x in t],
@@ -141,10 +161,12 @@ def build(tools: list[dict], info: dict) -> dict[str, dict]:
         "homepage": common["homepage"],
         "license": LICENSE_FIELD,
         "maintainers": ["newmathphys"],
-        "runtime": "python",
-        "startCommand": {"type": "stdio",
-                         "command": server["entrypoint"]["command"],
-                         "args": server["entrypoint"]["args"]},
+        # Glama различает типы рантайма; архивный апплаенс — это `binary`
+        # (внутри свой Python). Раньше стояло `python`, и клиент шёл в клон.
+        "runtime": "binary",
+        "startCommand": {"type": "stdio", "command": archive_run["command"],
+                         "args": archive_run["args"]},
+        "install": install,
         "tools": [{"name": x["name"], "description": x.get("description", ""),
                    "annotations": x["annotations"]} for x in t],
     }
