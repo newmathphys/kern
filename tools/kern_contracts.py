@@ -6234,6 +6234,20 @@ def _demo(args) -> int:
                     f"neither proof nor counterexample)"))
                 f_funcs.append({"name": name, "line": ln, "verdict": "UNKNOWN"})
                 unknown += 1
+            elif rc == -1 or out.strip() == "TIMEOUT":
+                # ДЕФЕКТ (#1c, ИЗМЕРЕНО на `audits/bloch/binary_search.zig::mid_safe`):
+                # таймаут решателя уходил в ветку `else` и печатался как
+                # `[FAIL] КОНТРАКТ НАРУШЕН`, а в `audits/EVIDENCE.md` — как
+                # **REFUTED** БЕЗ контрпримера. Класс #370: исход назван не тем,
+                # чем был (таймаут — это N «не решено», а не «код обвинён»).
+                # Возникло после перевода на DAG: разбор больших выводов дольше
+                # (ИЗМЕРЕНО: 1.8 МБ вывода QF_BV не укладывается в 120 с).
+                print(kern_lang.t(
+                    f"  [N] {name}: НЕ РЕШЕНО (таймаут проверки/решения) — N, не F",
+                    f"  [N] {name}: UNKNOWN (checker/solver timeout) — N, not F"))
+                f_funcs.append({"name": name, "line": ln, "verdict": "UNKNOWN",
+                                "reason": "timeout (not a counterexample)"})
+                unknown += 1
             else:
                 # ДЕФЕКТ #277: решатель мог умереть ПОСРЕДИ прогона.
                 if "z3 недоступен" in out.lower() or "z3 is not" in out.lower():

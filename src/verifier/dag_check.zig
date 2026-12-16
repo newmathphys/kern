@@ -51,6 +51,12 @@ pub const rules = [_][]const u8{
     "symm", // симметрия равенства
     "iff-true",
     "iff-false",
+    // ИЗМЕРЕНО (1a-bis): Z3 выводит `(and-elim <шаг-или-терм> A)` — снятие
+    // конъюнкта. В таблице его не было, поэтому форма становилась ТЕРМОМ, и
+    // `mp` видел только одну посылку-шаг (`prem_n=1`) и отказывал. Это держало
+    // 4 из 7 блокеров `proof_parity.py --strict` (cwe191 ×2, rust_allman,
+    // rust_overflow + половину align).
+    "and-elim",
 };
 
 pub fn isRule(name: []const u8) bool {
@@ -125,6 +131,12 @@ pub const DagCheck = struct {
     asserts: ?*const std.AutoHashMap(NodeId, void) = null,
     /// Имена, уже введённые intro-def (повторный ввод запрещён).
     defs: std.AutoHashMap(NodeId, NodeId),
+    /// ==== ИНТЕГРАЛЬНОСТЬ (шаг 1a) ====
+    /// Сорта объявленных переменных читаются ЛЕНИВО из SMT-части `pool.text`.
+    /// В множество попадают ТОЛЬКО `Int`. `Real`, `(_ BitVec N)`, `(Array …)`,
+    /// `Bool` и ВСЁ нераспознанное — не попадают, и ужесточать по ним запрещено.
+    sort_scanned: bool = false,
+    int_atoms: ?std.StringHashMap(void) = null,
     mark: []i8 = &.{},
     dirty: std.array_list.Managed(NodeId),
     /// «ЗАСТРЯВШИЙ» iff для case-split: `(= A B)` с ОБЕИМИ неизвестными сторонами.
@@ -142,7 +154,26 @@ pub const DagCheck = struct {
     /// НЕПРОВЕРЕННЫЕ ШАГИ для `--json` / `--explain`: sid, правило и тег
     /// заключения. Лимит названный (512): больше — молча не пишем, счётчики
     /// `sum.unverified` при этом остаются точными.
-    pub const Unproven = struct { sid: StepId, rule: []const u8, concl_tag: []const u8 };
+    pub const Unproven = struct {
+        sid: StepId,
+        /// Срез ТЕКСТА ВЫВОДА (для печати ВНУТРИ `runProof`).
+        rule: []const u8,
+        concl_tag: []const u8,
+        /// КОПИЯ имени правила (шаг 1c). ИЗМЕРЕНО: `rule` — срез буфера, который
+        /// горловина освобождает по выходе из `verifyDagPair`; без копии `--json`
+        /// и `--explain` читали ОСВОБОЖДЁННУЮ память и гейт `json-contract`
+        /// падал на нечитаемом UTF-8 (`0xaa`), возвращая rc=2.
+        copy: [24]u8 = @splat(0),
+        copy_len: u8 = 0,
+
+        /// Имя правила, ЖИВУЩЕЕ дольше текста вывода (копия, если есть).
+        /// ВАЖНО: приёмник — УКАЗАТЕЛЬ. При `self: Unproven` возвращённый срез
+        /// указывал бы в СТЕК-КОПИЮ параметра и после возврата содержал мусор
+        /// (ИЗМЕРЕНО: `--explain` печатал нечитаемые байты на шаге 9).
+        pub fn ruleName(self: *const Unproven) []const u8 {
+            return if (self.copy_len != 0) self.copy[0..self.copy_len] else self.rule;
+        }
+    };
     pub var unproven_buf: [512]Unproven = undefined;
     pub var unproven_n: usize = 0;
 
@@ -201,6 +232,7 @@ pub const DagCheck = struct {
         self.prem.deinit();
         self.dirty.deinit();
         self.defs.deinit();
+        if (self.int_atoms) |*m| m.deinit();
         if (self.mark.len != 0) self.alloc.free(self.mark);
     }
 
@@ -685,18 +717,35 @@ pub const DagCheck = struct {
     ///   (< a b)  -> not (>= a b);  (> a b) -> not (<= a b);  (<= a b) -> (>= b a)
     fn normCmp(self: *DagCheck, id: NodeId) anyerror!NodeId {
         const c = self.cmpParts(id) orelse return id;
-        const ge = self.constAtom(">=") orelse return id;
-        const le = self.constAtom("<=") orelse return id;
+        const ge_atom = self.constAtom(">=");
+        const le_atom = self.constAtom("<=");
         const mk = struct {
             fn f(self2: *DagCheck, head: NodeId, a: NodeId, b: NodeId) !NodeId {
                 const tmp = [_]NodeId{ head, a, b };
                 return self2.pool.intern(.other, &tmp);
             }
         }.f;
-        if (std.mem.eql(u8, c.name, ">=")) return id;
-        if (std.mem.eql(u8, c.name, "<")) return try self.pool.neg(try mk(self, ge, c.a, c.b));
-        if (std.mem.eql(u8, c.name, ">")) return try self.pool.neg(try mk(self, le, c.a, c.b));
-        if (std.mem.eql(u8, c.name, "<=")) return try mk(self, ge, c.b, c.a);
+        // РЕЖИМ ВЫБИРАЕТСЯ ПО ИМЕЮЩИМСЯ АТОМАМ. `constAtom` узлы НЕ создаёт, поэтому
+        // нормальная форма зависела от того, встречается ли `>=` в тексте.
+        // ИЗМЕРЕНО (1c, гейт `mcp-selftest` #735): контракт
+        //   (declare-const amount Int) (assert (= amount 100)) (assert (> amount 500))
+        // не содержит `>=`, и `rewrite (= (> amount 500) (not (<= amount 500)))`
+        // отвергался — хотя это ТОЖДЕСТВО. Теперь при отсутствии `>=` работаем
+        // в `<=`-форме; смысл тот же (только тождества полного порядка).
+        if (ge_atom) |ge| {
+            if (std.mem.eql(u8, c.name, ">=")) return id;
+            if (std.mem.eql(u8, c.name, "<")) return try self.pool.neg(try mk(self, ge, c.a, c.b));
+            if (std.mem.eql(u8, c.name, ">")) return try self.pool.neg(try mk(self, ge, c.b, c.a));
+            if (std.mem.eql(u8, c.name, "<=")) return try mk(self, ge, c.b, c.a);
+            return id;
+        }
+        if (le_atom) |le| {
+            if (std.mem.eql(u8, c.name, "<=")) return id;
+            if (std.mem.eql(u8, c.name, ">=")) return try mk(self, le, c.b, c.a);
+            if (std.mem.eql(u8, c.name, ">")) return try self.pool.neg(try mk(self, le, c.a, c.b));
+            if (std.mem.eql(u8, c.name, "<")) return try self.pool.neg(try mk(self, le, c.b, c.a));
+            return id;
+        }
         return id;
     }
 
@@ -2222,9 +2271,215 @@ pub const DagCheck = struct {
         return true;
     }
 
+    // ===== ТЕОРИЯ МАССИВОВ: ОСЕВЫЕ АКСИОМЫ (шаг 1a-bis) =====
+    // ЗАЧЕМ. Z3 выводит аксиомы массивов как 0-посылочные `rewrite`-шаги и как
+    // `((_ th-lemma array) …)`; ни один класс не проверялся ни LIA-ФМ, ни
+    // сопоставлением форм. ИЗМЕРЕНО: `ring_slot_array_write_hit` (шаг 1) и
+    // `ring_slot_array_slot_isolation_good` (шаг 12) — оба блокера `--strict`.
+    // ЗВУЧНОСТЬ: принимаются ТОЛЬКО экземпляры аксиом, с точным совпадением
+    // индексов/значений по NodeId. Если хоть что-то не совпало — отказ.
+    const StoreSel = struct { arr: NodeId, w_idx: NodeId, val: NodeId, r_idx: NodeId };
+
+    /// Разобрать `select(store(a,i,v), j)`.
+    fn storeSel(self: *const DagCheck, id: NodeId) ?StoreSel {
+        if (self.pool.node(id).tag != .other) return null;
+        const a = self.pool.argSlice(id);
+        if (a.len != 3) return null;
+        if (!std.mem.eql(u8, self.pool.nameOf(a[0]), "select")) return null;
+        const arr = a[1];
+        if (self.pool.node(arr).tag != .other) return null;
+        const s = self.pool.argSlice(arr);
+        if (s.len != 4) return null;
+        if (!std.mem.eql(u8, self.pool.nameOf(s[0]), "store")) return null;
+        return .{ .arr = s[1], .w_idx = s[2], .val = s[3], .r_idx = a[2] };
+    }
+
+    fn isSelectOf(self: *const DagCheck, id: NodeId, arr: NodeId, idx: NodeId) bool {
+        if (self.pool.node(id).tag != .other) return false;
+        const a = self.pool.argSlice(id);
+        if (a.len != 3) return false;
+        if (!std.mem.eql(u8, self.pool.nameOf(a[0]), "select")) return false;
+        return a[1] == arr and a[2] == idx;
+    }
+
+    /// ROW-hit: `select(store(a,i,v), i) = v`.
+    fn arrayRowHit(self: *const DagCheck, l: NodeId, r: NodeId) bool {
+        const ss = self.storeSel(l) orelse return false;
+        return ss.w_idx == ss.r_idx and ss.val == r;
+    }
+
+    /// ROW-else (аксиома «чужой индекс»):
+    /// `(= i j) ∨ (= (select (store a i v) j) (select a j))`.
+    fn arrayRowElseClause(self: *const DagCheck, concl: NodeId) bool {
+        if (self.pool.node(concl).tag != .or_) return false;
+        const lits = self.pool.argSlice(concl);
+        if (lits.len != 2) return false;
+        for (0..2) |k| {
+            const e_idx = self.asEq(lits[k]) orelse continue;
+            const e_sel = self.asEq(lits[1 - k]) orelse continue;
+            const ss = self.storeSel(e_sel.l) orelse continue;
+            const idx_ok = (e_idx.l == ss.w_idx and e_idx.r == ss.r_idx) or
+                (e_idx.r == ss.w_idx and e_idx.l == ss.r_idx);
+            if (!idx_ok) continue;
+            if (self.isSelectOf(e_sel.r, ss.arr, ss.r_idx)) return true;
+        }
+        return false;
+    }
+
+    // ===== СВЁРТКА КОНСТАНТ (шаг 1a-bis) =====
+    // ИЗМЕРЕНО (`init_from_trigram_guard`, шаг 4): Z3 выводит
+    // `(rewrite (= (>= 0 1) false))` — арифметическая константа. Проверяется
+    // ВЫЧИСЛЕНИЕМ обеих сторон; сравниваются РЕЗУЛЬТАТЫ.
+    // ЗВУЧНОСТЬ: вычисляются лишь литералы и `+ - *` без переменных; любой
+    // неизвестный символ (BV-литерал, переменная, `div`, `mod`) => null => отказ.
+    fn evalNum(self: *const DagCheck, id: NodeId) ?i128 {
+        const nd = self.pool.node(id);
+        if (nd.tag == .atom) return std.fmt.parseInt(i128, self.pool.nameOf(id), 10) catch null;
+        if (nd.tag != .other) return null;
+        const a = self.pool.argSlice(id);
+        if (a.len == 0) return null;
+        const nm = self.pool.nameOf(a[0]);
+        if (std.mem.eql(u8, nm, "-") and a.len == 2) {
+            const v = self.evalNum(a[1]) orelse return null;
+            return std.math.negate(v) catch null;
+        }
+        if (a.len == 3) {
+            const x = self.evalNum(a[1]) orelse return null;
+            const y = self.evalNum(a[2]) orelse return null;
+            if (std.mem.eql(u8, nm, "+")) return std.math.add(i128, x, y) catch null;
+            if (std.mem.eql(u8, nm, "-")) return std.math.sub(i128, x, y) catch null;
+            if (std.mem.eql(u8, nm, "*")) return std.math.mul(i128, x, y) catch null;
+        }
+        return null;
+    }
+
+    fn evalBoolConst(self: *const DagCheck, id: NodeId) ?bool {
+        const nd = self.pool.node(id);
+        if (nd.tag == .atom) {
+            const nm = self.pool.nameOf(id);
+            if (std.mem.eql(u8, nm, "true")) return true;
+            if (std.mem.eql(u8, nm, "false")) return false;
+            return null;
+        }
+        if (nd.tag == .not) {
+            const v = self.evalBoolConst(self.pool.argSlice(id)[0]) orelse return null;
+            return !v;
+        }
+        if (nd.tag == .and_ or nd.tag == .or_) {
+            const is_and = nd.tag == .and_;
+            for (self.pool.argSlice(id)) |c| {
+                const v = self.evalBoolConst(c) orelse return null;
+                if (is_and and !v) return false;
+                if (!is_and and v) return true;
+            }
+            return is_and;
+        }
+        if (nd.tag == .other) {
+            const a = self.pool.argSlice(id);
+            if (a.len == 3) {
+                const x = self.evalNum(a[1]) orelse return null;
+                const y = self.evalNum(a[2]) orelse return null;
+                const nm = self.pool.nameOf(a[0]);
+                if (std.mem.eql(u8, nm, "<")) return x < y;
+                if (std.mem.eql(u8, nm, "<=")) return x <= y;
+                if (std.mem.eql(u8, nm, ">")) return x > y;
+                if (std.mem.eql(u8, nm, ">=")) return x >= y;
+                if (std.mem.eql(u8, nm, "=")) return x == y;
+            }
+        }
+        return null;
+    }
+
+    /// Обе стороны дают ОДНУ И ТУ ЖЕ константу (числовую или булеву).
+    fn constEq(self: *const DagCheck, l: NodeId, r: NodeId) bool {
+        if (self.evalNum(l)) |x| {
+            if (self.evalNum(r)) |y| return x == y;
+        }
+        if (self.evalBoolConst(l)) |x| {
+            if (self.evalBoolConst(r)) |y| return x == y;
+        }
+        return false;
+    }
+
+    // ===== ПОДЪЁМ `ite` ИЗ СРАВНЕНИЯ (шаг 1c) =====
+    // `(<= (ite c A B) R)`  ≡  `(c ∧ A ≤ R) ∨ (¬c ∧ B ≤ R)` — ЗАКОН РАЗБОРА
+    // СЛУЧАЕВ: значение `ite` равно ОДНОЙ из ветвей, поэтому сравнение обязано
+    // выполняться для той ветви, которая выбрана. Звуче для любой теории.
+    // ЗАЧЕМ ИЗМЕРЕНО (гейт `full-spectrum`, карточка `rlvr_upper_bound`): Z3
+    // выводит `(rewrite (= (<= (ite c A C) C) (or (not c) c)))` 0-посылочным
+    // шагом, и без подъёма DAG отказывал на РЕАЛЬНОМ кандидате с ограничением
+    // сверху — карточка получала ABSTAIN вместо +1.0.
+    fn isConstTrue(self: *const DagCheck, id: NodeId) bool {
+        return self.isAtomName(id, "true");
+    }
+    fn isConstFalse(self: *const DagCheck, id: NodeId) bool {
+        return self.isAtomName(id, "false");
+    }
+
+    fn boolAnd(self: *DagCheck, a: NodeId, b: NodeId) !NodeId {
+        if (self.isConstTrue(a)) return b;
+        if (self.isConstTrue(b)) return a;
+        if (self.isConstFalse(a)) return a;
+        if (self.isConstFalse(b)) return b;
+        const tmp = [_]NodeId{ a, b };
+        return self.pool.intern(.and_, &tmp);
+    }
+
+    fn boolOr(self: *DagCheck, a: NodeId, b: NodeId) !NodeId {
+        if (self.isConstTrue(a)) return a;
+        if (self.isConstTrue(b)) return b;
+        if (self.isConstFalse(a)) return b;
+        if (self.isConstFalse(b)) return a;
+        const tmp = [_]NodeId{ a, b };
+        return self.pool.intern(.or_, &tmp);
+    }
+
+    /// Сравнение с константой сворачивается (`(<= 1000 1000)` -> `true`).
+    fn mkCmpFolded(self: *DagCheck, head: NodeId, x: NodeId, y: NodeId) !NodeId {
+        const tmp = [_]NodeId{ head, x, y };
+        const node = try self.pool.intern(.other, &tmp);
+        if (self.evalBoolConst(node)) |v| {
+            const nm: []const u8 = if (v) "true" else "false";
+            if (self.constAtom(nm)) |c| return c;
+        }
+        return node;
+    }
+
+    /// null — в узле нет ОДНОЙ ite-стороны сравнения.
+    fn liftIteCmp(self: *DagCheck, id: NodeId) !?NodeId {
+        const c = self.cmpParts(id) orelse return null;
+        const la = self.pool.node(c.a).tag == .ite;
+        const rb = self.pool.node(c.b).tag == .ite;
+        if (la == rb) return null; // нет ite ИЛИ две сразу (редкий случай — отказ)
+        const it = if (la) self.pool.argSlice(c.a) else self.pool.argSlice(c.b);
+        if (it.len != 3) return null;
+        const cond = it[0];
+        const other = if (la) c.b else c.a;
+        const mkBranch = struct {
+            fn f(self2: *DagCheck, head: NodeId, branch: NodeId, o: NodeId, on_left: bool) !NodeId {
+                return if (on_left) self2.mkCmpFolded(head, branch, o)
+                else self2.mkCmpFolded(head, o, branch);
+            }
+        }.f;
+        const head = self.pool.argSlice(id)[0];
+        const then_c = try mkBranch(self, head, it[1], other, la);
+        const else_c = try mkBranch(self, head, it[2], other, la);
+        const ncond = try self.pool.neg(cond);
+        const left = try self.boolAnd(cond, then_c);
+        const right = try self.boolAnd(ncond, else_c);
+        return try self.boolOr(left, right);
+    }
+
     fn checkRewrite(self: *DagCheck, sid: StepId) anyerror!Verdict {
         const concl = self.steps.items[sid].concl;
         const p = self.asEq(concl) orelse return .unverified;
+        // 0-ПОСЫЛОЧНЫЕ ШАГИ (шаг 1a-bis): аксиома массива ROW-hit или свёртка
+        // констант. ТОЛЬКО при ОТСУТСТВИИ посылок: если посылки есть, они и
+        // должны применяться — «доказать по форме» вместо них было бы подменой.
+        if (self.steps.items[sid].prem_len == 0) {
+            if (self.arrayRowHit(p.l, p.r) or self.arrayRowHit(p.r, p.l)) return .proven;
+            if (self.constEq(p.l, p.r)) return .proven;
+        }
         if (@import("compat").envVar("KERN_SEQ")) |want| {
             const w = std.fmt.parseInt(usize, want, 10) catch std.math.maxInt(usize);
             if (w == sid) {
@@ -2371,6 +2626,13 @@ pub const DagCheck = struct {
                 if (std.mem.eql(u8, cl.name, cr.name) and
                     try self.sameLin(cl.a, cr.a) and try self.sameLin(cl.b, cr.b)) return .proven;
             }
+        }
+        // ПОДЪЁМ ite ИЗ СРАВНЕНИЯ (шаг 1c, закон разбора случаев).
+        if (try self.liftIteCmp(p.l)) |ll| {
+            if (ll == p.r or try self.semEq(ll, p.r) or try self.tautology(ll, p.r)) return .proven;
+        }
+        if (try self.liftIteCmp(p.r)) |lr| {
+            if (lr == p.l or try self.semEq(lr, p.l) or try self.tautology(lr, p.l)) return .proven;
         }
         return .unverified;
     }
@@ -2650,6 +2912,116 @@ pub const DagCheck = struct {
 
     /// MP. У `mp` в формате Z3 НЕТ записанного заключения: `(mp P (= A B))`
     /// означает P[A := B]. Заключение ВЫЧИСЛЯЕТСЯ подстановкой и записывается в шаг.
+    // ===== БУЛЕВА ЭКВИВАЛЕНТНОСТЬ С ТОЧНОСТЬЮ ДО КОНСТАНТ (шаг 1a-bis) =====
+    // ЗАЧЕМ. Z3 добавляет нейтральные константы: в контракте
+    // `(distinct write_idx read_idx)`, а шаг `asserted` выводит
+    // `(and (distinct write_idx read_idx) true)`. Точное совпадение NodeId
+    // такого шага не принимает — и это был ЗАКОННЫЙ отказ ровно до тех пор,
+    // пока мы не научились доказывать тождество `and(X,true) ≡ X`.
+    // ЗВУЧНОСТЬ: признаются ТОЛЬКО законы нейтральности и поглощения
+    // (`and(X,true)≡X`, `and(X,false)≡false`, `or(X,false)≡X`, `or(X,true)≡true`).
+    // Узлы НЕ строятся (интерн в этой фазе запрещён), сравнение структурное.
+    const ConstArgs = struct {
+        items: [64]NodeId = undefined,
+        n: usize = 0,
+        /// Среди аргументов есть ПОГЛОЩАЮЩАЯ константа (`false` для `and`,
+        /// `true` для `or`) — тогда вся формула равна ей.
+        absorbed: bool = false,
+    };
+
+    fn constArgsOf(self: *const DagCheck, id: NodeId, is_and: bool, out: *ConstArgs) void {
+        if (out.n >= out.items.len) return;
+        const nd = self.pool.node(id);
+        const tag: dag.Tag = if (is_and) .and_ else .or_;
+        if (nd.tag == tag) {
+            for (self.pool.argSlice(id)) |a| self.constArgsOf(a, is_and, out);
+            return;
+        }
+        if (nd.tag == .atom) {
+            const nm = self.pool.nameOf(id);
+            const absorbing: []const u8 = if (is_and) "false" else "true";
+            const neutral: []const u8 = if (is_and) "true" else "false";
+            if (std.mem.eql(u8, nm, absorbing)) {
+                out.absorbed = true;
+                return;
+            }
+            if (std.mem.eql(u8, nm, neutral)) return;
+        }
+        out.items[out.n] = id;
+        out.n += 1;
+    }
+
+    fn constSetEq(a: *const ConstArgs, b: *const ConstArgs) bool {
+        if (a.n != b.n) return false;
+        var used: [64]bool = undefined;
+        @memset(&used, false);
+        for (a.items[0..a.n]) |x| {
+            var hit = false;
+            for (b.items[0..b.n], 0..) |y, j| {
+                if (used[j] or y != x) continue;
+                used[j] = true;
+                hit = true;
+                break;
+            }
+            if (!hit) return false;
+        }
+        return true;
+    }
+
+    fn constEqOne(self: *const DagCheck, a: NodeId, b: NodeId, is_and: bool) bool {
+        var ca = ConstArgs{};
+        var cb = ConstArgs{};
+        self.constArgsOf(a, is_and, &ca);
+        self.constArgsOf(b, is_and, &cb);
+        if (ca.absorbed or cb.absorbed) return ca.absorbed and cb.absorbed;
+        return constSetEq(&ca, &cb);
+    }
+
+    /// `X ≡ Y` только по законам нейтральности/поглощения. Иначе false.
+    fn boolEqConst(self: *const DagCheck, a: NodeId, b: NodeId) bool {
+        if (a == b) return true;
+        if (self.constEqOne(a, b, true)) return true;
+        if (self.constEqOne(a, b, false)) return true;
+        return false;
+    }
+
+    /// Есть ли в наборе ассерций формула, эквивалентная `concl` по константам.
+    fn assertedContainsUpToConst(self: *const DagCheck, concl: NodeId) bool {
+        const as = self.asserts orelse return false;
+        if (as.contains(concl)) return true;
+        var it = as.keyIterator();
+        while (it.next()) |k| {
+            if (self.boolEqConst(k.*, concl)) return true;
+        }
+        return false;
+    }
+
+    // ===== AND-ELIM: снятие конъюнкта (шаг 1a-bis) =====
+    // ЗВУЧНОСТЬ: `X ∧ Y ⊢ X`. Проверка СТРУКТУРНАЯ: заключение обязано быть
+    // ОДНИМ ИЗ аргументов конъюнкции-посылки (тот же NodeId: пул канонизирует
+    // `and` как AC, поэтому порядок и вложенность не важны). Никаких «похожих»
+    // формул: если конъюнкт не совпал — отказ.
+    // Посылка-шаг, в свою очередь, обязана быть доказанной — это обеспечивает
+    // общий счётчик `runProof` (непроверенная посылка остаётся непроверенной
+    // строкой отчёта, сертификата не выдаёт).
+    fn checkAndElim(self: *DagCheck, sid: StepId) anyerror!Verdict {
+        const concl = self.steps.items[sid].concl;
+        for (self.premOf(sid)) |pi| {
+            const pc = self.conclOf(pi);
+            if (self.pool.node(pc).tag != .and_) continue;
+            for (self.pool.argSlice(pc)) |c| {
+                if (c == concl) return .proven;
+                if (try self.semEq(c, concl)) return .proven;
+            }
+        }
+        if (@import("compat").envVar("KERN_MP_DEBUG") != null) {
+            dbgPrint("   [AND-ELIM] sid={d} concl={d}/{s} prem_n={d} — конъюнкт не найден\n", .{
+                sid, concl, @tagName(self.pool.node(concl).tag), self.premOf(sid).len,
+            });
+        }
+        return .unverified;
+    }
+
     fn checkMp(self: *DagCheck, sid: StepId) anyerror!Verdict {
         const st = self.steps.items[sid];
         const prem = self.prem.items[st.prem_start .. st.prem_start + st.prem_len];
@@ -2684,6 +3056,21 @@ pub const DagCheck = struct {
                     return .proven;
                 }
             }
+        }
+        // ДИАГНОСТИКА (env-gated): назвать форму шага, а не «не доказано».
+        // ИЗМЕРЕНО на `audits/cwe191/cwe191_good_sub_good.smt2`: отказ приходил
+        // без имени формы, и разбор занимал минуты ручной работы.
+        if (@import("compat").envVar("KERN_MP_DEBUG") != null) {
+            dbgPrint("   [MP] sid={d} concl={d}/{s} prem_n={d}", .{
+                sid, st.concl, @tagName(self.pool.node(st.concl).tag), prem.len,
+            });
+            for (prem) |pi| {
+                const pc = self.conclOf(pi);
+                dbgPrint("  prem[{d}]={d}/{s}", .{ pi, pc, @tagName(self.pool.node(pc).tag) });
+            }
+            dbgPrint(" ::concl=", .{});
+            self.dumpNode(st.concl, 2);
+            dbgPrint("\n", .{});
         }
         return .unverified;
     }
@@ -3389,6 +3776,95 @@ pub const DagCheck = struct {
         return true;
     }
 
+    // ===== ИНТЕГРАЛЬНОСТЬ: строгие неравенства над ЦЕЛЫМИ (шаг 1a) =====
+    // ИЗМЕРЕНО (аудит Фазы 1) на `audits/cmark/offbyone_guard.smt2` и
+    // `audits/cmark/validate_protocol_guard.smt2`: старый движок печатал
+    // `[PROOF VERIFIED] trusted: 0`, а DAG отказывал ровно на ОДНОМ шаге:
+    //   шаг 25 · правило th-lemma · заключение or_
+    //   клауза: (or (<= ?x40 (- 1)) (>= ?x40 0)), то есть x <= -1 ИЛИ x >= 0
+    // Отрицание даёт `-1 < x < 0`; над ВЕЩЕСТВЕННЫМИ это выполнимо (x = -0.5),
+    // поэтому `fm_solver` (он СОЗНАТЕЛЬНО релаксирует Int -> Real) отвечал
+    // `unknown`, и шаг честно оставался непроверенным. Клауза верна ТОЛЬКО над
+    // целыми: между -1 и 0 нет целого.
+    // ЗВУЧНОСТЬ: `Σ k_i·x_i + c < 0` заменяем на `Σ k_i·x_i + c <= -1` ТОЛЬКО
+    // если (а) КАЖДАЯ переменная строки — объявленная `Int` (не `Real`, не BV,
+    // не массив, не непрозрачный подтерм) и (б) коэффициенты/константа целые
+    // (они i128 по построению). Тогда левая часть ЦЕЛОЧИСЛЕННА и `< 0` <=> `<= -1`.
+    // Не выполнилось (а) хотя бы для одной переменной -> строка НЕ ужесточается:
+    // честный `unknown` лучше ложного «доказано».
+    fn scanSorts(self: *DagCheck) void {
+        if (self.sort_scanned) return;
+        self.sort_scanned = true;
+        self.int_atoms = std.StringHashMap(void).init(self.alloc);
+        const t = self.pool.text;
+        const heads = [_][]const u8{ "(declare-const", "(declare-fun" };
+        for (heads) |head| {
+            var i: usize = 0;
+            while (std.mem.indexOfPos(u8, t, i, head)) |at| {
+                i = at + 1;
+                var p = at + head.len;
+                while (p < t.len and std.ascii.isWhitespace(t[p])) p += 1;
+                const n0 = p;
+                while (p < t.len and !std.ascii.isWhitespace(t[p]) and t[p] != '(' and t[p] != ')') p += 1;
+                const name = t[n0..p];
+                if (name.len == 0) continue;
+                while (p < t.len and std.ascii.isWhitespace(t[p])) p += 1;
+                // `(declare-fun f () Int)`: список аргументов пропускаем целиком.
+                if (p < t.len and t[p] == '(') {
+                    var depth: usize = 0;
+                    while (p < t.len) : (p += 1) {
+                        if (t[p] == '(') {
+                            depth += 1;
+                        } else if (t[p] == ')') {
+                            depth -= 1;
+                            if (depth == 0) {
+                                p += 1;
+                                break;
+                            }
+                        }
+                    }
+                    while (p < t.len and std.ascii.isWhitespace(t[p])) p += 1;
+                }
+                const s0 = p;
+                while (p < t.len and !std.ascii.isWhitespace(t[p]) and t[p] != '(' and t[p] != ')') p += 1;
+                // ТОЛЬКО точное `Int`: `Real`, `(_ BitVec …)`, `(Array …)` — НЕ целые.
+                if (std.mem.eql(u8, t[s0..p], "Int")) self.int_atoms.?.put(name, {}) catch {};
+            }
+        }
+    }
+
+    /// Все переменные строки — обычные атомы, объявленные `Int`?
+    fn rowIsInteger(self: *DagCheck, in: fm.Ineq) bool {
+        for (in.terms) |tm| {
+            if (self.pool.node(tm.v).tag != .atom) return false; // непрозрачный подтерм
+            if (!self.int_atoms.?.contains(self.pool.nameOf(tm.v))) return false;
+        }
+        return true;
+    }
+
+    /// Копия системы, где строгие ЦЕЛОЧИСЛЕННЫЕ строки ужесточены до `<= -1`.
+    /// false — ужесточать нечего (второй прогон не нужен).
+    fn tightenIntegerRows(self: *DagCheck, ineqs: []const fm.Ineq, out: *std.array_list.Managed(fm.Ineq)) !bool {
+        self.scanSorts();
+        var any = false;
+        for (ineqs) |in| {
+            if (!in.strict or !self.rowIsInteger(in)) {
+                try out.append(in);
+                continue;
+            }
+            // `Σ k·x + c < 0`  <=>  `Σ k·x + (c + 1) <= 0`  — сдвиг ВВЕРХ на 1.
+            // (Проверено на фикстуре: `-1 - X < 0` -> `-X <= 0`, то есть `X >= 0`;
+            //  ошибка знака здесь дала бы `X >= -2` и «доказала» бы ложную клаузу.)
+            const c2 = std.math.add(i128, in.c, 1) catch {
+                try out.append(in); // переполнение -> БЕЗ ужесточения
+                continue;
+            };
+            try out.append(.{ .terms = in.terms, .c = c2, .strict = false });
+            any = true;
+        }
+        return any;
+    }
+
     fn checkThLemma(self: *DagCheck, sid: StepId) anyerror!Verdict {
         const st = self.steps.items[sid];
         var arena = std.heap.ArenaAllocator.init(self.alloc);
@@ -3398,6 +3874,10 @@ pub const DagCheck = struct {
         defer ineqs.deinit();
 
         // Посылки: одиночные литералы берём как есть; `false` -> сразу противоречие.
+        // ЗВУЧНОСТЬ ПРОПУСКА ПОСЫЛОК (и только посылок): игнорируя посылку, мы
+        // доказываем клаузу при МЕНЬШЕМ наборе допущений, то есть БОЛЕЕ сильное
+        // утверждение. Это консервативно и звучиво; НЕ путать с пропуском
+        // литерала ЗАКЛЮЧЕНИЯ — он запрещён (fail-closed ниже).
         for (self.premOf(sid)) |p| {
             const pc = self.conclOf(p);
             if (self.isAtomName(pc, "false")) return .proven;
@@ -3412,10 +3892,23 @@ pub const DagCheck = struct {
         defer concl_lits.deinit();
         try self.clauseLits(st.concl, &concl_lits);
         for (concl_lits.items) |L| {
+            // FAIL-CLOSED (требование шага 1a): литерал вне линейной арифметики
+            // (BV, массив, неинтерпретированная функция, `distinct`) — ОТКАЗ по
+            // ВСЕЙ клаузе, а НЕ пропуск литерала. Пропуск смешанного литерала
+            // сделал бы «доказуемой» ложную клаузу — ровно тот класс, что
+            // запрещён: «частично перевели -> доказали» не бывает.
             if (!try self.litConstraint(aa, L, true, &ineqs)) return .unverified;
         }
         if (ineqs.items.len == 0) return .unverified;
-        return if ((try fm.unsat(self.alloc, ineqs.items)) == .contradiction) .proven else .unverified;
+        if ((try fm.unsat(self.alloc, ineqs.items)) == .contradiction) return .proven;
+        // ИНТЕГРАЛЬНОСТЬ (шаг 1a): клауза может быть верна ТОЛЬКО над целыми.
+        // Релаксация Int -> Real даёт здесь `unknown`, поэтому пробуем второй
+        // прогон с ужесточением строгих ЦЕЛОЧИСЛЕННЫХ строк (`< 0` -> `<= -1`).
+        // Нечего ужесточать -> честный отказ (звучивость важнее полноты).
+        var tight = std.array_list.Managed(fm.Ineq).init(self.alloc);
+        defer tight.deinit();
+        if (!try self.tightenIntegerRows(ineqs.items, &tight)) return .unverified;
+        return if ((try fm.unsat(self.alloc, tight.items)) == .contradiction) .proven else .unverified;
     }
 
     fn isAtomSym(self: *const DagCheck, id: NodeId) bool {
@@ -3857,7 +4350,12 @@ pub const DagCheck = struct {
         if (std.mem.eql(u8, rule, "symm") or std.mem.eql(u8, rule, "trans*")) return self.checkTrans(sid);
         if (std.mem.eql(u8, rule, "monotonicity")) return self.checkMono(sid);
         if (std.mem.eql(u8, rule, "mp")) return self.checkMp(sid);
+        if (std.mem.eql(u8, rule, "and-elim")) return self.checkAndElim(sid);
         if (std.mem.eql(u8, rule, "th-lemma")) {
+            // ШАГ 1a-bis: аксиома массивов «чужой индекс» приходит именно так —
+            // `((_ th-lemma array) (or (= i j) (= (select (store a i v) j) (select a j))))`.
+            // Это ЭКЗЕМПЛЯР аксиомы теории, а не LIA-клауза: принимаем по форме.
+            if (self.arrayRowElseClause(self.steps.items[sid].concl)) return .proven;
             if (try self.checkThContainsContradiction(sid) == .proven) return .proven;
             return self.checkThLemma(sid);
         }
@@ -4003,6 +4501,14 @@ pub const Summary = struct {
     concludes_false: bool = false,
     /// Непогашенных гипотез в корне (должно быть 0).
     open_hyps: usize = 0,
+    /// ДОКАЗАННЫЕ шаги ПО ПРАВИЛАМ (порядок совпадает с `rules`).
+    /// ЗАЧЕМ (шаг 1c): горловина `verifyProofKindInner` обязана печатать
+    /// разбивку в форме старого движка, и инвариант #432
+    /// (`Σ проверено + доверенных + дыр + прочих == шагов`) должен держаться.
+    /// Считается ЗДЕСЬ, где известен `proven[]`; наружу отдаётся готовым.
+    /// `th-lemma` НЕ входит в таблицу `rules` (это не имя-атом, а `(_ th-lemma …)`)
+    /// и стоит отдельным слотом; последний слот — правила вне таблицы.
+    census: [rules.len + 2]usize = @splat(0),
 };
 
 /// Прогнать вывод ЦЕЛИКОМ: разбор -> проверка -> сводка.
@@ -4044,11 +4550,18 @@ pub fn runProof(
         } else {
             sum.unverified += 1;
             if (DagCheck.unproven_n < DagCheck.unproven_buf.len) {
-                DagCheck.unproven_buf[DagCheck.unproven_n] = .{
-                    .sid = @intCast(i),
-                    .rule = chk.step(@intCast(i)).rule,
-                    .concl_tag = @tagName(chk.pool.node(chk.step(@intCast(i)).concl).tag),
-                };
+                {
+                    const rn = chk.step(@intCast(i)).rule;
+                    var u = DagCheck.Unproven{
+                        .sid = @intCast(i),
+                        .rule = rn,
+                        .concl_tag = @tagName(chk.pool.node(chk.step(@intCast(i)).concl).tag),
+                    };
+                    const cn = @min(rn.len, u.copy.len);
+                    @memcpy(u.copy[0..cn], rn[0..cn]);
+                    u.copy_len = @intCast(cn);
+                    DagCheck.unproven_buf[DagCheck.unproven_n] = u;
+                }
                 DagCheck.unproven_n += 1;
             }
         }
@@ -4059,7 +4572,13 @@ pub fn runProof(
         // остаётся непроверенным ЗАКОННО — в контракте ассерция это ОДИН
         // `distinct(...)`, а шаг выводит `and_(...)`; сверка по semEq тоже не
         // срабатывает и НЕ должна (формулы не эквивалентны).
-        const v: DagCheck.Verdict = if (has_asserts and asserted.?.contains(chk.step(sid).concl))
+        // ШАГ 1a-bis: сверх точного совпадения допускается ТОЛЬКО булева
+        // эквивалентность с точностью до констант (`and(X,true) ≡ X`).
+        // ИЗМЕРЕНО (`ring_slot_array_slot_isolation_good`): в контракте
+        // `(distinct write_idx read_idx)`, а шаг выводит
+        // `(and (distinct write_idx read_idx) true)` — та же формула, Z3
+        // добавил нейтральную константу. Раньше это был отказ.
+        const v: DagCheck.Verdict = if (has_asserts and chk.assertedContainsUpToConst(chk.step(sid).concl))
             .proven
         else
             try chk.verifyStep(sid);
@@ -4070,11 +4589,18 @@ pub fn runProof(
         } else {
             sum.unverified += 1;
             if (DagCheck.unproven_n < DagCheck.unproven_buf.len) {
-                DagCheck.unproven_buf[DagCheck.unproven_n] = .{
-                    .sid = @intCast(i),
-                    .rule = chk.step(@intCast(i)).rule,
-                    .concl_tag = @tagName(chk.pool.node(chk.step(@intCast(i)).concl).tag),
-                };
+                {
+                    const rn = chk.step(@intCast(i)).rule;
+                    var u = DagCheck.Unproven{
+                        .sid = @intCast(i),
+                        .rule = rn,
+                        .concl_tag = @tagName(chk.pool.node(chk.step(@intCast(i)).concl).tag),
+                    };
+                    const cn = @min(rn.len, u.copy.len);
+                    @memcpy(u.copy[0..cn], rn[0..cn]);
+                    u.copy_len = @intCast(cn);
+                    DagCheck.unproven_buf[DagCheck.unproven_n] = u;
+                }
                 DagCheck.unproven_n += 1;
             }
         }
@@ -4425,8 +4951,158 @@ pub fn runProof(
             dbgPrint("  [DAG-DETAIL] {s:<16} {d:>4} / neprovereno {d:>4}\n", .{ e.key_ptr.*, e.value_ptr.*[0], e.value_ptr.*[1] });
         }
     }
+    // РАЗБИВКА ПО ПРАВИЛАМ (шаг 1c): нужна горловине для формы старого движка
+    // и для инварианта #432. Считаем ЗДЕСЬ: `proven[]` жив только в этой функции.
+    for (0..chk.stepCount()) |i| {
+        if (!proven[i]) continue;
+        const r = chk.step(@intCast(i)).rule;
+        if (std.mem.eql(u8, r, "th-lemma")) {
+            sum.census[rules.len] += 1;
+            continue;
+        }
+        var hit = false;
+        for (rules, 0..) |rn, k| {
+            if (std.mem.eql(u8, r, rn)) {
+                sum.census[k] += 1;
+                hit = true;
+                break;
+            }
+        }
+        if (!hit) sum.census[rules.len + 1] += 1;
+    }
     return sum;
 }
+
+// ===========================================================================
+//  ЕДИНЫЙ ВХОД «формула + вывод» (шаг 1c)
+//  ЗАЧЕМ. До этого шага последовательность «склеить буфер -> объявить ширины ->
+//  опустить (assert …) в набор -> runProof» жила ВНУТРИ `main.zig`, в ветке
+//  `check-proof`. Горловина `verifyProofKindInner` (её используют `prove`,
+//  `check-proof` со старым движком, PCC и MCP) обязана звать ТУ ЖЕ логику,
+//  иначе пути снова разойдутся — ровно то, из-за чего `prove` и `check-proof`
+//  называли один и тот же факт по-разному (#370).
+// ===========================================================================
+pub const PairResult = struct {
+    sum: Summary,
+    /// Сколько `(assert …)` попало в набор заключений.
+    asserted_n: usize,
+    /// Сколько найдено, но НЕ разобрано (называем вслух, а не молчим).
+    assert_failed: usize,
+    /// Прибор `KERN_BV_WIDTHS`: сколько BV-узлов получило ширину.
+    bv_nodes: usize = 0,
+    bv_with_width: usize = 0,
+    /// Правило ПЕРВОГО непроверенного шага. КОПИЯ, а не срез: текст вывода
+    /// освобождается по выходе из `verifyDagPair` (срез стал бы висячим).
+    first_unproven: [32]u8 = @splat(0),
+    first_unproven_len: usize = 0,
+};
+
+pub fn firstUnprovenSlice(r: *const PairResult) []const u8 {
+    return r.first_unproven[0..r.first_unproven_len];
+}
+
+/// Ширины BV-переменных из КОНТРАКТА (`declare-const x (_ BitVec N)`).
+/// ЗВУЧНОСТЬ: не нашли ширину -> null; потребитель ОТКАЖЕТ, а не угадает.
+pub fn declareWidthsFromSmt(sv: []const u8, pool: *DagPool) !void {
+    for ([_]struct { pre: []const u8, mid: []const u8 }{
+        .{ .pre = "(declare-const ", .mid = " (_ BitVec " },
+        .{ .pre = "(declare-fun ", .mid = " () (_ BitVec " },
+    }) |pat| {
+        var i: usize = 0;
+        while (std.mem.indexOfPos(u8, sv, i, pat.pre)) |p0| {
+            var p = p0 + pat.pre.len;
+            const nstart = p;
+            while (p < sv.len and (std.ascii.isAlphanumeric(sv[p]) or sv[p] == '_' or sv[p] == '.' or sv[p] == '!' or sv[p] == '@' or sv[p] == '-' or sv[p] == '+')) p += 1;
+            const name = sv[nstart..p];
+            if (std.mem.startsWith(u8, sv[p..], pat.mid)) {
+                var q = p + pat.mid.len;
+                const wstart = q;
+                while (q < sv.len and std.ascii.isDigit(sv[q])) q += 1;
+                const n = std.fmt.parseInt(u16, sv[wstart..q], 10) catch 0;
+                if (n > 0 and name.len > 0) try pool.declareWidth(name, n);
+            }
+            i = p0 + 1;
+        }
+    }
+}
+
+/// Проверить пару `(формула, вывод)` DAG-движком. ОДНА реализация на всех.
+pub fn verifyDagPair(alloc: std.mem.Allocator, smt: []const u8, proof: []const u8) !PairResult {
+    // Оба текста в ОДНОМ буфере: `pool.atomByName` требует, чтобы имя атома было
+    // СРЕЗОМ `pool.text` (иначе смещение считается от чужого буфера — panic,
+    // поймано на abs-фикстуре).
+    const combined = try alloc.alloc(u8, smt.len + proof.len + 1);
+    defer alloc.free(combined);
+    @memcpy(combined[0..smt.len], smt);
+    combined[smt.len] = '\n';
+    @memcpy(combined[smt.len + 1 ..], proof);
+    const proof_text = combined[smt.len + 1 ..];
+
+    var pool = DagPool.init(alloc);
+    defer pool.deinit();
+    pool.text = combined;
+    try declareWidthsFromSmt(combined[0..smt.len], &pool);
+
+    var asserted = std.AutoHashMap(NodeId, void).init(alloc);
+    defer asserted.deinit();
+    var lw = lower.Lowerer.init(alloc, &pool);
+    defer lw.deinit();
+    var assert_failed: usize = 0;
+    {
+        const sv = combined[0..smt.len];
+        var scan: usize = 0;
+        // Каждый `(assert` стоит на верхнем уровне: тело — первый `(` после него.
+        while (std.mem.indexOfPos(u8, sv, scan, "(assert")) |at| {
+            var i = at + "(assert".len;
+            while (i < sv.len and std.ascii.isWhitespace(sv[i])) i += 1;
+            if (i >= sv.len or sv[i] != '(') {
+                assert_failed += 1;
+                scan = i + 1;
+                continue;
+            }
+            const body_start = i;
+            var depth: i32 = 0;
+            var body_end: usize = 0;
+            while (i < sv.len) : (i += 1) {
+                if (sv[i] == '(') {
+                    depth += 1;
+                } else if (sv[i] == ')') {
+                    depth -= 1;
+                    if (depth == 0) {
+                        body_end = i;
+                        break;
+                    }
+                }
+            }
+            if (body_end <= body_start) {
+                assert_failed += 1;
+                break;
+            }
+            if (lw.lowerAll(sv[body_start .. body_end + 1])) |maybe| {
+                if (maybe) |id| try asserted.put(id, {});
+            } else |_| assert_failed += 1;
+            scan = body_end + 1;
+        }
+    }
+
+    DagCheck.unproven_n = 0;
+    const sum = try runProof(alloc, &pool, proof_text, &asserted);
+    var out = PairResult{
+        .sum = sum,
+        .asserted_n = asserted.count(),
+        .assert_failed = assert_failed,
+        .bv_nodes = pool.bv_nodes,
+        .bv_with_width = pool.bv_with_width,
+    };
+    if (DagCheck.unproven_n != 0) {
+        const r = DagCheck.unproven_buf[0].rule;
+        const n = @min(r.len, out.first_unproven.len);
+        @memcpy(out.first_unproven[0..n], r[0..n]);
+        out.first_unproven_len = n;
+    }
+    return out;
+}
+
 
 // ===========================================================================
 //  ТЕСТЫ (пункты 1-2): входят в `zig build test`
@@ -5837,4 +6513,196 @@ test "AC-САБОТАЖ: bvsub НЕ ассоциативен — bvsub(a,bvsub(b
 test "AC-САБОТАЖ-2: bvadd ассоциативен — bvadd(a,bvadd(b,c)) = bvadd(a,b,c)" {
     const t = "(rewrite (= (bvadd a1 (bvadd b2 c3)) (bvadd a1 b2 c3)))";
     try testing.expectEqual(DagCheck.Verdict.proven, try urVerdict(t));
+}
+
+// ===========================================================================
+//  ШАГ 1a: TH-LEMMA над ЦЕЛЫМИ (интегральное ужесточение) + САБОТАЖИ
+//  ИЗМЕРЕНО ДО ФИКСА: `offbyone_guard`/`validate_protocol_guard` отказывали на
+//  ОДНОМ шаге `th-lemma` с заключением `or_` — клауза `x <= -1 \/ x >= 0`
+//  верна только над целыми, и релаксация Int -> Real давала `unknown`.
+// ===========================================================================
+
+/// `smt` — объявления (НЕ разбираются как вывод), `proof` — текст вывода.
+/// Оба кладутся в ОДИН буфер: имя атома обязано быть срезом `pool.text`.
+fn thVerdictInt(smt: []const u8, proof: []const u8) !DagCheck.Verdict {
+    const buf = try std.mem.concat(testing.allocator, u8, &.{ smt, proof });
+    defer testing.allocator.free(buf);
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = buf;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(buf[smt.len..]);
+    try chk.initMarks();
+    return chk.verifyStep(0);
+}
+
+test "TH-LEMMA/INT: клауза (<= x -1) ∨ (>= x 0) ДОКАЗАНА над Int (шаг 1a)" {
+    const smt = "(declare-const x Int)\n";
+    try testing.expectEqual(DagCheck.Verdict.proven, try thVerdictInt(smt,
+        "((_ th-lemma arith farkas 1 1) (or (<= x (- 1)) (>= x 0)))"));
+}
+
+test "TH-LEMMA/INT контроль: (<= x 0) ∨ (>= x 0) доказана БЕЗ ужесточения" {
+    const smt = "(declare-const x Int)\n";
+    try testing.expectEqual(DagCheck.Verdict.proven, try thVerdictInt(smt,
+        "((_ th-lemma arith farkas 1 1) (or (<= x 0) (>= x 0)))"));
+}
+
+test "TH-LEMMA/INT САБОТАЖ 1: граница сдвинута на единицу -> НЕ доказано" {
+    // (<= x -2) ∨ (>= x 0) НЕ верна: x = -1 — контрпример (¬клауза: -2 < x < 0).
+    const smt = "(declare-const x Int)\n";
+    try testing.expectEqual(DagCheck.Verdict.unverified, try thVerdictInt(smt,
+        "((_ th-lemma arith farkas 1 1) (or (<= x (- 2)) (>= x 0)))"));
+}
+
+test "TH-LEMMA/INT САБОТАЖ 2: второй литерал ослаблен -> НЕ доказано" {
+    // (<= x -1) ∨ (>= x 1) НЕ верна: x = 0 — контрпример (¬клауза: -1 < x < 1).
+    const smt = "(declare-const x Int)\n";
+    try testing.expectEqual(DagCheck.Verdict.unverified, try thVerdictInt(smt,
+        "((_ th-lemma arith farkas 1 1) (or (<= x (- 1)) (>= x 1)))"));
+}
+
+test "TH-LEMMA ЗВУЧНОСТЬ: та же клауза над Real -> ОТКАЗ (ужесточать нельзя)" {
+    // Над вещественными клауза ЛОЖНА (x = -0.5). Если снять проверку сорта и
+    // ужесточить по Real, чекер «докажет» ложное — этот тест и ловит такую правку.
+    const smt = "(declare-const x Real)\n";
+    try testing.expectEqual(DagCheck.Verdict.unverified, try thVerdictInt(smt,
+        "((_ th-lemma arith farkas 1 1) (or (<= x (- 1)) (>= x 0)))"));
+}
+
+test "TH-LEMMA ЗВУЧНОСТЬ: BV-объявленная переменная -> ОТКАЗ (не целая)" {
+    const smt = "(declare-const x (_ BitVec 8))\n";
+    try testing.expectEqual(DagCheck.Verdict.unverified, try thVerdictInt(smt,
+        "((_ th-lemma arith farkas 1 1) (or (<= x (- 1)) (>= x 0)))"));
+}
+
+test "TH-LEMMA ЗВУЧНОСТЬ: сорт НЕ объявлен -> ОТКАЗ (не угадываем Int)" {
+    try testing.expectEqual(DagCheck.Verdict.unverified, try thVerdictInt("",
+        "((_ th-lemma arith farkas 1 1) (or (<= x (- 1)) (>= x 0)))"));
+}
+
+
+// ===========================================================================
+//  ШАГ 1a-bis: and-elim, аксиомы массивов, свёртка констант, boolEqConst
+//  Каждое правило — положительный контроль + САБОТАЖ (подмена -> отказ).
+// ===========================================================================
+
+test "AND-ELIM: конъюнкт конъюнкции ДОКАЗАН" {
+    try testing.expectEqual(DagCheck.Verdict.proven,
+        try urVerdict("(and-elim (hypothesis (and p1 q2)) q2)"));
+}
+
+test "AND-ELIM САБОТАЖ: не конъюнкт -> НЕ доказан" {
+    try testing.expectEqual(DagCheck.Verdict.unverified,
+        try urVerdict("(and-elim (hypothesis (and p1 q2)) r3)"));
+}
+
+test "ARRAY ROW-hit: select(store(a,i,v),i)=v ДОКАЗАНО" {
+    try testing.expectEqual(DagCheck.Verdict.proven,
+        try urVerdict("(rewrite (= (select (store a1 i2 v3) i2) v3))"));
+}
+
+test "ARRAY ROW-hit САБОТАЖ: подменено значение -> НЕ доказано" {
+    try testing.expectEqual(DagCheck.Verdict.unverified,
+        try urVerdict("(rewrite (= (select (store a1 i2 v3) i2) v4))"));
+}
+
+test "ARRAY ROW-hit САБОТАЖ: подменён индекс -> НЕ доказано" {
+    try testing.expectEqual(DagCheck.Verdict.unverified,
+        try urVerdict("(rewrite (= (select (store a1 i2 v3) i5) v3))"));
+}
+
+test "ARRAY ROW-else: (= i j) или (= select(store a i v) j, select a j) ДОКАЗАНО" {
+    try testing.expectEqual(DagCheck.Verdict.proven, try urVerdict(
+        "((_ th-lemma array) (or (= i2 j4) (= (select (store a1 i2 v3) j4) (select a1 j4))))"));
+}
+
+test "ARRAY ROW-else САБОТАЖ: чужой индекс в select(a,j) -> НЕ доказано" {
+    try testing.expectEqual(DagCheck.Verdict.unverified, try urVerdict(
+        "((_ th-lemma array) (or (= i2 j4) (= (select (store a1 i2 v3) j4) (select a1 j5))))"));
+}
+
+test "ARRAY ROW-else САБОТАЖ: индексы в дизъюнкте не совпали -> НЕ доказано" {
+    try testing.expectEqual(DagCheck.Verdict.unverified, try urVerdict(
+        "((_ th-lemma array) (or (= i2 j5) (= (select (store a1 i2 v3) j4) (select a1 j4))))"));
+}
+
+test "СВЁРТКА КОНСТАНТ: (= (>= 0 1) false) ДОКАЗАНО (вычислением)" {
+    try testing.expectEqual(DagCheck.Verdict.proven,
+        try urVerdict("(rewrite (= (>= 0 1) false))"));
+}
+
+test "СВЁРТКА КОНСТАНТ: (= (+ 2 3) 5) ДОКАЗАНО" {
+    try testing.expectEqual(DagCheck.Verdict.proven,
+        try urVerdict("(rewrite (= (+ 2 3) 5))"));
+}
+
+test "СВЁРТКА КОНСТАНТ САБОТАЖ: неверная константа -> НЕ доказано" {
+    try testing.expectEqual(DagCheck.Verdict.unverified,
+        try urVerdict("(rewrite (= (>= 0 1) true))"));
+}
+
+test "СВЁРТКА КОНСТАНТ САБОТАЖ: переменная под видом константы -> НЕ доказано" {
+    try testing.expectEqual(DagCheck.Verdict.unverified,
+        try urVerdict("(rewrite (= (+ 2 x1) 5))"));
+}
+
+test "НОРМ.ФОРМА >: (> a b) эквивалентно not(<= a b) — ДОКАЗАНО" {
+    // ВАЖНО: `normCmp` строит нормальную форму через УЖЕ ИНТЕРНИРОВАННЫЙ атом
+    // `>=` (constAtom не создаёт узлы). В реальных выводах он всегда есть —
+    // в контракте стоит `(>= idx 0)`; в тесте добавляем его гипотезой, иначе
+    // нормализация честно деградирует в «без изменений» (ИЗМЕРЕНО: этот тест
+    // без `>=` падал — и это была ОШИБКА ТЕСТА, а не правила).
+    try testing.expectEqual(DagCheck.Verdict.proven, try urVerdict(
+        "(lemma (hypothesis (>= a1 b2)) p9) (rewrite (= (> a1 b2) (not (<= a1 b2))))"));
+}
+
+test "НОРМ.ФОРМА > САБОТАЖ: (> a b) не эквивалентно (<= a b) -> НЕ доказано" {
+    try testing.expectEqual(DagCheck.Verdict.unverified, try urVerdict(
+        "(lemma (hypothesis (>= a1 b2)) p9) (rewrite (= (> a1 b2) (<= a1 b2)))"));
+}
+
+test "BOOL-КОНСТАНТЫ: and(X,true) = X, НО and(X,false) НЕ = X (саботаж)" {
+    const text = "(lemma (hypothesis p1) (and p1 true)) (lemma (hypothesis p2) (and p2 false))";
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    pool.text = text;
+    var chk = DagCheck.init(testing.allocator, &pool);
+    defer chk.deinit();
+    _ = try chk.build(text);
+    const p1 = chk.conclOf(0);
+    const and_true = chk.conclOf(1);
+    const p2 = chk.conclOf(2);
+    const and_false = chk.conclOf(3);
+    // положительный контроль: нейтральная константа снимается
+    try testing.expect(chk.boolEqConst(and_true, p1));
+    // САБОТАЖ: поглощающая константа НЕ даёт эквивалентности с X
+    try testing.expect(!chk.boolEqConst(and_false, p2));
+    // и в наборе ассерций: and(X,true) принимается, and(X,false) — нет
+    var set = std.AutoHashMap(NodeId, void).init(testing.allocator);
+    defer set.deinit();
+    try set.put(p1, {});
+    try set.put(p2, {});
+    chk.asserts = &set;
+    try testing.expect(chk.assertedContainsUpToConst(and_true));
+    try testing.expect(!chk.assertedContainsUpToConst(and_false));
+}
+
+test "ITE-ПОДЪЁМ: (<= (ite c a b) r) раскладывается по случаям — ДОКАЗАНО" {
+    // Закон разбора случаев; ИЗМЕРЕНО на гейте full-spectrum (rlvr_upper_bound).
+    try testing.expectEqual(DagCheck.Verdict.proven, try urVerdict(
+        "(lemma (hypothesis p9) q9) (rewrite (= (<= (ite c1 a2 b3) r4) (or (and c1 (<= a2 r4)) (and (not c1) (<= b3 r4)))))"));
+}
+
+test "ITE-ПОДЪЁМ САБОТАЖ: ветвь подменена -> НЕ доказано" {
+    // Подмена b3 r4 -> b3 r5 обязана ломать доказательство.
+    try testing.expectEqual(DagCheck.Verdict.unverified, try urVerdict(
+        "(lemma (hypothesis p9) q9) (rewrite (= (<= (ite c1 a2 b3) r4) (or (and c1 (<= a2 r4)) (and (not c1) (<= b3 r5)))))"));
+}
+
+test "ITE-ПОДЪЁМ САБОТАЖ: конъюнкт заменён на дизъюнкт -> НЕ доказано" {
+    // Замена and -> or меняет смысл: отказ обязателен.
+    try testing.expectEqual(DagCheck.Verdict.unverified, try urVerdict(
+        "(lemma (hypothesis p9) q9) (rewrite (= (<= (ite c1 a2 b3) r4) (or (and c1 (<= a2 r4)) (or (not c1) (<= b3 r4)))))"));
 }

@@ -284,7 +284,7 @@ claim "audit:binary_search_mid_buggy" {
 }
 
 claim "audit:binary_search_mid_safe" {
-  status proven
+  status unknown
   evidence "contract:audits/smt2/binary_search_mid_safe.smt2"
   context "audits/smt2/binary_search_mid_safe.smt2"
 }
@@ -398,13 +398,13 @@ claim "audit:grid_columns_gridColumnsBuggy" {
 }
 
 claim "audit:hex_index_deepjit_hex_hi" {
-  status unknown
+  status proven
   evidence "contract:audits/smt2/hex_index_deepjit_hex_hi.smt2"
   context "audits/smt2/hex_index_deepjit_hex_hi.smt2"
 }
 
 claim "audit:hex_index_deepjit_hex_lo" {
-  status unknown
+  status proven
   evidence "contract:audits/smt2/hex_index_deepjit_hex_lo.smt2"
   context "audits/smt2/hex_index_deepjit_hex_lo.smt2"
 }

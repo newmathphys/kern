@@ -22,7 +22,6 @@ const TrustedChecker = @import("verifier/admission_gate.zig").TrustedChecker;
 const proof_check = @import("verifier/proof_check.zig");
 // v2.9: независимый движок на NodeId (Hash-Consing), `KERN_DAG_ENGINE=1`
 const dag_check = @import("verifier/dag_check.zig");
-const dag_lower = @import("verifier/dag_lower.zig");
 const zig_ast_verify = @import("verifier/zig_ast_verify.zig");
 const theory_cli = @import("verifier/theory_cli.zig");
 const model_extract = @import("verifier/model_extract.zig");
@@ -383,29 +382,44 @@ fn unsatCoreMain(alloc: std.mem.Allocator, args: []const [:0]const u8) void {
     std.process.exit(1);
 }
 
-/// Ширины из объявлений контракта: `(declare-const x (_ BitVec N))` и
-/// `(declare-fun f () (_ BitVec N))`. Возвращает число объявленных.
-fn declareWidths(sv: []const u8, pool: *dag_check.DagPool) !void {
-    for ([_]struct { pre: []const u8, mid: []const u8 }{
-        .{ .pre = "(declare-const ", .mid = " (_ BitVec " },
-        .{ .pre = "(declare-fun ", .mid = " () (_ BitVec " },
-    }) |pat| {
-        var i: usize = 0;
-        while (std.mem.indexOfPos(u8, sv, i, pat.pre)) |p0| {
-            var p = p0 + pat.pre.len;
-            const nstart = p;
-            while (p < sv.len and (std.ascii.isAlphanumeric(sv[p]) or sv[p] == '_' or sv[p] == '.' or sv[p] == '!' or sv[p] == '@' or sv[p] == '-' or sv[p] == '+')) p += 1;
-            const name = sv[nstart..p];
-            if (std.mem.startsWith(u8, sv[p..], pat.mid)) {
-                var q = p + pat.mid.len;
-                const wstart = q;
-                while (q < sv.len and std.ascii.isDigit(sv[q])) q += 1;
-                const n = std.fmt.parseInt(u16, sv[wstart..q], 10) catch 0;
-                if (n > 0 and name.len > 0) try pool.declareWidth(name, n);
-            }
-            i = p0 + 1;
-        }
-    }
+/// ШАГ 1b (паритетный харнесс): записать РОВНО ту пару «формула + вывод»,
+/// которую увидел пруф-чекер, чтобы сравнивать движки на ОДНИХ И ТЕХ ЖЕ
+/// входах, а не на синтетических.
+///   `KERN_SAVE_PROOF=<dir>` -> `<dir>/<stem>.smt2` (= `smt_eff`, ушедший в Z3)
+///                              и `<dir>/<stem>.proof` (вывод дословно).
+/// Обычный режим (env не задан) — НИ файлов, НИ печати: инвариант «молчит».
+/// Отказ записи НЕ ломает проверку (это диагностика), но и не молчит: причина
+/// названа. Каталог создаётся, если его нет.
+fn saveProofPair(alloc: std.mem.Allocator, dir: []const u8, src: []const u8, smt: []const u8, proof: []const u8) void {
+    compat.makePath(dir) catch |err| {
+        std.debug.print("[!] KERN_SAVE_PROOF: каталог {s} не создан: {s}\n", .{ dir, @errorName(err) });
+        return;
+    };
+    const base = if (std.mem.lastIndexOfScalar(u8, src, '/')) |i| src[i + 1 ..] else src;
+    const stem = if (std.mem.lastIndexOfScalar(u8, base, '.')) |i| base[0..i] else base;
+    const ps = std.fmt.allocPrint(alloc, "{s}/{s}.smt2", .{ dir, stem }) catch return;
+    defer alloc.free(ps);
+    const pp = std.fmt.allocPrint(alloc, "{s}/{s}.proof", .{ dir, stem }) catch return;
+    defer alloc.free(pp);
+    const f1 = compat.createFile(ps, .{}) catch |err| {
+        std.debug.print("[!] KERN_SAVE_PROOF: {s}: {s}\n", .{ ps, @errorName(err) });
+        return;
+    };
+    defer compat.fileClose(f1);
+    compat.fileWriteAll(f1, smt) catch |err| {
+        std.debug.print("[!] KERN_SAVE_PROOF: запись {s}: {s}\n", .{ ps, @errorName(err) });
+        return;
+    };
+    const f2 = compat.createFile(pp, .{}) catch |err| {
+        std.debug.print("[!] KERN_SAVE_PROOF: {s}: {s}\n", .{ pp, @errorName(err) });
+        return;
+    };
+    defer compat.fileClose(f2);
+    compat.fileWriteAll(f2, proof) catch |err| {
+        std.debug.print("[!] KERN_SAVE_PROOF: запись {s}: {s}\n", .{ pp, @errorName(err) });
+        return;
+    };
+    std.debug.print("  [i] KERN_SAVE_PROOF: {s}.smt2 + {s}.proof ({d} Б)\n", .{ stem, stem, proof.len });
 }
 
 pub fn main(init: std.process.Init) !void {
@@ -904,6 +918,10 @@ pub fn main(init: std.process.Init) !void {
                         .{proof.len},
                     );
                 } else {
+                // ШАГ 1b: дамп пары для паритетного сравнения движков (env-gated).
+                if (compat.envVar("KERN_SAVE_PROOF")) |save_dir| {
+                    if (smt_path) |sp| saveProofPair(alloc, save_dir, sp, smt_eff, proof);
+                }
                 var ar = std.heap.ArenaAllocator.init(alloc);
                 defer ar.deinit();
                 const ta = ar.allocator();
@@ -1090,87 +1108,25 @@ pub fn main(init: std.process.Init) !void {
         // Оба текста кладутся в ОДИН буфер, потому что `pool.atomByName` требует,
         // чтобы имя атома было СРЕЗОМ `pool.text`.
         if (compat.envVar("KERN_OLD_ENGINE") == null) {
-            const combined = try alloc.alloc(u8, smt.len + proof.len + 1);
-            defer alloc.free(combined);
-            @memcpy(combined[0..smt.len], smt);
-            combined[smt.len] = '\n';
-            @memcpy(combined[smt.len + 1 ..], proof);
-            const proof_text = combined[smt.len + 1 ..];
-
-            var pool = dag_check.DagPool.init(alloc);
-            defer pool.deinit();
-            pool.text = combined;
-
-            // ШАГ 1 (сорта/разрядности): ширины BV-переменных из КОНТРАКТА.
-            // Формат измерен на a8: `(declare-const tmp (_ BitVec 8))` — 3 шт.,
-            // `declare-fun` не встречается, но поддержан. Имена — срезы `combined`.
-            // ЗВУЧНОСТЬ: не нашли ширину -> null; потребитель ОТКАЖЕТ, а не угадает.
-            {
-                const sv = combined[0..smt.len];
-                try declareWidths(sv, &pool);
-            }
-
-            // (assert …) исходной формулы -> множество заключений в ТОМ ЖЕ пуле.
-            var asserted = std.AutoHashMap(dag_check.NodeId, void).init(alloc);
-            defer asserted.deinit();
-            var lw = dag_lower.Lowerer.init(alloc, &pool);
-            defer lw.deinit();
-            // ВАЖНО: работаем со срезом `combined`, а НЕ с `smt`: имя атома
-            // обязано быть срезом `pool.text`, иначе смещение считается от
-            // чужого буфера (panic index out of bounds — поймано на abs-фикстуре).
-            const smt_view = combined[0..smt.len];
-            // Сканер `(assert …)`: команда стоит на ВЕРХНЕМ уровне, поэтому тело —
-            // первый `(` после атома `assert` (прежняя версия ждала глубину 2 и
-            // находила 0 из 4 ассерций). Считаем найденные/неудачные явно.
-            var scan: usize = 0;
-            var found: usize = 0;
-            var failed: usize = 0;
-            while (std.mem.indexOfPos(u8, smt_view, scan, "(assert")) |at| {
-                var i = at + "(assert".len;
-                while (i < smt_view.len and (smt_view[i] == ' ' or smt_view[i] == '\n' or smt_view[i] == '\t' or smt_view[i] == '\r')) i += 1;
-                if (i >= smt_view.len or smt_view[i] != '(') {
-                    failed += 1;
-                    scan = i + 1;
-                    continue;
-                }
-                const body_start = i;
-                var depth: i32 = 0;
-                var body_end: usize = 0;
-                while (i < smt_view.len) : (i += 1) {
-                    if (smt_view[i] == '(') depth += 1 else if (smt_view[i] == ')') {
-                        depth -= 1;
-                        if (depth == 0) {
-                            body_end = i;
-                            break;
-                        }
-                    }
-                }
-                if (body_end <= body_start) {
-                    failed += 1;
-                    break;
-                }
-                if (lw.lowerAll(smt_view[body_start .. body_end + 1])) |maybe| {
-                    if (maybe) |id| {
-                        try asserted.put(id, {});
-                        found += 1;
-                    }
-                } else |_| failed += 1;
-                scan = body_end + 1;
-            }
-            if (failed != 0) std.debug.print("  [i] assert: найденных {d}, не разобрано {d}\n", .{ found, failed });
-
-            dag_check.DagCheck.unproven_n = 0;
+            // ШАГ 1c: ВСЯ подготовка (склейка буфера, ширины BV, набор ассерций)
+            // вынесена в `dag_check.verifyDagPair` — ТУ ЖЕ функцию зовёт горловина
+            // `verifyProofKindInner` (prove / MCP / PCC). Иначе пути снова
+            // разойдутся — ровно класс #370 «один факт называется по-разному».
             var tm = compat.Timer.start();
-            const sum = try dag_check.runProof(alloc, &pool, proof_text, &asserted);
+            const pair = try dag_check.verifyDagPair(alloc, smt, proof);
+            const sum = pair.sum;
+            if (pair.assert_failed != 0) {
+                std.debug.print("  [i] assert: ассерций {d}, не разобрано {d}\n", .{ pair.asserted_n, pair.assert_failed });
+            }
             const dt_ms = tm.read() / std.time.ns_per_ms;
             std.debug.print(
                 "  [DAG-ЧЕКЕР] шагов {d} | термов {d} | ДОКАЗАНО {d} | не проверено {d} | ссылок без цели {d} | ассерций {d}\n",
-                .{ sum.steps, sum.terms, sum.proven, sum.unverified, sum.unresolved, asserted.count() },
+                .{ sum.steps, sum.terms, sum.proven, sum.unverified, sum.unresolved, pair.asserted_n },
             );
-            if (compat.envVar("KERN_BV_WIDTHS") != null and pool.bv_nodes > 0) {
+            if (compat.envVar("KERN_BV_WIDTHS") != null and pair.bv_nodes > 0) {
                 std.debug.print("  [WIDTHS] BV-узлов {d} | с шириной {d} | {d}%\n", .{
-                    pool.bv_nodes, pool.bv_with_width,
-                    pool.bv_with_width * 100 / pool.bv_nodes,
+                    pair.bv_nodes, pair.bv_with_width,
+                    pair.bv_with_width * 100 / pair.bv_nodes,
                 });
             }
             // СТРОГО: подтверждено только если НЕ ОСТАЛОСЬ непроверенных шагов,
@@ -1184,10 +1140,10 @@ pub fn main(init: std.process.Init) !void {
                     sum.unverified, sum.open_hyps, dt_ms,
                 });
                 for (0..dag_check.DagCheck.unproven_n) |ui| {
-                    const u = dag_check.DagCheck.unproven_buf[ui];
+                    const u = &dag_check.DagCheck.unproven_buf[ui];
                     if (ui > 0) emit(",");
                     emitFmt("{{\"sid\":{d},\"rule\":\"{s}\",\"why\":\"rule did not close the step (concl={s}); see KNOWN_LIMITATIONS.md\"}}", .{
-                        u.sid, u.rule, u.concl_tag,
+                        u.sid, u.ruleName(), u.concl_tag,
                     });
                 }
                 emit("]}\n");
@@ -1198,8 +1154,8 @@ pub fn main(init: std.process.Init) !void {
                 } else {
                     std.debug.print("  [EXPLAIN] непроверенных {d}:\n", .{dag_check.DagCheck.unproven_n});
                     for (0..dag_check.DagCheck.unproven_n) |ui| {
-                        const u = dag_check.DagCheck.unproven_buf[ui];
-                        std.debug.print("    шаг {d} · правило {s} · заключение {s}\n", .{ u.sid, u.rule, u.concl_tag });
+                        const u = &dag_check.DagCheck.unproven_buf[ui];
+                        std.debug.print("    шаг {d} · правило {s} · заключение {s}\n", .{ u.sid, u.ruleName(), u.concl_tag });
                     }
                 }
             }

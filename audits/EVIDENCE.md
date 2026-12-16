@@ -6,7 +6,7 @@
 | `audits/arrays/ring_slot.c` | `array_slot_isolation_good` | QF_AX (Array Int Int) | **PROVEN** (trusted 0) | — | — |
 | `audits/arrays/ring_slot.c` | `array_slot_isolation_buggy` | QF_AX (Array Int Int) | **REFUTED** | `val = -2147462410, read_idx = 0, write_idx = 0, result = -2147462410` | — |
 | `audits/bloch/binary_search.zig` | `mid_buggy` | QF_BV _ BitVec 32 знаковый | **REFUTED** | `low = #x00000804, high = #x7ffff7fc, result = #xc0000000` | — |
-| `audits/bloch/binary_search.zig` | `mid_safe` | QF_BV _ BitVec 32 знаковый | **PROVEN** — ⚠ чекер ОТВЕРГ вывод (см. причину) | — | — |
+| `audits/bloch/binary_search.zig` | `mid_safe` | QF_BV _ BitVec 32 знаковый | **UNKNOWN (N)** | — | — |
 | `audits/bloch/binary_search_safe.zig` | `mid_safe_int` | QF_BV _ BitVec 32 знаковый | **PROVEN** — пруф-чекер НЕ ПРИМЕНИМ: запрос вывода вернул ToolError (не `unsat`) — счётчика доверенных шагов НЕТ (лимит вывода 4194304 Б). Это НЕ «проверено». Настройка: KERN_Z3_MAX_STDOUT (байт),  | — | — |
 | `audits/codecheck/c_clean.c` | `add_bounded` | QF_LIA (Int) | **PROVEN** (trusted 0) | — | — |
 | `audits/codecheck/c_unguarded.c` | `ratio` | QF_LIA (Int) | **REFUTED** — ВОЗМОЖНО ДЕЛЕНИЕ НА НОЛЬ (делитель: b) | `a = -984, b = 0` | yes |
@@ -23,19 +23,19 @@
 | `audits/cwe_twins/cwe680_bad.c` | `buffer_size` | QF_BV _ BitVec 32 знаковый | **REFUTED** | `n = #x2b6270ab, size = #x7d671b62, result = #xd15e2a76` | — |
 | `audits/cwe_twins/cwe680_good.c` | `buffer_size` | QF_BV _ BitVec 32 знаковый | **PROVEN** — пруф-чекер НЕ ПРИМЕНИМ: запрос вывода вернул ToolError (не `unsat`) — счётчика доверенных шагов НЕТ (лимит вывода 4194304 Б). Это НЕ «проверено». Настройка: KERN_Z3_MAX_STDOUT (байт),  | — | — |
 | `audits/cwe_twins/cwe682_bad.c` | `rem_bad` | QF_LIA (Int) | **REFUTED** — ПЕРЕПОЛНЕНИЕ ДЕЛЕНИЯ (a = MIN, b = -1 — аппаратный trap) | `a = -2147483648, b = -1` | — |
-| `audits/cwe_twins/cwe682_good.c` | `rem_good` | QF_LIA (Int) | **PROVEN** — `[PROOF PARTIAL]` trusted 3 | — | — |
-| `audits/deepjit/hex_index.h` | `deepjit_hex_hi` | QF_BV _ BitVec 32 знаковый | SKIP | — | — |
-| `audits/deepjit/hex_index.h` | `deepjit_hex_lo` | QF_BV _ BitVec 32 знаковый | SKIP | — | — |
+| `audits/cwe_twins/cwe682_good.c` | `rem_good` | QF_LIA (Int) | **PROVEN** — `[PROOF PARTIAL]` trusted 1 | — | — |
+| `audits/deepjit/hex_index.h` | `deepjit_hex_hi` | QF_BV _ BitVec 32 знаковый | **PROVEN** — `[PROOF PARTIAL]` trusted 55 | — | — |
+| `audits/deepjit/hex_index.h` | `deepjit_hex_lo` | QF_BV _ BitVec 32 знаковый | **PROVEN** — `[PROOF PARTIAL]` trusted 10 | — | — |
 | `audits/deepjit/kernel_align.h` | `deepjit_align_unguarded` | QF_BV _ BitVec 32 беззнаковый | **REFUTED** | `align = #x9648edc0, offset = #xbdb29330, result = #x41b30040` | — |
-| `audits/deepjit/kernel_align.h` | `deepjit_align_guarded` | QF_BV _ BitVec 32 беззнаковый | **REFUTED** | — | — |
+| `audits/deepjit/kernel_align.h` | `deepjit_align_guarded` | QF_BV _ BitVec 32 беззнаковый | **UNKNOWN (N)** | — | — |
 | `audits/deepseek/ceil_div_bad.c` | `ceil_div` | QF_LIA (Int) | **REFUTED** — ВОЗМОЖНО ДЕЛЕНИЕ НА НОЛЬ (делитель: y) | `x = 0, y = 0` | yes |
-| `audits/deepseek/ceil_div_good.c` | `ceil_div` | QF_LIA (Int) | **PROVEN** — `[PROOF PARTIAL]` trusted 19 | — | — |
-| `audits/ghostty/grid_columns.zig` | `gridColumns` | QF_LIA (Int) | **PROVEN** — `[PROOF PARTIAL]` trusted 3 | — | — |
+| `audits/deepseek/ceil_div_good.c` | `ceil_div` | QF_LIA (Int) | **PROVEN** — `[PROOF PARTIAL]` trusted 18 | — | — |
+| `audits/ghostty/grid_columns.zig` | `gridColumns` | QF_LIA (Int) | **PROVEN** — `[PROOF PARTIAL]` trusted 2 | — | — |
 | `audits/ghostty/grid_columns.zig` | `gridColumnsBuggy` | QF_LIA (Int) | **REFUTED** | `cell_width = 1, screen_width = 0, result = 0` | yes |
 | `audits/musl/abs.c` | `kern_abs` | QF_LIA (Int) | **PROVEN** — `[PROOF PARTIAL]` trusted 1 | — | — |
 | `audits/musl/abs.c` | `kern_absBroken` | QF_LIA (Int) | **REFUTED** | `a = -1, result = -1` | yes |
 | `audits/real_cases/bv_overflow.c` | `mul_bv` | QF_BV _ BitVec 32 знаковый | **REFUTED** | `a = #x2b6270ab, b = #x7d671b62, result = #xd15e2a76` | — |
-| `audits/rust-core/midpoint.rs` | `midpoint` | QF_BV _ BitVec 32 беззнаковый | **REFUTED** | — | — |
+| `audits/rust-core/midpoint.rs` | `midpoint` | QF_BV _ BitVec 32 беззнаковый | **UNKNOWN (N)** | — | — |
 | `audits/rust-core/midpoint.rs` | `midpointMutated` | QF_BV _ BitVec 32 беззнаковый | **REFUTED** | `a = #x7fd5723f, b = #x28f8ee8b, result = #x3e9bc938` | — |
 | `audits/rust-core/saturating_add.rs` | `saturatingAdd` | QF_LIA (Int) | **PROVEN** — `[PROOF PARTIAL]` trusted 2 | — | — |
 | `audits/rust-core/saturating_add.rs` | `saturatingAddBuggy` | QF_LIA (Int) | **REFUTED** — ПЕРЕПОЛНЕНИЕ типа `i32` (диапазон [-2147483648, 2147483647]) | `result = 2147483648, rhs = 1, a = 2147483647` | yes |

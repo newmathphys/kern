@@ -76,6 +76,9 @@ fn dbgPrint(comptime fmt: []const u8, args: anytype) void {
 }
 const unsat_core = @import("unsat_core.zig");
 const builtin_lia = @import("builtin_lia.zig");
+// ШАГ 1c: DAG-движок как единый путь проверки (горловина `verifyProofKindInner`).
+// Цикла нет: `dag_check.zig` НЕ импортирует `proof_check.zig`.
+const dag = @import("dag_check.zig");
 
 /// Итог аудита вывода.
 pub const ProofVerdict = struct {
@@ -6378,6 +6381,78 @@ const CountingAlloc = struct {
     }
 };
 
+/// Индекс правила в таблице `dag.rules` (для разбивки #432).
+fn dagRuleIndex(name: []const u8) usize {
+    for (dag.rules, 0..) |r, i| {
+        if (std.mem.eql(u8, r, name)) return i;
+    }
+    return dag.rules.len + 1; // «прочее»
+}
+
+/// ШАГ 1c: DAG-движок → ТОТ ЖЕ `ProofVerdict`, что и старый чекер.
+/// Сохраняется:
+///   * форма отчёта (`[ПРУФ-ЧЕКЕР] … ДОВЕРЕННЫХ k | прочих m | дыр h`) —
+///     её парсят `tools/smtlib_proof_check.py` и `tools/audits_run.py`;
+///   * инвариант #432: `Σ проверено + доверенных + дыр + прочих == шагов`
+///     (проверено = mp+резолюция+Фаркаш+rewrite+eq+bool+массивы);
+///   * правило «метка ≠ сертификат»: `[PROOF VERIFIED]` печатается только при
+///     `checksPass() and proof_concludes_false and trusted == 0` в main.zig.
+fn verifyWithDag(
+    allocator: std.mem.Allocator,
+    proof_text: []const u8,
+    smt_text: []const u8,
+) !ProofVerdict {
+    var v = ProofVerdict{};
+    const pair = dag.verifyDagPair(allocator, smt_text, proof_text) catch {
+        // Разбор не удался: это отказ, а НЕ «доказано» и НЕ «подделано».
+        v.reject = "dag: разбор вывода не удался";
+        return v;
+    };
+    const s = pair.sum;
+    if (s.steps == 0) {
+        // ДЕФЕКТ #89 (найден тестом при 1c): отказ без причины — читатель видит
+        // «ОТВЕРГ», но не знает, что именно. Причина обязана быть НАЗВАНА.
+        v.reject = "dag: в выводе нет разобранных шагов";
+        return v;
+    }
+    v.proof_steps = s.steps;
+    v.proof_concludes_false = s.concludes_false;
+    v.trusted_steps = s.unverified;
+    v.holes = 0;
+    v.unknown_rules = 0;
+    // Посылки: DAG сверяет их с НАБОРОМ АССЕРЦИЙ (membership), а не по тексту
+    // клауз. Поэтому «непривязанных» не бывает, а число ассерций — счётчик.
+    v.premises_total = pair.asserted_n;
+    v.premises_bound = pair.asserted_n;
+    v.premises_unbound = 0;
+    v.premises_required = false;
+    // РАЗБИВКА (#432): каждый ДОКАЗАННЫЙ шаг попадает РОВНО в один счётчик.
+    const cen = s.census;
+    v.mp_checked = cen[dagRuleIndex("mp")];
+    v.unitres_checked = cen[dagRuleIndex("unit-resolution")];
+    v.farkas_checked = cen[dag.rules.len]; // th-lemma: теория (арифметика/массивы)
+    v.rewrite_verified = cen[dagRuleIndex("rewrite")];
+    v.eq_verified = cen[dagRuleIndex("trans")] + cen[dagRuleIndex("trans*")] + cen[dagRuleIndex("symm")];
+    v.bool_verified = cen[dagRuleIndex("monotonicity")] + cen[dagRuleIndex("and-elim")] +
+        cen[dagRuleIndex("not-or-elim")];
+    // Аксиомы массивов в DAG проверяются внутри `rewrite`/`th-lemma` — отдельного
+    // счётчика не заводим, чтобы НЕ считать один шаг дважды (#432).
+    v.array_axiom_checked = 0;
+    const bucketed = v.mp_checked + v.unitres_checked + v.farkas_checked +
+        v.rewrite_verified + v.eq_verified + v.bool_verified;
+    // «Прочих» — доказанные шаги ВНЕ семи корзин (asserted / hypothesis /
+    // def-axiom / intro-def / iff-*): та же семантика, что у старого движка.
+    v.other_steps = s.proven - @min(s.proven, bucketed);
+    if (s.unresolved != 0) v.reject = "dag: есть @-ссылки без цели";
+    if (s.open_hyps != 0) v.reject = "dag: не погашены гипотезы (open_hyps)";
+    const fu = dag.firstUnprovenSlice(&pair);
+    if (fu.len != 0) {
+        // Копия в арену вызывающего: `pair` держит срез в освобождённом буфере.
+        v.first_trusted = allocator.dupe(u8, fu) catch "";
+    }
+    return v;
+}
+
 fn verifyProofKindInner(
     allocator: std.mem.Allocator,
     proof_text: []const u8,
@@ -6385,6 +6460,25 @@ fn verifyProofKindInner(
     kind: QueryKind,
     smt_text: []const u8,
 ) !ProofVerdict {
+    // =====================================================================
+    // ШАГ 1c: ЕДИНЫЙ ДВИЖОК — DAG ПО УМОЛЧАНИЮ, СТАРЫЙ ПО `KERN_OLD_ENGINE=1`.
+    // ЗАЧЕМ ЗДЕСЬ, А НЕ В `main.zig`: сюда сходятся ВСЕ потребители —
+    // `prove`, `check-proof` (старый путь), PCC и MCP `kern_verify_smt`.
+    // Один выключатель на все пути = один смысл вердикта.
+    // ПОЧЕМУ НЕ ВСЕГДА: DAG связывает посылки с НАБОРОМ АССЕРЦИЙ формулы,
+    // поэтому нужен текст SMT. PCC (`verifyProof`) передаёт только клаузы —
+    // там переключение дало бы массовые ложные «REJECTED» на ВЕРНЫХ
+    // сертификатах. Поэтому: нет текста формулы -> остаёмся на старом пути
+    // (и это названо, а не умалчивается).
+    if (comptime builtin.target.os.tag != .freestanding) {
+        // ВЕТКА DAG НЕ КОМПИЛИРУЕТСЯ В WASM: `dag_check.zig` использует модуль
+        // `compat` (файловый I/O, env), которого в `wasm_api.zig` нет. Гейт
+        // КОМПТАЙМНЫЙ, поэтому в freestanding-сборке код просто не анализируется —
+        // иначе ядро для песочницы перестало бы собираться (поймал `ci.sh`).
+        if (smt_text.len != 0 and dbgEnv("KERN_OLD_ENGINE") == null) {
+            return verifyWithDag(allocator, proof_text, smt_text);
+        }
+    }
     var v = ProofVerdict{};
     // #757: счётчики работы `unit-resolution` — только под тем же тихим флагом,
     // что и фазовая телеметрия. Вне флага — одно ветвление на шаг.
@@ -7430,12 +7524,19 @@ test "ДЕФЕКТ #371: причина отказа при превышении
     while (i < n) : (i += 1) try buf.append(')');
     try buf.appendSlice("))");
 
-    const v = try verifyProofSmt(std.testing.allocator, buf.items, &.{}, "(set-logic ALL)");
+    // Путь СТАРОГО движка (шаг 1c: DAG включается только при непустом тексте
+    // формулы; здесь текста нет — проверяем именно предел парсера #371).
+    const v = try verifyProofSmt(std.testing.allocator, buf.items, &.{}, "");
     try std.testing.expect(v.too_deep);
     try std.testing.expect(std.mem.indexOf(u8, v.reject, "ГЛУБЖЕ") != null);
     try std.testing.expect(std.mem.indexOf(u8, v.reject, "не разбирается") == null);
     // И отказ обязан быть отказом: подтверждением он не является.
     try std.testing.expect(!v.checksPass());
+    // ШАГ 1c: ТОТ ЖЕ вывод по DAG-пути (текст формулы есть) обязан ТОЖЕ
+    // отказать — но своим, названным текстом, и без паники.
+    const vd = try verifyProofSmt(std.testing.allocator, buf.items, &.{}, "(set-logic ALL)");
+    try std.testing.expect(!vd.checksPass());
+    try std.testing.expect(vd.reject.len != 0);
 }
 
 // =========================================================================

@@ -1,6 +1,6 @@
 # KERN — АТТЕСТАЦИОННЫЙ ПАСПОРТ (проверенный)
 
-> **Факты (EN/RU, синхронизируются `make sync`):** core <!-- fact:core_tests -->606 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->637 · CHECK <!-- fact:check_targets -->228 · cases <!-- fact:canfail_cases -->275 · anchors <!-- fact:anchors -->228 · registry <!-- fact:registry_targets -->319 · META <!-- fact:meta_targets -->68 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff.
+> **Факты (EN/RU, синхронизируются `make sync`):** core <!-- fact:core_tests -->606 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->662 · CHECK <!-- fact:check_targets -->228 · cases <!-- fact:canfail_cases -->275 · anchors <!-- fact:anchors -->228 · registry <!-- fact:registry_targets -->319 · META <!-- fact:meta_targets -->68 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff.
 
 > **Все числа проверены прогонами.** Где заявленное ранее расходилось с фактом —
 > указано в колонке «было заявлено». Ничего не принимается на слово.
@@ -32,7 +32,7 @@ make verify-attestation          # или: python3 tools/verify_attestation.py -
 > прогонами): ядро **<!-- fact:core_tests -->606 / <!-- fact:core_tests -->606** (без `z3` в `PATH` — <!-- fact:cross_arch_passed -->443 passed + <!-- fact:cross_arch_skipped -->8 skipped),
 > KERN-Next **<!-- fact:next_tests -->53 / <!-- fact:next_tests -->53**, can-fail **<!-- fact:check_targets -->228 / <!-- fact:check_targets -->228 CHECK** (<!-- fact:canfail_cases -->275 не-вакуумных кейсов, 0 ошибок),
 > реестр **<!-- fact:registry_targets -->319 цели**, мутации **100.0 %** (1345/1345), Lean 4 **8 файлов / <!-- fact:lean_theorems -->147 теорем /
-> 0 sorry**, каталог тестов **<!-- fact:catalog -->637**. Также с тех пор закрыто: `hash_algo` по умолчанию
+> 0 sorry**, каталог тестов **<!-- fact:catalog -->662**. Также с тех пор закрыто: `hash_algo` по умолчанию
 > — **BLAKE3** (дефект #66), `deflate` (кодек `0x02`) **реализован**, аттестат подписан
 > **Ed25519**. См. `README.md`, `docs/METRICS.md` §1/§75 и §1–§8 ниже (они актуальны).
 
@@ -271,7 +271,7 @@ make verify-attestation          # или: python3 tools/verify_attestation.py -
 ## Что подтвердилось полностью ✅
 
 402 / 402 (Debug + ReleaseSafe) · 53/53 KERN-Next · 0 утечек · 0 FD · 0 зомби ·
-3/3 SIGBUS · 100% покрытие решений · мутационный скор 100.0% (1862 сайтов) ·
+3/3 SIGBUS · 100% покрытие решений · мутационный скор 100.0% (1871 сайтов) ·
 ⚠️ кросс-архитектура (ARM64 / POWERPC64) требует ПОВТОРНОГО прогона под QEMU:
 2/2 атаки · crash-consistency · лавина 50% / 0 коллизий / цепочка 7 ·
 1 000 000 фаззинг-итераций без паник · Thundering Herd 1+63 · эвикция 900/900 ·
