@@ -28,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 import env_resolver          # noqa: E402
 import kerna_doctor          # noqa: E402
+import kern_lang             # noqa: E402 — язык ВЫВОДА (RU по умолчанию)
 
 # Флаги, означающие «работает ЭКСТРАКТОР» (kern_contracts), а не сканер папки.
 EXTRACTOR_FLAGS = ("--audit-mcp", "--lock-mcp", "--xray", "--xray-json", "--anti-cheat", "--full-scan",
@@ -69,6 +70,10 @@ DELTA_FLAGS = ("--delta", "--delta-json")
 
 def main(argv: list[str] | None = None) -> int:
     args = _strip_extractor_path(list(sys.argv[1:] if argv is None else argv))
+    # Фаза 1 UX-полировки: `kerna --lang en …` -> KERN_LANG для ВСЕХ детей.
+    # Выдёргиваем флаг ДО выбора режима: иначе `--lang` стал бы первым
+    # аргументом, и диспетчер ушёл бы в режим сканера (#494-класс).
+    args = kern_lang.take_flag(args)
 
     if args and args[0] in ("--doctor", "doctor"):
         rest = [] if len(args) < 2 else ["--json"] if "--json" in args else []

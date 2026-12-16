@@ -56,6 +56,17 @@ from pathlib import Path
 # `ModuleNotFoundError` (измерено гейтом `edge-cases`).
 sys.path.insert(0, str(Path(__file__).resolve().parent))  # модули tools/
 
+import kern_lang  # noqa: E402 — язык ВЫВОДА (RU по умолчанию, EN по флагу)
+
+
+def _ce_tag() -> str:
+    """Маркер контрпримера на текущем языке вывода.
+
+    РУССКИЙ дефолт не меняется: на `[КОНТРПРИМЕР]` стоят тесты и can-fail якоря.
+    EN-режим печатает `[COUNTEREXAMPLE]` — тот же смысл, другая лексика.
+    """
+    return kern_lang.t("[КОНТРПРИМЕР]", "[COUNTEREXAMPLE]")
+
 # СПЕЦИФИКАЦИЯ ВОРОНКИ ПОД КОНТРАКТОМ САМОГО KERN (дефекты #405/#407.2).
 # Живёт в `tools/funnel_accounting.py`: её доказывает ТОТ ЖЕ движок (Z3) и стережёт
 # `tools/funnel_contract_check.py`, запечатано в `docs/contracts.lock.json`.
@@ -4233,9 +4244,13 @@ def cmd_diff_equiv(old_file: str, new_file: str, kernc, premises_spec: str = "")
             _ce_line = next((ln for ln in out.splitlines() if "КОНТРПРИМЕР" in ln), "")
             _ce_vals = parse_counterexample(out)
             if not _ce_vals:
-                print(f"  [UNKNOWN] {name}: решатель нашёл SAT, но КОНТРПРИМЕР не "
-                      f"извлечён (нет значений аргументов) — обвинение НЕ выносится "
-                      f"(#727)")
+                print(kern_lang.t(
+                    f"  [UNKNOWN] {name}: решатель нашёл SAT, но КОНТРПРИМЕР не "
+                    f"извлечён (нет значений аргументов) — обвинение НЕ выносится "
+                    f"(#727)",
+                    f"  [UNKNOWN] {name}: the solver found SAT, but no COUNTEREXAMPLE "
+                    f"was extracted (no argument values) — no accusation is made "
+                    f"(#727)"))
                 unknown += 1
                 continue
             print(f"  [DIVERGED] {name}: РЕФАКТОРИНГ ИЗМЕНИЛ ПОВЕДЕНИЕ")
@@ -4252,9 +4267,13 @@ def cmd_diff_equiv(old_file: str, new_file: str, kernc, premises_spec: str = "")
                   f"проверьте решатель/PATH")
             tool_errors += 1
     print("-" * 74)
-    print(f"ИТОГО: эквивалентных {same} | эквивалентных без пруф-чекера "
-          f"{unverified} | разошедшихся {diverged} | недоказуемых {unknown} | "
-          f"ошибок инструмента {tool_errors} | всего {len(common)}")
+    print(kern_lang.t(
+        f"ИТОГО: эквивалентных {same} | эквивалентных без пруф-чекера "
+        f"{unverified} | разошедшихся {diverged} | недоказуемых {unknown} | "
+        f"ошибок инструмента {tool_errors} | всего {len(common)}",
+        f"TOTAL: equivalent {same} | equivalent without proof checker "
+        f"{unverified} | diverged {diverged} | undecidable {unknown} | "
+        f"tool errors {tool_errors} | total {len(common)}"))
     if diverged:
         return 1
     return 2 if (unknown or unverified or tool_errors) else 0
@@ -4713,11 +4732,19 @@ def main(argv=None) -> int:
     ap.add_argument("--git-diff", nargs="?", const="HEAD", default=None,
                     metavar="REF",
                     help="проверить ТОЛЬКО изменённые файлы с контрактами")
+    ap.add_argument("--lang", choices=("ru", "en"), default=None, metavar="LANG",
+                    help="язык ВЫВОДА: ru (по умолчанию) или en; то же задаёт "
+                         "переменная KERN_LANG. Машинные поля (KERN-EQ2, e) не "
+                         "зависят от языка")
     ap.add_argument("--install-hook", nargs="?", const=".", default=None,
                     metavar="DIR",
                     help="установить .git/hooks/pre-commit (блокирует коммит "
                          "при нарушенном контракте)")
     args = ap.parse_args(argv)
+    # ЯЗЫК ВЫВОДА (Фаза 1 UX-полировки): `--lang en` / `KERN_LANG=en`.
+    # ДЕФОЛТ — РУССКИЙ: тесты и can-fail якоря завязаны на `[КОНТРПРИМЕР]`/
+    # `ДОКАЗАНО`, поэтому EN включается ТОЛЬКО явно (см. tools/kern_lang.py).
+    kern_lang.set_lang(getattr(args, "lang", None) or os.environ.get(kern_lang.ENV, "ru"))
     # #677: таймаут решателя на ОДИН запрос. Мост — подпроцесс `kernc`, поэтому
     # значение передаётся через окружение в `run_kernc` (там же и измеряется).
     if getattr(args, "func_timeout", 0) and args.func_timeout > 0:
@@ -5721,7 +5748,8 @@ def _demo(args) -> int:
     # Функции по файлам для `--json` (машиночитаемая сводка для CI и агентов).
     json_files: list[dict] = []
     print("=" * 74)
-    print("KERN: контракты из комментариев (@kern:requires / @kern:ensures)")
+    print(kern_lang.t("KERN: контракты из комментариев (@kern:requires / @kern:ensures)",
+                      "KERN: contracts from comments (@kern:requires / @kern:ensures)"))
     print("=" * 74)
     for f in args.files:
         p = Path(f)
@@ -5908,7 +5936,7 @@ def _demo(args) -> int:
                             print(f"  [FAIL] {name}: ПЕРЕПОЛНЕНИЕ ДЕЛЕНИЯ "
                                   f"(a = MIN, b = -1 — аппаратный trap)")
                             if ceo:
-                                print(f"         [КОНТРПРИМЕР] {fmt_ce(ceo)}")
+                                print(f"         {_ce_tag()} {fmt_ce(ceo)}")
                             f_funcs.append({"name": name, "line": ln,
                                             "verdict": "CONTRACT_VIOLATED"})
                             violations.append({
@@ -5944,7 +5972,7 @@ def _demo(args) -> int:
                             print(f"  [FAIL] {name}: ПЕРЕПОЛНЕНИЕ УНАРНОГО МИНУСА "
                                   f"(-x при x = MIN — аппаратный trap)")
                             if cen:
-                                print(f"         [КОНТРПРИМЕР] {fmt_ce(cen)}")
+                                print(f"         {_ce_tag()} {fmt_ce(cen)}")
                             f_funcs.append({"name": name, "line": ln,
                                             "verdict": "CONTRACT_VIOLATED"})
                             violations.append({
@@ -5999,7 +6027,7 @@ def _demo(args) -> int:
                     print(f"  [FAIL] {name}: ВОЗМОЖНО ДЕЛЕНИЕ НА НОЛЬ "
                           f"(делитель: {', '.join(_divnames)})")
                     if ce:
-                        print(f"         [КОНТРПРИМЕР] {fmt_ce(ce)}")
+                        print(f"         {_ce_tag()} {fmt_ce(ce)}")
                         # УЛУЧШЕНИЕ №14: воспроизвести деление на ноль КОНКРЕТНО
                         # (для zig/c/rust — без компилятора).
                         if p.suffix in CLIKE_EXT and meta.get("raw_body") \
@@ -6009,8 +6037,11 @@ def _demo(args) -> int:
                                                     {x: ce[x] for x in params},
                                                     meta.get("lang", "?"))
                             except ZeroDivisionError:
-                                print("         [RUNTIME CONFIRMED] деление на ноль "
-                                      "воспроизведено на этих значениях")
+                                print(kern_lang.t(
+                                    "         [RUNTIME CONFIRMED] деление на ноль "
+                                    "воспроизведено на этих значениях",
+                                    "         [RUNTIME CONFIRMED] division by zero "
+                                    "was reproduced on these values"))
                             except Exception as e:  # noqa: BLE001
                                 _replay_soft(e, "replay-print")
                     fn_entry: dict = {"name": name, "line": ln,
@@ -6065,7 +6096,7 @@ def _demo(args) -> int:
                     print(f"  [FAIL] {name}: ПЕРЕПОЛНЕНИЕ типа `{ret}` "
                           f"(диапазон [{lo}, {hi}])")
                     if ce:
-                        print(f"         [КОНТРПРИМЕР] {fmt_ce(ce)}")
+                        print(f"         {_ce_tag()} {fmt_ce(ce)}")
                         # УЛУЧШЕНИЕ №14: подтвердить переполнение КОНКРЕТНО —
                         # вычислить тело на этих значениях и проверить границы типа.
                         if p.suffix in CLIKE_EXT and meta.get("raw_body") \
@@ -6075,8 +6106,11 @@ def _demo(args) -> int:
                                                           {x: ce[x] for x in params},
                                                           meta.get("lang", "?"))
                                 if got < lo or got > hi:
-                                    print(f"         [RUNTIME CONFIRMED] вычисленное значение "
-                                          f"{got} вне диапазона [{lo}, {hi}]")
+                                    print(kern_lang.t(
+                                        f"         [RUNTIME CONFIRMED] вычисленное значение "
+                                        f"{got} вне диапазона [{lo}, {hi}]",
+                                        f"         [RUNTIME CONFIRMED] the computed value "
+                                        f"{got} is outside the range [{lo}, {hi}]"))
                             except Exception as e:  # noqa: BLE001
                                 _replay_soft(e, "replay-print")
                     fn_entry = {"name": name, "line": ln,
@@ -6157,16 +6191,22 @@ def _demo(args) -> int:
                 _limit_markers = ("предела вложенности парсера", "больше предела парсера",
                                   "ГЛУБЖЕ предела", "вывод больше предела")
                 if any(m in reason for m in _limit_markers):
-                    print(f"  [PASS] {name}: ДОКАЗАНО (допущено: пруф-чекер НЕ ПРИМЕНИМ — "
-                          f"{reason}) — вердикт РЕШАТЕЛЯ, сертификат не проверен (N)")
+                    print(kern_lang.t(
+                        f"  [PASS] {name}: ДОКАЗАНО (допущено: пруф-чекер НЕ ПРИМЕНИМ — "
+                        f"{reason}) — вердикт РЕШАТЕЛЯ, сертификат не проверен (N)",
+                        f"  [PASS] {name}: PROVEN (admitted: the proof checker is NOT "
+                        f"APPLICABLE — {reason}) — SOLVER verdict, certificate unchecked (N)"))
                     f_funcs.append({"name": name, "line": ln, "verdict": "PASS",
                                     "proof_check": "not_applicable",
                                     "reason": reason})
                     ok += 1
                     proved_admitted += 1
                     continue
-                print(f"  [SKIP] {name}: Z3 доказал, но пруф-чекер не покрывает "
-                      f"вывод ({reason or 'причина не указана'})")
+                print(kern_lang.t(
+                    f"  [SKIP] {name}: Z3 доказал, но пруф-чекер не покрывает "
+                    f"вывод ({reason or 'причина не указана'})",
+                    f"  [SKIP] {name}: Z3 proved it, but the proof checker does not "
+                    f"cover the derivation ({reason or 'reason not given'})"))
                 f_funcs.append({"name": name, "line": ln, "verdict": "SKIP",
                                 "reason": reason or "пруф-чекер не покрывает вывод"})
                 skipped += 1
@@ -6176,7 +6216,8 @@ def _demo(args) -> int:
                 for line in out.splitlines():
                     if "PROOF VERIFIED" in line:
                         proof = line.strip()
-                print(f"  [PASS] {name}: ДОКАЗАНО")
+                print(kern_lang.t(f"  [PASS] {name}: ДОКАЗАНО",
+                                  f"  [PASS] {name}: PROVEN"))
                 if proof:
                     print(f"         {proof}")
                 f_funcs.append({"name": name, "line": ln, "verdict": "PROVEN"})
@@ -6186,14 +6227,19 @@ def _demo(args) -> int:
                 # неразрешённая теория) печатался как «КОНТРАКТ НАРУШЕН».
                 # Это НЕ опровержение: контрпример не найден, доказательства
                 # тоже нет. Честный трёхзначный вердикт — «НЕ РЕШЕНО».
-                print(f"  [N] {name}: НЕ РЕШЕНО (решатель вернул unknown — "
-                      f"ни доказательства, ни контрпримера)")
+                print(kern_lang.t(
+                    f"  [N] {name}: НЕ РЕШЕНО (решатель вернул unknown — "
+                    f"ни доказательства, ни контрпримера)",
+                    f"  [N] {name}: UNKNOWN (the solver returned unknown — "
+                    f"neither proof nor counterexample)"))
                 f_funcs.append({"name": name, "line": ln, "verdict": "UNKNOWN"})
                 unknown += 1
             else:
                 # ДЕФЕКТ #277: решатель мог умереть ПОСРЕДИ прогона.
                 if "z3 недоступен" in out.lower() or "z3 is not" in out.lower():
-                    print(f"  [N] {name}: НЕ РЕШЕНО (решатель недоступен — N, не F)")
+                    print(kern_lang.t(
+                    f"  [N] {name}: НЕ РЕШЕНО (решатель недоступен — N, не F)",
+                    f"  [N] {name}: UNKNOWN (the solver is unavailable — N, not F)"))
                     f_funcs.append({"name": name, "line": ln,
                                     "verdict": "UNKNOWN",
                                     "reason": "solver unavailable"})
@@ -6204,17 +6250,21 @@ def _demo(args) -> int:
                 # (не доказано). Смешивать его со счётчиком T нельзя.
                 _cls = ens_class_at(ftext.splitlines(), ln)
                 if _cls == "advisory":
-                    print(f"  [T_advisory] {name}: advisory-обязательство нарушено "
-                          f"(не блокирует, но и НЕ доказано)")
+                    print(kern_lang.t(
+                        f"  [T_advisory] {name}: advisory-обязательство нарушено "
+                        f"(не блокирует, но и НЕ доказано)",
+                        f"  [T_advisory] {name}: advisory obligation violated "
+                        f"(does not block, but is NOT proven)"))
                     vals = parse_counterexample(out)
                     if vals:
-                        print(f"         [КОНТРПРИМЕР] {fmt_ce(vals)}")
+                        print(f"         {_ce_tag()} {fmt_ce(vals)}")
                     f_funcs.append({"name": name, "line": ln,
                                     "verdict": "T_ADVISORY",
                                     "reason": "advisory obligation violated"})
                     advisory_ok += 1
                     continue
-                print(f"  [FAIL] {name}: КОНТРАКТ НАРУШЕН")
+                print(kern_lang.t(f"  [FAIL] {name}: КОНТРАКТ НАРУШЕН",
+                                  f"  [FAIL] {name}: CONTRACT VIOLATED"))
                 for line in out.splitlines():
                     if "ВЕРДИКТ" in line or "KERN-EQ2" in line:
                         print(f"         {line.strip()}")
@@ -6227,7 +6277,7 @@ def _demo(args) -> int:
                     # звучимо, потому что сужение только ДОБАВЛЯЕТ ограничения.
                     vals = minimize_counterexample(kernc, smt, params, vals)
                 if vals:
-                    print(f"         [КОНТРПРИМЕР] {fmt_ce(vals)}")
+                    print(f"         {_ce_tag()} {fmt_ce(vals)}")
                 else:
                     for line in out.splitlines():
                         if "КОНТРПРИМЕР" in line:
@@ -6259,11 +6309,17 @@ def _demo(args) -> int:
                     continue
                 if conf is True:
                     if p.suffix in CLIKE_EXT:
-                        print("         [RUNTIME CONFIRMED] контрпример перепроверен "
-                              "конкретным вычислителем тела (модель совпала с исходником)")
+                        print(kern_lang.t(
+                            "         [RUNTIME CONFIRMED] контрпример перепроверен "
+                            "конкретным вычислителем тела (модель совпала с исходником)",
+                            "         [RUNTIME CONFIRMED] the counterexample was re-checked "
+                            "by a concrete body evaluator (the model matched the source)"))
                     else:
-                        print("         [RUNTIME CONFIRMED] нарушение подтверждено "
-                              "и в рантайме (0% ложных срабатываний)")
+                        print(kern_lang.t(
+                            "         [RUNTIME CONFIRMED] нарушение подтверждено "
+                            "и в рантайме (0% ложных срабатываний)",
+                            "         [RUNTIME CONFIRMED] the violation was confirmed "
+                            "at run time (0% false positives)"))
                 fn_entry = {"name": name, "line": ln,
                             "verdict": "CONTRACT_VIOLATED"}
                 if vals:
@@ -6286,11 +6342,17 @@ def _demo(args) -> int:
         print(f"  [i] из доказанных {ok}: {proved_admitted} — с НЕПРИМЕНИМЫМ чекером "
               f"(предел парсера; сертификат N, вердикт решателя)")
 
-    print(f"ИТОГО: доказано {ok} | T_advisory {advisory_ok} | нарушено {failed} (из них "
-          f"безопасность: {safety_failed}) | НЕ РЕШЕНО {unknown} | "
-          f"ЛОЖНЫХ ТРЕВОГ {unconfirmed} | "
-          f"ВАКУУМНЫХ {vacuous} | "
-          f"вне подмножества {skipped} | всего {total}")
+    print(kern_lang.t(
+        f"ИТОГО: доказано {ok} | T_advisory {advisory_ok} | нарушено {failed} (из них "
+        f"безопасность: {safety_failed}) | НЕ РЕШЕНО {unknown} | "
+        f"ЛОЖНЫХ ТРЕВОГ {unconfirmed} | "
+        f"ВАКУУМНЫХ {vacuous} | "
+        f"вне подмножества {skipped} | всего {total}",
+        f"TOTAL: proven {ok} | T_advisory {advisory_ok} | violated {failed} (security: "
+        f"{safety_failed}) | UNKNOWN {unknown} | "
+        f"FALSE ALARMS {unconfirmed} | "
+        f"VACUOUS {vacuous} | "
+        f"out of subset {skipped} | total {total}"))
     # ---- УЛУЧШЕНИЕ №4: ПАДАЮЩИЙ PYTEST ИЗ КОНТРПРИМЕРА Z3 ----------------
     if getattr(args, "emit_pytest", None):
         _rc_ep = emit_pytest(args.emit_pytest, examples, args.files, failed)
