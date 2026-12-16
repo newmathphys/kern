@@ -8,7 +8,7 @@ changes at the very moment of committing - already paid for in practice (defect 
 
 **Read in this order:** `docs/STATUS.md` -> `docs/NEXT_SESSION.md` -> this plan.
 
-> **Facts (EN/RU, kept in sync by `make sync`):** core <!-- fact:core_tests -->606 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->662 · CHECK <!-- fact:check_targets -->228 · cases <!-- fact:canfail_cases -->275 · anchors <!-- fact:anchors -->228 · registry <!-- fact:registry_targets -->319 · META <!-- fact:meta_targets -->68 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff
+> **Facts (EN/RU, kept in sync by `make sync`):** core <!-- fact:core_tests -->631 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->662 · CHECK <!-- fact:check_targets -->228 · cases <!-- fact:canfail_cases -->275 · anchors <!-- fact:anchors -->228 · registry <!-- fact:registry_targets -->319 · META <!-- fact:meta_targets -->68 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff
 
 ---
 
