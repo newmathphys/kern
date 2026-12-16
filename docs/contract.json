@@ -1,6 +1,6 @@
 {
  "schema": "kern.contract/1",
- "generated_at": "2026-12-16T08:13:31Z",
+ "generated_at": "2026-12-16T08:29:22Z",
  "generator": "tools/gen_contract.py",
  "sources": [
   {
@@ -33,7 +33,7 @@
    "occurrences_in_code": 29
   },
   "REFUTED": {
-   "occurrences_in_code": 13
+   "occurrences_in_code": 14
   },
   "SKIP": {
    "occurrences_in_code": 75

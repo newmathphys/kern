@@ -24,6 +24,7 @@ stdin, читает строки JSON из stdout.
 from __future__ import annotations
 
 import json
+import re
 import select
 import subprocess
 import sys
@@ -165,9 +166,17 @@ def main() -> int:
                        "arguments": {"smt": PROVABLE}}})
     r = c.read_one()
     txt = r["result"]["content"][0]["text"] if r else ""
-    check("kern_verify_smt (доказуемый)",
-          "ДОКАЗАНО" in txt and "e       : 1" in txt,
+    check("kern_verify_smt (доказуемый): verdict_code=proven",
+          "verdict_code: proven" in txt and "e           : 1" in txt,
           txt.splitlines()[0] if txt else "")
+    # ФАЗА 2: дефолт сервера — АНГЛИЙСКИЙ (CLI при этом остаётся русским).
+    # ВАЖНО: кириллица в ответе ЕСТЬ и должна быть — это `evidence`, ДОСЛОВНАЯ
+    # цитата ядра (`ВЕРДИКТ : ДОКАЗАНО …`). Поэтому проверяем ЛОКАЛИЗОВАННУЮ
+    # МЕТКУ (`verdict : PROVEN`), а не отсутствие кириллицы вообще.
+    check("MCP по умолчанию говорит по-английски",
+          re.search(r"verdict\s*:\s*PROVEN", txt) is not None
+          and "вердикт" not in txt,
+          ([ln for ln in txt.splitlines() if ln.startswith("verdict")] or [""])[-1])
 
     # 5. опровергаемый контракт
     c.send({"jsonrpc": "2.0", "id": 4, "method": "tools/call",
@@ -175,8 +184,10 @@ def main() -> int:
                        "arguments": {"smt": REFUTABLE}}})
     r = c.read_one()
     txt = r["result"]["content"][0]["text"] if r else ""
-    check("kern_verify_smt (опровергаемый)",
-          "ОПРОВЕРГНУТО" in txt and "Белнап F" in txt and "e       : 0" in txt,
+    check("kern_verify_smt (опровергаемый): verdict_code=refuted",
+          "verdict_code: refuted" in txt and "REFUTED" in txt
+          and re.search(r"Belnap\s+:\s*F", txt) is not None
+          and "e           : 0" in txt,
           txt.splitlines()[0] if txt else "")
 
     # 6. полная разбивка пруф-чекера
@@ -197,8 +208,9 @@ def main() -> int:
     r = c.read_one()
     txt = r["result"]["content"][0]["text"] if r else ""
     first = txt.splitlines()[0] if txt else ""
-    check("Белнап: T ⊔ F = B (конфликт)",
-          "JOIN_K" in txt and "B" in first and "p=1" in first and "n=1" in first,
+    check("Белнап: T ⊔ F = B (конфликт, verdict_code=conflict)",
+          "verdict_code: conflict" in txt and "JOIN_K" in txt
+          and "p=1 n=1" in txt,
           first)
 
     # 7b. Python-контракты: ветвления -> SMT ite, контрпример при баге.
@@ -213,10 +225,12 @@ def main() -> int:
                        "arguments": {"python_source": PY}}})
     r = c.read_one(timeout=300)
     txt = r["result"]["content"][0]["text"] if r else ""
-    ok = ("[FAIL] withdraw_missing_neg" in txt and "КОНТРПРИМЕР" in txt
+    ok = ("[FAIL] withdraw_missing_neg" in txt
+          and ("КОНТРПРИМЕР" in txt or "COUNTEREXAMPLE" in txt)
           and "amount = -1" in txt)
     check("kern_verify_python: ветвления + контрпример", ok,
-          ([l for l in txt.splitlines() if "КОНТРПРИМЕР" in l] or [""])[0])
+          ([l for l in txt.splitlines()
+            if "КОНТРПРИМЕР" in l or "COUNTEREXAMPLE" in l] or [""])[0])
 
     # 7b-2. ВАКУУМНОЕ ПРЕДУСЛОВИЕ через MCP (УЛУЧШЕНИЕ №1).
     PY_VAC = ("# @kern:requires x > 10 and x < 5\n"

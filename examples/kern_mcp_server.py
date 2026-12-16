@@ -38,6 +38,19 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
+# ЯЗЫК ВЫВОДА (Фаза 2 UX-полировки). MCP-сервер говорит по-английски ПО УМОЛЧАНИЮ:
+# его аудитория — Cursor / Claude Desktop / OpenCode. Обычный CLI остаётся на
+# русском (tools/kern_lang.py: дефолт `ru`) — 606 тестов и 228 якорей can-fail
+# завязаны на русские маркеры, и менять дефолт ради MCP нельзя.
+# Если пользователь ЯВНО задал `KERN_LANG=ru`, уважаем его выбор.
+sys.path.insert(0, str(ROOT / "tools"))
+import kern_lang  # noqa: E402
+
+if kern_lang.ENV not in os.environ:
+    kern_lang.set_lang("en")
+else:
+    kern_lang.set_lang(os.environ[kern_lang.ENV])
 KERNC = os.environ.get("KERNC", str(ROOT / "zig-out" / "bin" / "kernc"))
 
 
@@ -246,11 +259,19 @@ def run_prove(smt: str) -> dict:
     """Прогнать контракт через `kernc prove` и вернуть СТРУКТУРНЫЙ результат.
 
     Разбираются только строки фиксированного формата, которые печатает CLI:
-    `e        : 1`, `ВЕРДИКТ  : ...`, `[PROOF VERIFIED] ...`, `KERN-EQ2 : X`.
-    Свободный текст не угадывается.
+    `e        : 1`, `ВЕРДИКТ  : ...` / `VERDICT  : ...`, `[PROOF VERIFIED] ...`,
+    `KERN-EQ2 : X`. Свободный текст не угадывается.
+
+    ЯЗЫК (Фаза 2). Разбор ДВУЯЗЫЧНЫЙ (`ВЕРДИКТ` и `VERDICT`, `[КОНТРПРИМЕР]` и
+    `[COUNTEREXAMPLE]`), потому что ядро `kernc` печатает по-русски (Фаза 4 его
+    не трогает). Но НАРУЖУ отдаётся `verdict_code` — машинный код
+    (`proven/refuted/unknown/conflict/timeout/error`), выведенный из ASCII-строк
+    `KERN-EQ2` и `e`, поэтому он НЕ зависит от языка вообще. `verdict` —
+    локализованный текст, `evidence` — сырая строка ядра (цитата).
     """
     if not Path(KERNC).exists():
-        return {"error": f"kernc не найден: {KERNC}"}
+        return {"error": kern_lang.t(f"kernc не найден: {KERNC}",
+                                     f"kernc not found: {KERNC}")}
     with tempfile.NamedTemporaryFile("w", suffix=".smt2", delete=False) as tf:
         tf.write(smt)
         path = tf.name
@@ -258,10 +279,13 @@ def run_prove(smt: str) -> dict:
         r = subprocess.run([KERNC, "prove", path], capture_output=True,
                            text=True, timeout=180)
     except subprocess.TimeoutExpired:
-        return {"verdict": "timeout", "e": 0, "belnap": "N", "proof": None}
+        return {"verdict": "TIMEOUT", "verdict_code": "timeout", "e": 0,
+                "belnap": "N", "proof": None, "counterexample": None,
+                "evidence": None}
     out = r.stdout + r.stderr
-    res = {"rc": r.returncode, "e": 0, "verdict": "НЕ доказано",
-           "proof": None, "belnap": "N", "counterexample": None}
+    res = {"rc": r.returncode, "e": 0, "verdict": "UNKNOWN",
+           "verdict_code": "unknown", "proof": None, "belnap": "N",
+           "counterexample": None, "evidence": None}
     for line in out.splitlines():
         s = line.strip()
         if s.startswith("e ") and ":" in s:
@@ -269,11 +293,12 @@ def run_prove(smt: str) -> dict:
                 res["e"] = int(s.split(":", 1)[1].strip())
             except ValueError:
                 pass
-        elif s.startswith("ВЕРДИКТ"):
-            res["verdict"] = s.split(":", 1)[1].strip()
+        elif s.startswith(("ВЕРДИКТ", "VERDICT")):
+            # ЦИТАТА ядра: остаётся в evidence как есть (перевод цитаты = ложь).
+            res["evidence"] = s.split(":", 1)[1].strip()
         elif "PROOF VERIFIED" in s:
             res["proof"] = s
-        elif "[КОНТРПРИМЕР]" in s:
+        elif "[КОНТРПРИМЕР]" in s or "[COUNTEREXAMPLE]" in s:
             # Конкретные значения, сломавшие контракт (модель Z3).
             res["counterexample"] = s.split("]", 1)[1].strip()
         elif "KERN-EQ2" in s:
@@ -282,6 +307,27 @@ def run_prove(smt: str) -> dict:
                 res["belnap"] = sym
     if res["e"] == 1:
         res["belnap"] = "T"
+    # МАШИННЫЙ КОД — из ASCII-канала, без зависимости от языка.
+    if res["e"] == 1:
+        res["verdict_code"] = "proven"
+    elif res["belnap"] == "F":
+        res["verdict_code"] = "refuted"
+    elif res["belnap"] == "B":
+        res["verdict_code"] = "conflict"
+    elif res["belnap"] == "N":
+        res["verdict_code"] = "unknown"
+    if res["rc"] not in (0, 1) and res["verdict_code"] == "unknown":
+        res["verdict_code"] = "error"
+    # ЛОКАЛИЗОВАННЫЙ текст из кода: в EN-режиме русская фраза ядра НЕ печатается
+    # как вердикт (она остаётся в `evidence` — цитатой).
+    res["verdict"] = {
+        "proven": kern_lang.t("ДОКАЗАНО", "PROVEN"),
+        "refuted": kern_lang.t("ОПРОВЕРГНУТО", "REFUTED"),
+        "conflict": kern_lang.t("КОНФЛИКТ (T и F)", "CONFLICT (T and F)"),
+        "unknown": kern_lang.t("НЕ РЕШЕНО", "UNKNOWN"),
+        "timeout": kern_lang.t("ТАЙМАУТ", "TIMEOUT"),
+        "error": kern_lang.t("ОШИБКА ИНСТРУМЕНТА", "TOOL ERROR"),
+    }.get(res["verdict_code"], res["verdict"])
     return res
 
 
@@ -293,7 +339,8 @@ def run_python_contracts(src: str) -> str:
     """
     tool = ROOT / "tools" / "kern_contracts.py"
     if not tool.exists():
-        return f"[!] не найден экстрактор контрактов: {tool}"
+        return kern_lang.t(f"[!] не найден экстрактор контрактов: {tool}",
+                   f"[!] contract extractor not found: {tool}")
     with tempfile.NamedTemporaryFile("w", suffix=".py", delete=False) as tf:
         tf.write(src)
         path = tf.name
@@ -306,14 +353,20 @@ def run_python_contracts(src: str) -> str:
     out = (r.stdout + r.stderr).strip()
     # Возвращаем структурный итог: строки вердиктов + контрпримеры.
     keep = []
+    # ДВУЯЗЫЧНЫЙ фильтр (Фаза 2): дочерний `kern_contracts.py` печатает на том
+    # языке, который задан `KERN_LANG` (сервер выставляет его детям через
+    # окружение). Поэтому маркеры принимаются в ОБЕИХ лексиках — иначе в EN-режиме
+    # отчёт внезапно оказался бы пустым.
+    line_markers = ("[PASS]", "[FAIL]", "[SKIP]", "[VACUOUS]", "[IMPURE]",
+                    "[КОНТРПРИМЕР]", "[COUNTEREXAMPLE]", "[RUNTIME CONFIRMED]",
+                    "ИТОГО:", "TOTAL:")
+    tail_markers = ("SKIP —", "SKIP -", "ДЕЛЕНИЕ НА НОЛЬ", "DIVISION BY ZERO",
+                    "ПЕРЕПОЛНЕНИЕ", "OVERFLOW", "RUNTIME НЕ подтвердил",
+                    "RUNTIME did NOT confirm")
     for line in out.splitlines():
         t = line.strip()
-        if (t.startswith("[PASS]") or t.startswith("[FAIL]") or t.startswith("[SKIP]")
-                or t.startswith("[VACUOUS]") or t.startswith("[IMPURE]")
-                or t.startswith("[КОНТРПРИМЕР]") or t.startswith("[RUNTIME CONFIRMED]")
-                or t.startswith("ИТОГО:")
-                or "SKIP —" in t or "ДЕЛЕНИЕ НА НОЛЬ" in t or "ПЕРЕПОЛНЕНИЕ" in t
-                or "RUNTIME НЕ подтвердил" in t):
+        if (t.startswith(line_markers)
+                or any(m in t for m in tail_markers)):
             keep.append(t)
     return "\n".join(keep) if keep else out
 
@@ -324,7 +377,8 @@ def run_diff_equiv(old_src: str, new_src: str) -> str:
     """
     tool = ROOT / "tools" / "kern_contracts.py"
     if not tool.exists():
-        return f"[!] не найден экстрактор контрактов: {tool}"
+        return kern_lang.t(f"[!] не найден экстрактор контрактов: {tool}",
+                   f"[!] contract extractor not found: {tool}")
     paths = []
     try:
         for src in (old_src, new_src):
@@ -386,14 +440,16 @@ def _call_tool_inner(name: str, args: dict) -> dict:
             if name == "kern_xray_code":
                 src = args.get("source", "")
                 if not src.strip():
-                    return text_result("нужен непустой 'source'", True)
+                    return text_result(kern_lang.t("нужен непустой 'source'",
+                                "a non-empty 'source' is required"), True)
                 f = Path(td) / (args.get("filename") or "x.py")
                 f.write_text(src, encoding="utf-8")
                 argv = [str(f), "--xray", str(f)]
             elif name == "kern_rlvr_reward":
                 src = args.get("source", "")
                 if not src.strip():
-                    return text_result("нужен непустой 'source'", True)
+                    return text_result(kern_lang.t("нужен непустой 'source'",
+                                "a non-empty 'source' is required"), True)
                 f = Path(td) / "candidate.py"
                 f.write_text(src, encoding="utf-8")
                 argv = ["--rlvr-reward", str(f)]
@@ -401,7 +457,8 @@ def _call_tool_inner(name: str, args: dict) -> dict:
                 act = args.get("action") or {}
                 pol = args.get("policy") or {}
                 if not isinstance(act, dict) or not isinstance(pol, dict):
-                    return text_result("нужны объекты 'action' и 'policy'", True)
+                    return text_result(kern_lang.t("нужны объекты 'action' и 'policy'",
+                                "'action' and 'policy' objects are required"), True)
                 af = Path(td) / "action.json"
                 pf = Path(td) / "policy.json"
                 af.write_text(json.dumps(act), encoding="utf-8")
@@ -410,22 +467,31 @@ def _call_tool_inner(name: str, args: dict) -> dict:
             r = subprocess.run([sys.executable, str(ex), *argv],
                                capture_output=True, text=True, timeout=300)
             out = ((r.stdout or "") + (r.stderr or "")).strip()
-            return text_result(out or "(пустой вывод)", r.returncode not in (0, 1))
+            return text_result(out or kern_lang.t("(пустой вывод)", "(empty output)"),
+                               r.returncode not in (0, 1))
 
     if name in ("kern_verify_smt", "kern_prove_with_checker"):
         smt = args.get("smt", "")
         if not smt.strip():
-            return text_result("нужен непустой параметр 'smt'", True)
+            return text_result(kern_lang.t("нужен непустой параметр 'smt'",
+                                "a non-empty 'smt' parameter is required"), True)
         r = run_prove(smt)
         if "error" in r:
             return text_result(r["error"], True)
-        lines = [f"вердикт : {r['verdict']}",
-                 f"e       : {r['e']}",
-                 f"Белнап  : {r['belnap']}"]
+        # `verdict_code` — ПЕРВАЯ машиночитаемая строка: клиент не должен
+        # зависеть от языка (`verdict` локализован, `evidence` — цитата ядра).
+        lines = [f"verdict_code: {r['verdict_code']}",
+                 f"{kern_lang.t('вердикт', 'verdict')} : {r['verdict']}",
+                 f"e           : {r['e']}",
+                 f"{kern_lang.t('Белнап', 'Belnap')}    : {r['belnap']}"]
+        if r.get("evidence"):
+            lines.append(f"evidence    : {r['evidence']}")
         if r["proof"]:
-            lines.append(f"вывод   : {r['proof']}")
+            lines.append(f"{kern_lang.t('вывод', 'proof')}     : {r['proof']}")
         elif name == "kern_prove_with_checker":
-            lines.append("пруф-чекер: сводка недоступна (вывод не получен)")
+            lines.append(kern_lang.t(
+                "пруф-чекер: сводка недоступна (вывод не получен)",
+                "proof checker: summary unavailable (no derivation received)"))
         # КОНТРПРИМЕР: при опровергнутом контракте агент получает КОНКРЕТНЫЕ
         # значения входов — их можно сразу подать модели для исправления.
         if r.get("counterexample"):
@@ -435,20 +501,23 @@ def _call_tool_inner(name: str, args: dict) -> dict:
     if name == "kern_verify_python":
         src = args.get("python_source", "")
         if not src.strip():
-            return text_result("нужен непустой параметр 'python_source'", True)
+            return text_result(kern_lang.t("нужен непустой параметр 'python_source'",
+                                "a non-empty 'python_source' parameter is required"), True)
         return text_result(run_python_contracts(src))
 
     if name == "kern_check_equivalence":
         old_src = args.get("old_source", "")
         new_src = args.get("new_source", "")
         if not old_src.strip() or not new_src.strip():
-            return text_result("нужны непустые 'old_source' и 'new_source'", True)
+            return text_result(kern_lang.t("нужны непустые 'old_source' и 'new_source'",
+                                "non-empty 'old_source' and 'new_source' are required"), True)
         return text_result(run_diff_equiv(old_src, new_src))
 
     if name == "kern_guard":
         src = args.get("source", "")
         if not src.strip():
-            return text_result("нужен непустой 'source'", True)
+            return text_result(kern_lang.t("нужен непустой 'source'",
+                                "a non-empty 'source' is required"), True)
         # Переиспользуем ЗАПЕЧАТАННЫЕ контуры: `xray_none` (решётка мини-CFG)
         # и `live_replay` (край из контрпримера + три замка подлинности).
         if str(ROOT / "tools") not in sys.path:
@@ -460,24 +529,31 @@ def _call_tool_inner(name: str, args: dict) -> dict:
             f.write_text(src, encoding="utf-8")
             rows = LR.run_all(LR.scan(str(f)))
         conf = [r for r in rows if r["verdict"] == "CONFIRMED"]
-        lines = [f"[GUARD] находок {len(rows)} | CONFIRMED {len(conf)}"]
+        lines = [kern_lang.t(f"[GUARD] находок {len(rows)} | CONFIRMED {len(conf)}",
+                             f"[GUARD] findings {len(rows)} | CONFIRMED {len(conf)}")]
         for r in conf:
-            lines.append(f"[CONFIRMED] строка {r['line']}: {r['fn']} -> {r['want']} "
-                         f"({r['detail']})")
+            lines.append(kern_lang.t(
+                f"[CONFIRMED] строка {r['line']}: {r['fn']} -> {r['want']} ({r['detail']})",
+                f"[CONFIRMED] line {r['line']}: {r['fn']} -> {r['want']} ({r['detail']})"))
         for r in rows:
             if r["verdict"] == "CONFIRMED":
                 continue
             ce = ", ".join(f"{k} = {v}" for k, v in (r.get("model") or {}).items())
-            lines.append(f"[НЕ ПОДТВЕРЖДЕНО] строка {r['line']}: {r['fn']} -> "
-                         f"{r['verdict']}" + (f"; контрпример Z3: {ce}" if ce else ""))
+            lines.append(kern_lang.t(
+                f"[НЕ ПОДТВЕРЖДЕНО] строка {r['line']}: {r['fn']} -> {r['verdict']}"
+                + (f"; контрпример Z3: {ce}" if ce else ""),
+                f"[NOT CONFIRMED] line {r['line']}: {r['fn']} -> {r['verdict']}"
+                + (f"; Z3 counterexample: {ce}" if ce else "")))
         if not rows:
-            lines.append("[CLEAN] путей падения не найдено")
+            lines.append(kern_lang.t("[CLEAN] путей падения не найдено",
+                                     "[CLEAN] no crash paths found"))
         return text_result(chr(10).join(lines))
 
     if name == "kern_verify_multi_belnap":
         contracts = args.get("contracts") or []
         if not isinstance(contracts, list) or not contracts:
-            return text_result("нужен непустой список 'contracts'", True)
+            return text_result(kern_lang.t("нужен непустой список 'contracts'",
+                                "a non-empty 'contracts' list is required"), True)
         p = n = 0
         rows = []
         for i, c in enumerate(contracts):
@@ -491,12 +567,20 @@ def _call_tool_inner(name: str, args: dict) -> dict:
                 n = 1
         # JOIN_K: (p, n) -> T / F / B / N. Конфликт НЕ схлопывается.
         state = _belnap_state(p, n)
-        head = f"Белнап (JOIN_K): {state}   p={p} n={n}"
-        extra = ("  ВНИМАНИЕ: T и F вместе = КОНФЛИКТ (B); "
-                 "доказательство НЕ выдаётся") if state == "B" else ""
+        code = {"T": "proven", "F": "refuted", "B": "conflict",
+                "N": "unknown"}.get(state, "unknown")
+        head = kern_lang.t(
+            f"verdict_code: {code}\nБелнап (JOIN_K): {state}   p={p} n={n}",
+            f"verdict_code: {code}\nBelnap (JOIN_K): {state}   p={p} n={n}")
+        extra = kern_lang.t(
+            "  ВНИМАНИЕ: T и F вместе = КОНФЛИКТ (B); доказательство НЕ выдаётся"
+            if state == "B" else "",
+            "  WARNING: T and F together = CONFLICT (B); no proof is issued"
+            if state == "B" else "")
         return text_result("\n".join([head] + rows + ([extra] if extra else [])))
 
-    return text_result(f"неизвестный инструмент: {name}", True)
+    return text_result(kern_lang.t(f"неизвестный инструмент: {name}",
+                                    f"unknown tool: {name}"), True)
 
 
 def handle(msg: dict):
