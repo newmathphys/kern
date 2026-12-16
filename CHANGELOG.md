@@ -24,6 +24,32 @@ Every number below is produced by a command in the repository — see
 
 ## [Unreleased]
 
+## [2.9.1] — MCP-сервер ставится из архива
+
+- **`kerna mcp`: MCP-сервер запускается ПРЯМО ИЗ РАСПАКОВАННОГО РЕЛИЗА.** До этого
+  `server.json.entrypoint` = `python3 examples/kern_mcp_server.py`, то есть клиенту
+  нужен был клон репозитория и системный Python; в `kerna-dist` v2.8.3 MCP не
+  упоминался вовсе (0 упоминаний в `README-RUN.txt`). Замер в стерильном окружении
+  (`env -i PATH=/nonexistent ./kerna mcp`): `tools/list` = 9, `kern_verify_smt` =
+  `verdict_code: proven`, `kern_verify_python` = `[FAIL] … CONTRACT VIOLATED`,
+  stdout — только протокол. Приёмка на скачанном ассете
+  `kerna-dist-v2.9.1.tar.gz` (27 329 154 Б) — то же самое.
+- **MCP отвечает по-английски по умолчанию + машинный `verdict_code`**
+  (`proven|refuted|conflict|unknown|timeout|error`) из ASCII-каналов `KERN-EQ2`/`e`;
+  `evidence` — дословная цитата ядра. CLI остаётся русским (`--lang en` /
+  `KERN_LANG=en` — опция): 606 тестов и 228 якорей can-fail на русских маркерах.
+- **Три дефекта закрыты до тега.** (1) `--anti-cheat` на не-Python файле падал сырым
+  `SyntaxError` из `ast.parse` -> названный отказ rc=2; (2) `kerna-check` R3 держал
+  магический baseline «5 находок» при фактических 36, а R7 противоречил контракту
+  `--delta` (#513/#518) — оба исправлены (паритет `packaged == dev`; проверка
+  названности отказа и `rc=2` у `--block-on-diverged`), и сама цель-сирота подключена
+  в полный контур; (3) `SERVER_INFO.version` = «2.5.1» -> версия читается из
+  `server.json`, а `version_check.sh` получил 16-ю поверхность `serverInfo`.
+- **Каталоги MCP**: `server.json`, `.well-known/mcp.json`, `glama.json` объявляют
+  архивный запуск и блок `install` (asset/url/unpack/run/doctor); `smithery.yaml` —
+  `runtime: binary` с `kern_dir`; клиентский `mcp.json` несёт `kern` (архив) и
+  `kern-dev` (клон). Комплект текстов для сабмита — `docs/MCP_CATALOGS.md`.
+
 ## [2.9.0] — DAG-пруф-чекер стал дефолтом
 
 - **`check-proof` по умолчанию проверяет доказательство на NodeId (Hash-Consing), без
