@@ -1,15 +1,15 @@
 {
  "schema": "kern.contract/1",
- "generated_at": "2026-12-17T07:14:22Z",
+ "generated_at": "2026-12-17T07:16:31Z",
  "generator": "tools/gen_contract.py",
  "sources": [
   {
    "path": "docs/facts.json",
-   "sha256": "5b059ea875e269f03dd16cd99555545e846b465db5b991aaaae879d7bca9e115"
+   "sha256": "3c017b84de211edef0b0543d68732cb73ac364034dad169016d9c649223e1b88"
   },
   {
    "path": "docs/CAPABILITY_STATUS.md",
-   "sha256": "e1cecb35115cdf0a184a89c69aaa2af477f1f5d3ef835fb3f19d8c0831118661"
+   "sha256": "2a0c27c96adfa09e059faeb1fac88fe47fc56dcc39dca571741e37859d43882f"
   },
   {
    "path": "formal/certification/KNOWN_LIMITATIONS.md",
@@ -44,7 +44,7 @@
  },
  "facts": {
   "version": "v2.9.1",
-  "core_tests": 631,
+  "core_tests": 636,
   "next_tests": 53,
   "catalog": 667,
   "check_targets": 230,
@@ -56,7 +56,7 @@
   "build_targets": 14,
   "cross_arch_passed": 443,
   "cross_arch_skipped": 8,
-  "anchors": 228,
+  "anchors": 230,
   "max_defect": 688,
   "lean_theorems": 147,
   "quixbugs": {
@@ -194,11 +194,11 @@
   },
   {
    "file": "core_tests.log",
-   "bytes": 84103
+   "bytes": 84721
   },
   {
    "file": "core_tests_relsafe.log",
-   "bytes": 84126
+   "bytes": 84744
   },
   {
    "file": "cross_arch.log",

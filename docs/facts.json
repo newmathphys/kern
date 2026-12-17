@@ -1,6 +1,6 @@
 {
  "version": "v2.9.1",
- "core_tests": 631,
+ "core_tests": 636,
  "next_tests": 53,
  "catalog": 667,
  "check_targets": 230,
@@ -12,7 +12,7 @@
  "build_targets": 14,
  "cross_arch_passed": 443,
  "cross_arch_skipped": 8,
- "anchors": 228,
+ "anchors": 230,
  "max_defect": 688,
  "lean_theorems": 147,
  "quixbugs": {

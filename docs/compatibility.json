@@ -1,6 +1,6 @@
 {
  "schema": "kern.compatibility/1",
- "generated_at": "2026-12-17T07:14:22Z",
+ "generated_at": "2026-12-17T07:16:30Z",
  "generator": "tools/env_snapshot.py",
  "have": {
   "z3": true,
@@ -47,7 +47,7 @@
  },
  "facts_measured_here": {
   "version": "v2.9.1",
-  "core_tests": 631,
+  "core_tests": 636,
   "check_targets": 230,
   "canfail_cases": 277,
   "registry_targets": 321

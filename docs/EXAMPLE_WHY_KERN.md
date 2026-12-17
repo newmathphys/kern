@@ -145,12 +145,12 @@ subset. It is a **scalpel plus a turnstile**:
 
 | Fact | Value |
 |:--|:--|
-| Core tests | <!-- fact:core_tests -->631 |
+| Core tests | <!-- fact:core_tests -->636 |
 | Next tests | <!-- fact:next_tests -->53 |
 | Test catalog | <!-- fact:catalog -->667 |
 | CHECK targets | <!-- fact:check_targets -->230 |
 | can-fail cases | <!-- fact:canfail_cases -->277 |
-| Literal anchors | <!-- fact:anchors -->228 |
+| Literal anchors | <!-- fact:anchors -->230 |
 | Registry targets | <!-- fact:registry_targets -->321 |
 | Lean theorems | <!-- fact:lean_theorems -->147 |
 | QuixBugs (SMT) | <!-- fact:quixbugs.smt -->6 |
