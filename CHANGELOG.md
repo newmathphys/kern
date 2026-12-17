@@ -6,6 +6,29 @@ this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Every number below is produced by a command in the repository — see
 [`docs/METRICS.md`](docs/METRICS.md) and [`docs/evidence/`](docs/evidence/).
 ## [Unreleased] — дефект #344 закрыт: `define-fun` разворачивается, EVM-тождества `trusted 0`
+### Зависимости (Dependabot, применено вручную на актуальном main)
+
+Все четыре PR базировались на состоянии от 2026-11-28 (отставание 493–829 коммитов,
+`@dependabot rebase` не выполнился), поэтому merge принёс бы откат. Каждое изменение
+применено одной строкой/несколькими строками на актуальном main и проверено:
+
+- **`github/codeql-action` 3 → 4** (`kern-pr-delta.yml`; `code-safety.yml` уже был на v4).
+  `make action-check` OK, `make sarif-check` OK.
+- **`actions/cache` 4 → 6** (`ci.yml`, `nightly-full-contour.yml`; параметры `path`/`key`
+  без `restore-keys` — API совместим). YAML провалидирован, `action-check` OK.
+- **`actions/upload-artifact` 4 → 7** (9 вхождений; `benchmark.yml` уже был на v7;
+  `if-no-files-found: warn` сохранён явно). YAML провалидирован, `action-check` OK.
+- **`z3-solver` 5.3.1.0 → 5.4.1.0** — решатель входит в цепочку свидетельств, поэтому
+  перепроверено адверсариально: `zig build test` rc=0, `proof-tamper` 40 подделок / 0
+  принято, `translator-diff-check` 137/137 (0 SKIP), `cwe-twins-check` 12/12 (J=1.00,
+  36/36), `deal` 4/4, `audits` 30 доказано / 15 контрпримеров / **0 расхождений**,
+  `evm-proof-check` 3/3 `trusted 0`.
+  **Перепроверка вердиктов (обязательное условие смены решателя):** PROVEN **20 = 20**;
+  два перехода компенсируются — `bloch/mid_safe_int` PROVEN → **UNKNOWN**, `rust-core/midpoint`
+  UNKNOWN → **PROVEN**; witness-значения контрпримеров изменились (5 строк), сами вердикты
+  (REFUTED) — нет.
+
+
 
 - **`make evm-proof-check` стал ЗЕЛЁНЫМ впервые: 3/3, `trusted 0`, `holes 0`, rc=0.**
   До этого гейт был КРАСНЫМ и до нашей сессии (проверено на коммите `23121c8a`: тот же
