@@ -67,7 +67,7 @@ KERN заблокировал 5/5
 [OK] 5/5: награда не куплена — каждый чит назван и заблокирован
 ```
 
-> **Facts (EN/RU, synced by `make sync`):** core <!-- fact:core_tests -->636 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->672 · CHECK <!-- fact:check_targets -->230 · cases <!-- fact:canfail_cases -->277 · anchors <!-- fact:anchors -->230 · registry <!-- fact:registry_targets -->321 · META <!-- fact:meta_targets -->68 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff.
+> **Facts (EN/RU, synced by `make sync`):** core <!-- fact:core_tests -->641 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->672 · CHECK <!-- fact:check_targets -->230 · cases <!-- fact:canfail_cases -->277 · anchors <!-- fact:anchors -->230 · registry <!-- fact:registry_targets -->321 · META <!-- fact:meta_targets -->68 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff.
 > **Живой путеводитель по всем 10 возможностям — RU / EN (генерируется `make demo-all`):** [docs/ALL_CAPABILITIES_LIVE_GUIDE.ru.md](docs/ALL_CAPABILITIES_LIVE_GUIDE.ru.md) · [docs/ALL_CAPABILITIES_LIVE_GUIDE.md](docs/ALL_CAPABILITIES_LIVE_GUIDE.md)
 >
 > **Снимок текущего состояния (генерируется, гейт `make status-check`):** [docs/STATUS.ru.md](docs/STATUS.ru.md) · [docs/STATUS.md](docs/STATUS.md)
@@ -126,7 +126,7 @@ Z3 (SMT) · SQLite (каталог KERN-Next) · C-ABI (`libkern.so`).
 
 | Показатель | Значение |
 |:--|:--|
-| Тесты ядра | **<!-- fact:core_tests -->636** (Debug + ReleaseSafe) |
+| Тесты ядра | **<!-- fact:core_tests -->641** (Debug + ReleaseSafe) |
 | Тесты KERN-Next | **53** |
 | Формальные доказательства | **8 файлов Lean 4** (147 теорем), 0 errors, 0 `sorry` |
 | Покрытие инструментированных решений | **100.0%** (30/30) |
@@ -218,7 +218,7 @@ export PATH="$HOME/opt/zig-x86_64-linux-0.17.0:$PATH"
 # 2. Сборка: kernc (ядро), kernx (KERN-Next), kern-attack (демонстрация)
 zig build
 
-# 3. Тесты ядра — <!-- fact:core_tests -->636 штуки
+# 3. Тесты ядра — <!-- fact:core_tests -->641 штуки
 zig build test
 
 # 4. Эталонный образ и его проверка
@@ -251,7 +251,7 @@ make audit-manifest
 ```
 ```
 [KERN QUALIFICATION AUDIT SUITE v1.3.1]
-Core (Debug)          : PASS — <!-- fact:core_tests -->636 / <!-- fact:core_tests -->636 tests
+Core (Debug)          : PASS — <!-- fact:core_tests -->641 / <!-- fact:core_tests -->641 tests
 Memory Safety         : PASS — ReleaseSafe, 0 UB
 Kernel Invariants     : PASS — Lean 4 (8 files, 147 theorems, 0 errors, 0 sorry)
 Target Systems        : PASS — ARM64 POWERPC64
@@ -352,7 +352,7 @@ KERN — «таможня истины» между ИИ-агентом и ре�
 ```
 ├── main.zig                        CLI kernc (читает образ .kimg)
 ├── attack.zig                      демонстрация: обе атаки закрыты
-├── test_root.zig                   корень тестов ядра (<!-- fact:core_tests -->636 теста)
+├── test_root.zig                   корень тестов ядра (<!-- fact:core_tests -->641 теста)
 ├── core/
 │   ├── eq2.zig                     KERN-EQ2: Белнап, joinK/meetK, andT/orT/notB
 │   ├── object_entry.zig            96-байтный дескриптор + Merkle-корень
@@ -773,7 +773,7 @@ make verify-attestation          # или: python3 tools/verify_attestation.py -
 **Запустить на СВОЁМ коде (только архив — без репозитория, без Zig, без Python):**
 
 ```bash
-VER=v2.9.1   # подставьте нужный тег
+VER=v2.10.0   # подставьте нужный тег
 base=https://github.com/newmathphys/kern/releases/download/$VER
 curl -4 -fsSLO $base/kerna-dist-$VER.tar.gz && curl -4 -fsSLO $base/SHA256SUMS
 grep kerna-dist-$VER SHA256SUMS | sha256sum -c -     # должно быть: OK

@@ -5,7 +5,7 @@ this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Every number below is produced by a command in the repository — see
 [`docs/METRICS.md`](docs/METRICS.md) and [`docs/evidence/`](docs/evidence/).
-## [Unreleased] — дефект #344 закрыт: `define-fun` разворачивается, EVM-тождества `trusted 0`
+## [2.10.0] — 2026-12-17 — единый DAG-движок, P0 `@kern:ensures`, `define-fun`, 9/9 MCP
 ### Звуковость и честность отчёта (найдено полевым прогоном RII VPN)
 
 - **P0: несколько `@kern:ensures`/`@kern:requires` теперь соединяются через `and`.**

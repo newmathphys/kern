@@ -5,7 +5,7 @@
 # Конфигурация авто-запуска для каталога Smithery.ai (smithery.yaml).
 # Читается краулером Smithery; инструменты и схемы берутся из `server.json`
 # (сгенерирован из examples/kern_mcp_server.py: tools/list).
-version: "2.9.1"
+version: "2.10.0"
 name: kern
 displayName: "KERN — zero-trust verification gateway"
 description: >-
@@ -16,7 +16,7 @@ description: >-
 repository: "https://github.com/newmathphys/kern"
 homepage: "https://newmathphys.github.io/kern/"
 license: "AGPL-3.0-or-later"
-# АППЛАЕНС, А НЕ pip-ПАКЕТ (v2.9.1): в распакованном архиве уже лежат `kerna`
+# АППЛАЕНС, А НЕ pip-ПАКЕТ (v2.10.0): в распакованном архиве уже лежат `kerna`
 # (onefile со своим Python), `zig-out/bin/kernc` и `.venv/bin/z3`. Поэтому тип
 # рантайма — `binary`, а команда указывает на бинарь в каталоге распаковки.
 runtime: binary
@@ -28,7 +28,7 @@ startCommand:
       kern_dir:
         type: string
         description: >-
-          Absolute path to the unpacked kerna-dist-v2.9.1 directory (the one
+          Absolute path to the unpacked kerna-dist-v2.10.0 directory (the one
           that contains `kerna`, `zig-out/bin/kernc` and `.venv/bin/z3`).
     additionalProperties: false
   commandFunction: |-

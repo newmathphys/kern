@@ -169,7 +169,7 @@ Rule for tomorrow: no new languages/theories and no «improvements» before T1�
 
 ## Checkable facts (verified by `make docs-parity`)
 
-- core tests <!-- fact:core_tests -->636
+- core tests <!-- fact:core_tests -->641
 - next tests <!-- fact:next_tests -->53
 - catalog <!-- fact:catalog -->672
 - CHECK targets <!-- fact:check_targets -->230

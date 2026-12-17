@@ -1,6 +1,6 @@
 {
- "version": "v2.9.1",
- "core_tests": 636,
+ "version": "v2.10.0",
+ "core_tests": 641,
  "next_tests": 53,
  "catalog": 672,
  "check_targets": 230,

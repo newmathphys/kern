@@ -1,15 +1,15 @@
 {
  "schema": "kern.contract/1",
- "generated_at": "2026-12-17T13:07:40Z",
+ "generated_at": "2026-12-17T14:30:43Z",
  "generator": "tools/gen_contract.py",
  "sources": [
   {
    "path": "docs/facts.json",
-   "sha256": "7b60fa5e09416032cbf784d70b9667bf53f92a21ce6dae143f7575e113d75906"
+   "sha256": "c7e432fba9be5a81c4a1e4e91eaf6689fb5e00ff30ac1d0b6e106c3d33828836"
   },
   {
    "path": "docs/CAPABILITY_STATUS.md",
-   "sha256": "a209c619617845c9117db2e95e12a2ddb6a6a6fa3024687e406e09287fc5834a"
+   "sha256": "d90233a92d0de39d368bc2bcbbbe919facaa05b078a4889a7accef332a550501"
   },
   {
    "path": "formal/certification/KNOWN_LIMITATIONS.md",
@@ -43,8 +43,8 @@
   }
  },
  "facts": {
-  "version": "v2.9.1",
-  "core_tests": 636,
+  "version": "v2.10.0",
+  "core_tests": 641,
   "next_tests": 53,
   "catalog": 672,
   "check_targets": 230,
@@ -194,11 +194,11 @@
   },
   {
    "file": "core_tests.log",
-   "bytes": 84721
+   "bytes": 85394
   },
   {
    "file": "core_tests_relsafe.log",
-   "bytes": 84744
+   "bytes": 85417
   },
   {
    "file": "cross_arch.log",

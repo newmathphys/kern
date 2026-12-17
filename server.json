@@ -3,7 +3,7 @@
   "name": "io.github.newmathphys/kern",
   "title": "KERN — zero-trust verification gateway",
   "description": "Zero-trust verification gateway: Z3 + a native Zig proof-DAG checker (trusted steps 0), Belnap B4 logic, Lean 4 soundness theorems, and zero-annotation X-ray for Python, Zig, C, Rust and TS/JS (Go files are parsed but yield no obligations — reported as an explicit SKIP).",
-  "version": "2.9.1",
+  "version": "2.10.0",
   "license": "AGPL-3.0-or-later",
   "repository": {
     "url": "https://github.com/newmathphys/kern",
@@ -33,9 +33,9 @@
   },
   "install": {
     "kind": "release-archive",
-    "asset": "kerna-dist-v2.9.1.tar.gz",
-    "url": "https://github.com/newmathphys/kern/releases/download/v2.9.1/kerna-dist-v2.9.1.tar.gz",
-    "unpack": "tar -xzf kerna-dist-v2.9.1.tar.gz && cd kerna-dist-v2.9.1",
+    "asset": "kerna-dist-v2.10.0.tar.gz",
+    "url": "https://github.com/newmathphys/kern/releases/download/v2.10.0/kerna-dist-v2.10.0.tar.gz",
+    "unpack": "tar -xzf kerna-dist-v2.10.0.tar.gz && cd kerna-dist-v2.10.0",
     "run": {
       "command": "./kerna",
       "args": [
@@ -54,7 +54,7 @@
   },
   "serverInfo": {
     "name": "kern",
-    "version": "2.9.1"
+    "version": "2.10.0"
   },
   "tools": [
     {
