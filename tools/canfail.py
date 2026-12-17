@@ -4850,7 +4850,7 @@ def case_metrics_guard():
     # переписывает это число (каталог вырос до 464) — кейс падал с
     # AssertionError ещё до диверсии. Ищем число шаблоном, а не литералом.
     import re as _re
-    pattern = _re.compile(r"\*\*\d+ объявлений\*\*")
+    pattern = _re.compile(r"\*\*\d+ объявлени[йя]\*\*")
     bad, n = pattern.subn("**999 объявлений**", s, count=1)
     assert n == 1 and bad != s, "якорь каталога в PROJECT.md не найден — кейс не сломает гейт"
     write_atomic(p, bad.encode())
