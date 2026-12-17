@@ -405,3 +405,315 @@ pub fn vmHwmKb() usize {
     }
     return 0;
 }
+
+// ===========================================================================
+//  РАЗВОРАЧИВАНИЕ `define-fun` (дефект #344)
+// ===========================================================================
+// ЗАЧЕМ. Z3 подставляет ТЕЛО определения прямо в вывод: шаг `(asserted $x)`
+// несёт уже раскрытую формулу, а в SMT-тексте ассерция записана вызовом
+// `(evm_sdiv (- 7) 2)`. Без разворачивания `asserted`-шаг НЕ сопоставляется с
+// ассерцией, посылка остаётся «непривязанной», и ВЕРНЫЙ вывод отвергается.
+// ИЗМЕРЕНО (`make evm-proof-check`): `EVM DIV(a, 0) = 0` — вывод Z3 верный,
+// а вердикт «посылки не привязаны к контракту» на ОБОИХ движках.
+//
+// ЗВУЧНОСТЬ. Разворачивается ТОЛЬКО `define-fun` (чистое определение: замена
+// вызова телом — тождество по семантике SMT-LIB), только при СОВПАДЕНИИ
+// арности и только на ограниченную глубину. Не хватило глубины/арности —
+// вызов остаётся как был (консервативно, без «примерно похоже»).
+
+/// Одно определение: имя, имена параметров, тело (срез исходного текста).
+pub const DefFun = struct {
+    name: []const u8,
+    params: []const []const u8,
+    body: []const u8,
+};
+
+fn isDelim(c: u8) bool {
+    return c == ' ' or c == '\t' or c == '\n' or c == '\r' or c == '(' or c == ')' or c == ';';
+}
+
+/// Индекс парной `)` для `(` в позиции `open` (с учётом строк и `;`-комментариев).
+fn matchParen(s: []const u8, open: usize) ?usize {
+    var d: i32 = 0;
+    var i = open;
+    while (i < s.len) : (i += 1) {
+        const c = s[i];
+        if (c == ';') {
+            while (i < s.len and s[i] != '\n') i += 1;
+            continue;
+        }
+        if (c == '"') {
+            i += 1;
+            while (i < s.len) {
+                if (s[i] == '\\') {
+                    i += 2;
+                    continue;
+                }
+                if (s[i] == '"') break;
+                i += 1;
+            }
+            continue;
+        }
+        if (c == '(') {
+            d += 1;
+        } else if (c == ')') {
+            d -= 1;
+            if (d == 0) return i;
+        }
+    }
+    return null;
+}
+
+
+
+/// Собрать все `(define-fun ...)` из текста формулы.
+pub fn collectDefFuns(alloc: std.mem.Allocator, smt: []const u8) !std.StringHashMap(DefFun) {
+    var map = std.StringHashMap(DefFun).init(alloc);
+    var i: usize = 0;
+    while (std.mem.indexOfPos(u8, smt, i, "(define-fun")) |dpos| {
+        var p = dpos + "(define-fun".len;
+        i = dpos + 1;
+        while (p < smt.len and std.ascii.isWhitespace(smt[p])) p += 1;
+        const nstart = p;
+        while (p < smt.len and !isDelim(smt[p])) p += 1;
+        if (p == nstart) continue;
+        const name = smt[nstart..p];
+        while (p < smt.len and std.ascii.isWhitespace(smt[p])) p += 1;
+        if (p >= smt.len or smt[p] != '(') continue;
+        const par_end = matchParen(smt, p) orelse continue;
+        var params = std.array_list.Managed([]const u8).init(alloc);
+        var q = p + 1;
+        while (q < par_end) {
+            if (smt[q] == '(') {
+                var r = q + 1;
+                while (r < par_end and std.ascii.isWhitespace(smt[r])) r += 1;
+                const s0 = r;
+                while (r < par_end and !isDelim(smt[r])) r += 1;
+                if (r > s0) try params.append(smt[s0..r]);
+                q = (matchParen(smt, q) orelse par_end) + 1;
+                continue;
+            }
+            q += 1;
+        }
+        var k = par_end + 1;
+        while (k < smt.len and std.ascii.isWhitespace(smt[k])) k += 1;
+        if (k < smt.len and smt[k] == '(') {
+            k = (matchParen(smt, k) orelse break) + 1;
+        } else {
+            while (k < smt.len and !isDelim(smt[k])) k += 1;
+        }
+        while (k < smt.len and std.ascii.isWhitespace(smt[k])) k += 1;
+        if (k >= smt.len or smt[k] != '(') {
+            params.deinit();
+            continue;
+        }
+        const body_end = matchParen(smt, k) orelse {
+            params.deinit();
+            break;
+        };
+        const own = try alloc.dupe([]const u8, params.items);
+        params.deinit();
+        try map.put(name, .{ .name = name, .params = own, .body = smt[k .. body_end + 1] });
+        i = body_end + 1;
+    }
+    return map;
+}
+
+fn sep(out: *std.array_list.Managed(u8)) !void {
+    if (out.items.len != 0) {
+        const last = out.items[out.items.len - 1];
+        if (last != '(' and last != ' ' and last != '\n') try out.append(' ');
+    }
+}
+
+/// Развернуть применения `define-fun` в одном S-выражении и записать результат
+/// в `out`. `depth` ограничивает вложенность раскрытий (защита от рекурсивных
+/// определений): исчерпали — вызовы остаются нераскрытыми.
+pub fn expandDefFuns(
+    alloc: std.mem.Allocator,
+    text: []const u8,
+    defs: *const std.StringHashMap(DefFun),
+    out: *std.array_list.Managed(u8),
+    depth: u8,
+) anyerror!void {
+    var i: usize = 0;
+    while (i < text.len) {
+        const c = text[i];
+        if (c == ' ' or c == '\t' or c == '\n' or c == '\r') {
+            i += 1;
+            continue;
+        }
+        if (c == ';') {
+            while (i < text.len and text[i] != '\n') i += 1;
+            continue;
+        }
+        if (c == '(') {
+            const end = matchParen(text, i) orelse {
+                try sep(out);
+                try out.appendSlice(text[i..]);
+                return;
+            };
+            const inner = text[i + 1 .. end];
+            var h: usize = 0;
+            while (h < inner.len and std.ascii.isWhitespace(inner[h])) h += 1;
+            const hs = h;
+            while (h < inner.len and !isDelim(inner[h])) h += 1;
+            const head = inner[hs..h];
+            if (depth != 0 and head.len != 0) {
+                if (defs.get(head)) |d| {
+                    if (try expandCall(alloc, inner[h..], d, defs, out, depth)) {
+                        i = end + 1;
+                        continue;
+                    }
+                }
+            }
+            try sep(out);
+            try out.append('(');
+            try expandDefFuns(alloc, inner, defs, out, depth);
+            try out.append(')');
+            i = end + 1;
+            continue;
+        }
+        try sep(out);
+        const s0 = i;
+        while (i < text.len and !isDelim(text[i])) i += 1;
+        try out.appendSlice(text[s0..i]);
+    }
+}
+
+/// Раскрыть ОДИН вызов: `rest` — аргументы после имени. `false` — арность не
+/// совпала (вызывающий оставляет список как есть).
+fn expandCall(
+    alloc: std.mem.Allocator,
+    rest: []const u8,
+    d: DefFun,
+    defs: *const std.StringHashMap(DefFun),
+    out: *std.array_list.Managed(u8),
+    depth: u8,
+) anyerror!bool {
+    var args = std.array_list.Managed([]const u8).init(alloc);
+    defer args.deinit();
+    var i: usize = 0;
+    while (i < rest.len) {
+        while (i < rest.len and std.ascii.isWhitespace(rest[i])) i += 1;
+        if (i >= rest.len) break;
+        if (rest[i] == '(') {
+            const e = matchParen(rest, i) orelse return false;
+            try args.append(rest[i .. e + 1]);
+            i = e + 1;
+        } else {
+            const s0 = i;
+            while (i < rest.len and !isDelim(rest[i])) i += 1;
+            try args.append(rest[s0..i]);
+        }
+    }
+    if (args.items.len != d.params.len) return false;
+    // Подстановка по ТОКЕНАМ тела: `a` не должно задевать `abc`.
+    try sep(out);
+    try out.append('(');
+    var tk = Tokenizer.init(d.body[1 .. d.body.len - 1]);
+    while (tk.next()) |t| {
+        switch (t) {
+            .open => try out.append('('),
+            .close => try out.append(')'),
+            .atom => |a| {
+                try sep(out);
+                var replaced = false;
+                for (d.params, 0..) |pn, k| {
+                    if (std.mem.eql(u8, pn, a)) {
+                        try expandDefFuns(alloc, args.items[k], defs, out, depth - 1);
+                        replaced = true;
+                        break;
+                    }
+                }
+                if (!replaced) try out.appendSlice(a);
+            },
+        }
+    }
+    try out.append(')');
+    return true;
+}
+
+// ===========================================================================
+//  ТЕСТЫ разворачивания `define-fun` (#344). Входят в `zig build test`.
+// ===========================================================================
+
+const test_smt =
+    \\ (define-fun evm_div ((x Int) (y Int)) Int (ite (= y 0) 0 (div x y)))
+    \\ (assert (not (= (evm_div (- 7) 2) (- 3))))
+;
+
+test "DEFS-1: collectDefFuns видит имя, параметры и арность" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    var defs = try collectDefFuns(arena.allocator(), test_smt);
+    defer defs.deinit();
+    try std.testing.expectEqual(@as(usize, 1), defs.count());
+    const d = defs.get("evm_div") orelse return error.TestUnexpectedResult;
+    try std.testing.expectEqual(@as(usize, 2), d.params.len);
+    try std.testing.expectEqualStrings("x", d.params[0]);
+    try std.testing.expectEqualStrings("y", d.params[1]);
+    // Тело начинается с `(` и кончается `)` — срез исходного текста.
+    try std.testing.expect(d.body[0] == '(' and d.body[d.body.len - 1] == ')');
+}
+
+test "DEFS-2: expandDefFuns подставляет аргументы ПО ТОКЕНАМ" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var defs = try collectDefFuns(a, test_smt);
+    defer defs.deinit();
+    var out = std.array_list.Managed(u8).init(a);
+    defer out.deinit();
+    try expandDefFuns(a, "(evm_div (- 7) 2)", &defs, &out, 8);
+    const s = out.items;
+    // Вызов раскрыт: имя определения исчезло, а `div` из тела появилось.
+    try std.testing.expect(std.mem.indexOf(u8, s, "evm_div") == null);
+    try std.testing.expect(std.mem.indexOf(u8, s, "(div") != null);
+    // Подстановка аргументов: `(= (- 7) 0)` вместо `(= y 0)`.
+    try std.testing.expect(std.mem.indexOf(u8, s, "(- 7)") != null);
+    try std.testing.expect(std.mem.indexOf(u8, s, "2") != null);
+}
+
+test "DEFS-3: арность не совпала -> вызов НЕ раскрывается (консервативно)" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var defs = try collectDefFuns(a, test_smt);
+    defer defs.deinit();
+    var out = std.array_list.Managed(u8).init(a);
+    defer out.deinit();
+    try expandDefFuns(a, "(evm_div 1)", &defs, &out, 8);
+    try std.testing.expect(std.mem.indexOf(u8, out.items, "evm_div") != null);
+}
+
+test "DEFS-4: depth=0 -> вызов НЕ раскрывается (защита от рекурсии)" {
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var defs = try collectDefFuns(a, test_smt);
+    defer defs.deinit();
+    var out = std.array_list.Managed(u8).init(a);
+    defer out.deinit();
+    try expandDefFuns(a, "(evm_div 1 2)", &defs, &out, 0);
+    try std.testing.expect(std.mem.indexOf(u8, out.items, "evm_div") != null);
+}
+
+test "DEFS-5: `(assert` остаётся `(assert` (пробел после скобки не вставляется)" {
+    // ИЗМЕРЕНО (первая версия шага 1f): сериализатор писал `( assert`, и сканер
+    // ассерций (`indexOfPos(\"(assert\")`) переставал их видеть — молча терялись
+    // посылки. Тест держит это поведение.
+    var arena = std.heap.ArenaAllocator.init(std.testing.allocator);
+    defer arena.deinit();
+    const a = arena.allocator();
+    var defs = try collectDefFuns(a, test_smt);
+    defer defs.deinit();
+    var out = std.array_list.Managed(u8).init(a);
+    defer out.deinit();
+    try expandDefFuns(a, test_smt, &defs, &out, 8);
+    try std.testing.expect(std.mem.indexOf(u8, out.items, "(assert") != null);
+    try std.testing.expect(std.mem.indexOf(u8, out.items, "( assert") == null);
+    // `define-fun` НЕ раскрывается на себе (это объявление, не вызов).
+    try std.testing.expect(std.mem.indexOf(u8, out.items, "define-fun") != null);
+}
+

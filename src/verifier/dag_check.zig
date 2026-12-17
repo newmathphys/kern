@@ -2349,6 +2349,23 @@ pub const DagCheck = struct {
             if (std.mem.eql(u8, nm, "+")) return std.math.add(i128, x, y) catch null;
             if (std.mem.eql(u8, nm, "-")) return std.math.sub(i128, x, y) catch null;
             if (std.mem.eql(u8, nm, "*")) return std.math.mul(i128, x, y) catch null;
+            // ШАГ 1f (EVM-тождества, дефект #344): `div`/`mod` НА КОНСТАНТАХ.
+            // ИЗМЕРЕНО (`make evm-proof-check`, `evm_sdiv_truncates_toward_zero`):
+            // Z3 сводит EVM-усечение к `(rewrite (= (div 7 2) 3))`; без этой
+            // ветки DAG оставлял такой шаг ДОВЕРЕННЫМ — `PROOF PARTIAL` там, где
+            // старый движок давал `trusted: 0` (регресс шага 1c, ловится гейтом).
+            // ЗВУЧНОСТЬ: семантика SMT-LIB — ЕВКЛИДОВА (остаток неотрицателен),
+            // а НЕ усечение к нулю: `(div (- 7) 2) = -4`, `(mod (- 7) 2) = 1`.
+            // Поэтому при b<0 частное = -floor(a/(-b)). Делитель 0 => null:
+            // в SMT-LIB он не определён, вычислять нечего — консервативный отказ.
+            if (std.mem.eql(u8, nm, "div") or std.mem.eql(u8, nm, "mod")) {
+                if (y == 0) return null;
+                const ny = std.math.negate(y) catch return null;
+                const q: i128 = if (y > 0) @divFloor(x, y) else -@divFloor(x, ny);
+                if (std.mem.eql(u8, nm, "div")) return q;
+                const prod = std.math.mul(i128, y, q) catch return null;
+                return std.math.sub(i128, x, prod) catch null;
+            }
         }
         return null;
     }
@@ -3187,7 +3204,103 @@ pub const DagCheck = struct {
         if (a == b) return true;
         if (self.constEqOne(a, b, true)) return true;
         if (self.constEqOne(a, b, false)) return true;
+        // ШАГ 1f (#344): `=` КОММУТАТИВНО. ИЗМЕРЕНО (`evm_sdiv_truncates_toward_zero`):
+        // Z3 выдаёт `asserted (not (= (- 3) <ite>))`, а ассерция после раскрытия
+        // `define-fun` — `(not (= <ite> (- 3)))`. Формулы ЭКВИВАЛЕНТНЫ, различается
+        // только порядок операндов. ЗВУЧНОСТЬ: симметрия равенства верна в любой
+        // теории; сравниваются ТЕ ЖЕ NodeId (никаких «похожих» термов).
+        if (self.eqPairUpToComm(a, b)) return true;
+        const na = self.pool.node(a);
+        const nb = self.pool.node(b);
+        if (na.tag == .not and nb.tag == .not) {
+            const ia = self.pool.argSlice(a)[0];
+            const ib = self.pool.argSlice(b)[0];
+            if (self.eqPairUpToComm(ia, ib)) return true;
+        }
         return false;
+    }
+
+    fn eqPairUpToComm(self: *const DagCheck, a: NodeId, b: NodeId) bool {
+        const ea = self.asEq(a) orelse return false;
+        const eb = self.asEq(b) orelse return false;
+        return (ea.l == eb.l and ea.r == eb.r) or (ea.l == eb.r and ea.r == eb.l);
+    }
+
+    /// Унарный минус `(- x)`: литерал `-2147483648` Z3 пишет именно так.
+    fn isUnaryMinus(self: *const DagCheck, id: NodeId) bool {
+        const nd = self.pool.node(id);
+        if (nd.tag != .other) return false;
+        const a = self.pool.argSlice(id);
+        if (a.len != 2) return false;
+        return std.mem.eql(u8, self.pool.nameOf(a[0]), "-");
+    }
+
+    /// Структурное равенство С ТОЧНОСТЬЮ ДО ЗАПИСИ ЧИСЛА (шаг 1f, #344).
+    /// ЗАЧЕМ. Z3 нормализует литералы в выводе (`-2147483648` -> `(- 2147483648)`),
+    /// а в SMT-тексте ассерция записана атомом; NodeId у них РАЗНЫЕ, хотя значение
+    /// ОДНО. ИЗМЕРЕНО (`evm_sdiv_truncates_toward_zero`): без этой сверки
+    /// `asserted`-шаг оставался доверенным при ВЕРНОМ выводе.
+    /// ЗВУЧНОСТЬ: разрешено ровно три вещи, каждая — тождество: (1) равные
+    /// значения констант (`evalNum`/`evalBoolConst`), (2) симметрия `=`,
+    /// (3) поэлементное совпадение при ОДИНАКОВЫХ тегах. Никаких «похожих» формул.
+    fn assertedEq(self: *const DagCheck, a: NodeId, b: NodeId, depth: u8) bool {
+        if (a == b) return true;
+        if (depth == 0) return false;
+        // Значения констант: `-2147483648` (атом) и `(- 2147483648)` — одно число.
+        if (self.evalNum(a)) |x| {
+            if (self.evalNum(b)) |y| return x == y;
+        }
+        if (self.evalBoolConst(a)) |x| {
+            if (self.evalBoolConst(b)) |y| return x == y;
+        }
+        const na = self.pool.node(a);
+        const nb = self.pool.node(b);
+        if (na.tag != nb.tag) return false;
+        if (na.tag == .not) return self.assertedEq(self.pool.argSlice(a)[0], self.pool.argSlice(b)[0], depth - 1);
+        if (na.tag == .eq) {
+            const ea = self.asEq(a) orelse return false;
+            const eb = self.asEq(b) orelse return false;
+            if (self.assertedEq(ea.l, eb.l, depth - 1) and self.assertedEq(ea.r, eb.r, depth - 1)) return true;
+            return self.assertedEq(ea.l, eb.r, depth - 1) and self.assertedEq(ea.r, eb.l, depth - 1);
+        }
+        const aa = self.pool.argSlice(a);
+        const ab = self.pool.argSlice(b);
+        if (aa.len != ab.len) return false;
+        for (aa, ab) |x, y| {
+            if (!self.assertedEq(x, y, depth - 1)) return false;
+        }
+        return true;
+    }
+
+    fn assertedEqStep(self: *const DagCheck, a: NodeId, b: NodeId, depth: u8, budget: *usize, memo: *std.AutoHashMap(u64, bool)) bool {
+        const na = self.pool.node(a);
+        const nb = self.pool.node(b);
+        // ВЫЧИСЛЕНИЕ ЗНАЧЕНИЙ — ТОЛЬКО НА МЕЛКИХ ТЕРМАХ.
+        // ИЗМЕРЕНО: `evalBoolConst` рекурсивно зовёт себя на детях, а через `=`
+        // ещё и на обеих сторонах — на каждом узле это экспонента. Поэтому
+        // значения сравниваются лишь для атомов и унарного `-`: именно так Z3
+        // пишет литерал (`-2147483648` против `(- 2147483648)`).
+        if (na.tag == .atom or nb.tag == .atom or self.isUnaryMinus(a) or self.isUnaryMinus(b)) {
+            if (self.evalNum(a)) |x| {
+                if (self.evalNum(b)) |y| return x == y;
+            }
+        }
+        if (na.tag != nb.tag) return false;
+        if (na.tag == .not) return self.assertedEq(self.pool.argSlice(a)[0], self.pool.argSlice(b)[0], depth - 1, budget, memo);
+        if (na.tag == .eq) {
+            const ea = self.asEq(a) orelse return false;
+            const eb = self.asEq(b) orelse return false;
+            if (self.assertedEq(ea.l, eb.l, depth - 1, budget, memo) and self.assertedEq(ea.r, eb.r, depth - 1, budget, memo)) return true;
+            // Симметрия `=`: (X,Y) против (Y,X). Мемо делает это дешёвым.
+            return self.assertedEq(ea.l, eb.r, depth - 1, budget, memo) and self.assertedEq(ea.r, eb.l, depth - 1, budget, memo);
+        }
+        const aa = self.pool.argSlice(a);
+        const ab = self.pool.argSlice(b);
+        if (aa.len != ab.len) return false;
+        for (aa, ab) |x, y| {
+            if (!self.assertedEq(x, y, depth - 1, budget, memo)) return false;
+        }
+        return true;
     }
 
     /// Есть ли в наборе ассерций формула, эквивалентная `concl` по константам.
@@ -3197,9 +3310,11 @@ pub const DagCheck = struct {
         var it = as.keyIterator();
         while (it.next()) |k| {
             if (self.boolEqConst(k.*, concl)) return true;
+            if (self.assertedEq(k.*, concl, 96)) return true;
         }
         return false;
     }
+
 
     // ===== AND-ELIM: снятие конъюнкта (шаг 1a-bis) =====
     // ЗВУЧНОСТЬ: `X ∧ Y ⊢ X`. Проверка СТРУКТУРНАЯ: заключение обязано быть
@@ -5233,20 +5348,40 @@ pub fn declareWidthsFromSmt(sv: []const u8, pool: *DagPool) !void {
 
 /// Проверить пару `(формула, вывод)` DAG-движком. ОДНА реализация на всех.
 pub fn verifyDagPair(alloc: std.mem.Allocator, smt: []const u8, proof: []const u8) !PairResult {
+    // ДЕФЕКТ #344: `define-fun` раскрываются ДО склейки текстов. ЗАЧЕМ ИМЕННО ТАК:
+    // `pool.atomByName` требует, чтобы срез имени был СРЕЗОМ `pool.text`; если
+    // разворачивать в отдельном буфере и скармливать его лоуэреру, смещения
+    // считаются от чужого массива — ИЗМЕРЕНО: panic «index out of bounds:
+    // index 2250, len 1341» на `evm_div_by_zero_is_zero.smt2`.
+    var defs = try lower.collectDefFuns(alloc, smt);
+    defer {
+        var dit = defs.valueIterator();
+        while (dit.next()) |d| alloc.free(d.params);
+        defs.deinit();
+    }
+    var smt_exp = std.array_list.Managed(u8).init(alloc);
+    defer smt_exp.deinit();
+    if (defs.count() != 0) {
+        try lower.expandDefFuns(alloc, smt, &defs, &smt_exp, 8);
+    } else {
+        try smt_exp.appendSlice(smt);
+    }
+    const smt_eff = smt_exp.items;
+
     // Оба текста в ОДНОМ буфере: `pool.atomByName` требует, чтобы имя атома было
     // СРЕЗОМ `pool.text` (иначе смещение считается от чужого буфера — panic,
     // поймано на abs-фикстуре).
-    const combined = try alloc.alloc(u8, smt.len + proof.len + 1);
+    const combined = try alloc.alloc(u8, smt_eff.len + proof.len + 1);
     defer alloc.free(combined);
-    @memcpy(combined[0..smt.len], smt);
-    combined[smt.len] = '\n';
-    @memcpy(combined[smt.len + 1 ..], proof);
-    const proof_text = combined[smt.len + 1 ..];
+    @memcpy(combined[0..smt_eff.len], smt_eff);
+    combined[smt_eff.len] = '\n';
+    @memcpy(combined[smt_eff.len + 1 ..], proof);
+    const proof_text = combined[smt_eff.len + 1 ..];
 
     var pool = DagPool.init(alloc);
     defer pool.deinit();
     pool.text = combined;
-    try declareWidthsFromSmt(combined[0..smt.len], &pool);
+    try declareWidthsFromSmt(combined[0..smt_eff.len], &pool);
 
     var asserted = std.AutoHashMap(NodeId, void).init(alloc);
     defer asserted.deinit();
@@ -5254,7 +5389,7 @@ pub fn verifyDagPair(alloc: std.mem.Allocator, smt: []const u8, proof: []const u
     defer lw.deinit();
     var assert_failed: usize = 0;
     {
-        const sv = combined[0..smt.len];
+        const sv = combined[0..smt_eff.len];
         var scan: usize = 0;
         // Каждый `(assert` стоит на верхнем уровне: тело — первый `(` после него.
         while (std.mem.indexOfPos(u8, sv, scan, "(assert")) |at| {
@@ -5283,9 +5418,12 @@ pub fn verifyDagPair(alloc: std.mem.Allocator, smt: []const u8, proof: []const u
                 assert_failed += 1;
                 break;
             }
-            if (lw.lowerAll(sv[body_start .. body_end + 1])) |maybe| {
+            const body_text = sv[body_start .. body_end + 1];
+            if (lw.lowerAll(body_text)) |maybe| {
                 if (maybe) |id| try asserted.put(id, {});
-            } else |_| assert_failed += 1;
+            } else |_| {
+                assert_failed += 1;
+            }
             scan = body_end + 1;
         }
     }
