@@ -48,7 +48,7 @@ pub const Tag = enum(u8) {
     }
 
     /// Коммутативные: сортируются, но НЕ раскрываются.
-    fn isComm(self: Tag) bool {
+    pub fn isComm(self: Tag) bool {
         return self.isAc() or self == .eq;
     }
 

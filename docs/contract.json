@@ -1,6 +1,6 @@
 {
  "schema": "kern.contract/1",
- "generated_at": "2026-12-17T07:18:08Z",
+ "generated_at": "2026-12-17T07:24:13Z",
  "generator": "tools/gen_contract.py",
  "sources": [
   {

@@ -2794,6 +2794,19 @@ pub const DagCheck = struct {
         const xa = self.pool.argSlice(a);
         const xb = self.pool.argSlice(b);
         if (xa.len != xb.len or xa.len == 0) return false;
+        // КОММУТАТИВНЫЙ НЕ-AC ОПЕРАТОР (`=`): аргументы отсортированы в каноне,
+        // но ПОЗИЦИОННОЕ сравнение неверно, если подстановка меняет «вес» сторон.
+        // ИЗМЕРЕНО (IEEE-754, шаг 74): `(= (= r_nan false) (= x_nan r_nan))` при
+        // `x_nan = false` требует сопоставления `r_nan<->r_nan`, `false<->x_nan`;
+        // позиционно получалось `r_nan<->x_nan`, `false<->r_nan` -> отказ, и
+        // `float_nan_check` краснел (11/12 в очной дуэли).
+        // ЗВУЧНОСТЬ: перебор по всем парам — это ровно смысл коммутативности.
+        if (na.tag.isComm()) {
+            const used = try self.alloc.alloc(bool, xb.len);
+            defer self.alloc.free(used);
+            @memset(used, false);
+            return self.monoMatch(xa, xb, used, subst, depth - 1, 0);
+        }
         for (xa, xb) |u, v| {
             if (!(try self.monoCmp(u, v, subst, depth - 1))) return false;
         }

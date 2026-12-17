@@ -1,8 +1,8 @@
 {
   "schema": "kern-trust-scorecard/1",
   "repo": "kern",
-  "commit": "96cdc7f4",
-  "code_hash": "sha256:8a6616deddfb5270a577e337d1a08ea0f5f3ccc6a9a1435628f4ca35cddb033b",
+  "commit": "418bf59d",
+  "code_hash": "sha256:0bb55550ad935e11138e989c9d9cceb87167166e757d3735bc3aee30fc502379",
   "score": 100,
   "grade": "A+",
   "breakdown": {
