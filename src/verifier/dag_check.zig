@@ -182,12 +182,23 @@ pub const DagCheck = struct {
         if (memo.get(node)) |m| return m;
         const nd = self.pool.node(node);
         if (nd.tag == .atom) return node;
-        const ar = self.pool.argSlice(node);
-        if (ar.len == 0) return node;
+        // 🔴 ДЕФЕКТ (НАЙДЕН на Z3 5.4.1, panic `index 2863311530` = 0xAAAAAAAA):
+        // здесь стояло `const ar = self.pool.argSlice(node)` и цикл по срезу.
+        // Рекурсивный вызов ниже создаёт узлы (`pool.intern` -> `args.appendSlice`),
+        // а это РЕАЛЛОЦИРУЕТ `pool.args`: срез `ar` становится ВИСЯЧИМ, и следующая
+        // итерация читает освобождённую память — оттуда и берётся undefined NodeId
+        // (0xAA — заливка undefined в debug). На 5.3.1 вывод короче и реаллокации
+        // не случалось, поэтому дефект жил незамеченным.
+        // ФИКС: индексы + повторное взятие `args.items` на КАЖДОЙ итерации.
+        const arg_start = nd.arg_start;
+        const arg_len = nd.arg_len;
+        if (arg_len == 0) return node;
         var na = std.array_list.Managed(NodeId).init(self.alloc);
         defer na.deinit();
         var changed = false;
-        for (ar) |a2| {
+        var k: u32 = 0;
+        while (k < arg_len) : (k += 1) {
+            const a2 = self.pool.args.items[@as(usize, arg_start) + @as(usize, k)];
             const r = try self.substDefs(a2, memo);
             if (r != a2) changed = true;
             try na.append(r);
