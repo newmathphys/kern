@@ -1,6 +1,6 @@
 # KERN — контракт проекта (СГЕНЕРИРОВАНО, не редактировать)
 
-Сгенерировано `tools/gen_contract.py` в 2026-12-16T20:04:43Z из источников, перечисленных ниже. Каждое число и каждое имя
+Сгенерировано `tools/gen_contract.py` в 2026-12-17T07:14:22Z из источников, перечисленных ниже. Каждое число и каждое имя
 здесь прочитаны из репозитория; вручную не написано ничего. Правите источники — запускаете
 `make contract`; CI запускает `make contract-check`, который падает на расхождении.
 
@@ -13,7 +13,7 @@
 |---|--:|---|
 | `PROVEN` | 29 |
 | `REFUTED` | 15 |
-| `SKIP` | 75 |
+| `SKIP` | 76 |
 | `UNKNOWN` | 19 |
 
 Четвёртый ответ — «не знаю» — не является отказом: `SKIP` и `UNKNOWN` существуют именно
@@ -26,11 +26,11 @@
 | `version` | v2.9.1 |
 | `core_tests` | 631 |
 | `next_tests` | 53 |
-| `catalog` | 662 |
-| `check_targets` | 228 |
-| `canfail_cases` | 275 |
+| `catalog` | 667 |
+| `check_targets` | 230 |
+| `canfail_cases` | 277 |
 | `mutation_sites` | 1871 |
-| `registry_targets` | 319 |
+| `registry_targets` | 321 |
 | `cross_arch_passed` | 443 |
 | `anchors` | 228 |
 
@@ -48,7 +48,7 @@
 ## 4. Цели и их классификация (`tools/registry.py`)
 
 | `BUILD` | 14 |
-| `CHECK` | 229 |
+| `CHECK` | 231 |
 | `EXTERNAL` | 5 |
 | `MEASURE` | 4 |
 | `META` | 68 |
@@ -97,8 +97,8 @@
 
 | Источник | sha256 |
 |---|---|
-| `docs/facts.json` | `846636fe1967c909` |
-| `docs/CAPABILITY_STATUS.md` | `f1b3defdd9710644` |
+| `docs/facts.json` | `5b059ea875e269f0` |
+| `docs/CAPABILITY_STATUS.md` | `e1cecb35115cdf0a` |
 | `formal/certification/KNOWN_LIMITATIONS.md` | `9f08347bdab41dfd` |
 | `docs/evidence/` | `—` |
 | `src/` | `—` |

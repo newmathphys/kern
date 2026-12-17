@@ -1,15 +1,15 @@
 {
  "schema": "kern.contract/1",
- "generated_at": "2026-12-16T20:04:43Z",
+ "generated_at": "2026-12-17T07:14:22Z",
  "generator": "tools/gen_contract.py",
  "sources": [
   {
    "path": "docs/facts.json",
-   "sha256": "846636fe1967c9099ac8fc354dd12e29195a571ac1ffcfeb56ff213033add2ce"
+   "sha256": "5b059ea875e269f03dd16cd99555545e846b465db5b991aaaae879d7bca9e115"
   },
   {
    "path": "docs/CAPABILITY_STATUS.md",
-   "sha256": "f1b3defdd97106446f3d1a8471d77ddc4d3ddcce3768a4a57a903d2093144ff5"
+   "sha256": "e1cecb35115cdf0a184a89c69aaa2af477f1f5d3ef835fb3f19d8c0831118661"
   },
   {
    "path": "formal/certification/KNOWN_LIMITATIONS.md",
@@ -36,7 +36,7 @@
    "occurrences_in_code": 15
   },
   "SKIP": {
-   "occurrences_in_code": 75
+   "occurrences_in_code": 76
   },
   "UNKNOWN": {
    "occurrences_in_code": 19
@@ -46,12 +46,12 @@
   "version": "v2.9.1",
   "core_tests": 631,
   "next_tests": 53,
-  "catalog": 662,
-  "check_targets": 228,
-  "canfail_cases": 275,
+  "catalog": 667,
+  "check_targets": 230,
+  "canfail_cases": 277,
   "mutation_sites": 1871,
   "mutation_files": 21,
-  "registry_targets": 319,
+  "registry_targets": 321,
   "meta_targets": 68,
   "build_targets": 14,
   "cross_arch_passed": 443,
@@ -77,7 +77,7 @@
   "8.5 Что НЕ утверждается"
  ],
  "registry": {
-  "CHECK": 229,
+  "CHECK": 231,
   "BUILD": 14,
   "META": 68,
   "MEASURE": 4,
@@ -486,11 +486,11 @@
   },
   {
    "file": "index.json",
-   "bytes": 82415
+   "bytes": 83007
   },
   {
    "file": "index.md",
-   "bytes": 27778
+   "bytes": 28012
   },
   {
    "file": "juliet_real_cwe190.log",

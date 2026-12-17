@@ -50,6 +50,11 @@ CLASS = {
     # ДЕФЕКТ #474: `PROVEN` в таблице доказательств обязан нести число
     # доверенных шагов пруф-чекера (иначе две претензии под одним словом).
     "evidence-trust": "CHECK",
+    # #B1 (P0-звучность, полевой прогон RII VPN): несколько `@kern:ensures` —
+    # КОНЪЮНКЦИЯ, а не «последняя выигрывает».
+    "multi-ensures-check": "CHECK",
+    # #B4 (P1): 9/9 инструментов `kerna mcp` + все флаги экстрактора в диспетчере.
+    "mcp-all-tools-check": "CHECK",
     # ДЕФЕКТ #475: точность `--xray` измеряется машинно (clean=0, buggy=5/5,
     # known_fp=ретаргет). Ложное обвинение хуже пропуска.
     "xray-precision": "CHECK",
@@ -495,6 +500,8 @@ CASE_TARGET = {
     "xray-while-guard": "xray-check",
     "xray-float-skip": "xray-check",
     "evidence-trust": "evidence-trust",
+    "multi-ensures": "multi-ensures-check",
+    "mcp-all-tools": "mcp-all-tools-check",
     "xray-precision": "xray-precision",
     "spawn-timeout": "spawn-check",
     "abi-json": "abi-check",

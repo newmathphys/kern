@@ -9,7 +9,7 @@
 
 Run: `make demo-all`
 
-> Facts (synced by `make sync`): core <!-- fact:core_tests -->631 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->662 · CHECK <!-- fact:check_targets -->228 · cases <!-- fact:canfail_cases -->275 · anchors <!-- fact:anchors -->228 · registry <!-- fact:registry_targets -->319 · META <!-- fact:meta_targets -->68 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff.
+> Facts (synced by `make sync`): core <!-- fact:core_tests -->631 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->667 · CHECK <!-- fact:check_targets -->230 · cases <!-- fact:canfail_cases -->277 · anchors <!-- fact:anchors -->228 · registry <!-- fact:registry_targets -->321 · META <!-- fact:meta_targets -->68 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff.
 
 ## 1-2. Overflow and division by zero: KERN verdict + real compilers
 

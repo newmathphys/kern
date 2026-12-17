@@ -27,8 +27,11 @@ DAG-движок. Опасность ИЗМЕРЕНА до правок: на `a
 from __future__ import annotations
 
 import argparse
+import atexit
 import glob
 import os
+import shutil
+import tempfile
 import re
 import signal
 import subprocess
@@ -182,8 +185,15 @@ def main() -> int:
     if not files:
         print("[!] не найдено ни одного файла по", a.glob)
         return 2
-    outdir = Path(a.keep) if a.keep else Path("/tmp/kern_proof_parity")
-    outdir.mkdir(parents=True, exist_ok=True)
+    # ИЗОЛЯЦИЯ (гейт `temp-isolation-check`): у КАЖДОГО прогона свой каталог.
+    # Общий `/tmp/kern_proof_parity` был справедливо признан дефектом — два
+    # параллельных прогона перетирали дампы друг друга.
+    if a.keep:
+        outdir = Path(a.keep)
+        outdir.mkdir(parents=True, exist_ok=True)
+    else:
+        outdir = Path(tempfile.mkdtemp(prefix="kern-parity-"))
+        atexit.register(shutil.rmtree, outdir, True)   # уборка на ЛЮБОМ выходе
 
     rows, tally_dag, tally_old, blockers = [], {}, {}, []
     for f in files:

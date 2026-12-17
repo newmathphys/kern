@@ -31,9 +31,9 @@ import kerna_doctor          # noqa: E402
 import kern_lang             # noqa: E402 — язык ВЫВОДА (RU по умолчанию)
 
 # Флаги, означающие «работает ЭКСТРАКТОР» (kern_contracts), а не сканер папки.
-EXTRACTOR_FLAGS = ("--audit-mcp", "--lock-mcp", "--xray", "--xray-json", "--anti-cheat", "--full-scan",
-                   "--emit-smt2", "--emit-pytest", "--lock-repo", "--diff-equiv",
-                   "--github-annotations", "--json")
+EXTRACTOR_FLAGS = (
+    "--anti-cheat", "--audit-mcp", "--audit-repo", "--auto", "--concolic", "--diff-equiv", "--emit-pytest", "--emit-smt2", "--expect-demo", "--explain", "--explain-hypotheses", "--full-scan", "--func-timeout", "--gen-tests", "--git-diff", "--github-annotations", "--heal", "--html", "--html-out", "--hypotheses-fn", "--hypotheses-json", "--import-lock", "--infer-requires", "--install-hook", "--json", "--kernc", "--lang", "--lock", "--lock-repo", "--loops", "--max-hypotheses", "--mcp-lock", "--noninterference", "--pr-summary", "--premises", "--presets", "--rlvr-reward", "--sarif", "--simplify", "--simplify-out", "--spec-gaps", "--state-inv", "--trust-score", "--verify-action", "--verify-doc", "--verify-lock", "--verify-lock-repo", "--verify-pricing", "--verify-sql", "--xray", "--xray-json", "--xray-none",
+)
 SCAN_FLAGS = ("--sample", "--timeout", "--json", "-h", "--help")
 
 

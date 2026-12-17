@@ -24,7 +24,7 @@
 | `audits/cwe_twins/cwe680_good.c` | `buffer_size` | QF_BV _ BitVec 32 знаковый | **PROVEN** — пруф-чекер НЕ ПРИМЕНИМ: запрос вывода вернул ToolError (не `unsat`) — счётчика доверенных шагов НЕТ (лимит вывода 4194304 Б). Это НЕ «проверено». Настройка: KERN_Z3_MAX_STDOUT (байт),  | — | — |
 | `audits/cwe_twins/cwe682_bad.c` | `rem_bad` | QF_LIA (Int) | **REFUTED** — ПЕРЕПОЛНЕНИЕ ДЕЛЕНИЯ (a = MIN, b = -1 — аппаратный trap) | `a = -2147483648, b = -1` | — |
 | `audits/cwe_twins/cwe682_good.c` | `rem_good` | QF_LIA (Int) | **PROVEN** — `[PROOF PARTIAL]` trusted 1 | — | — |
-| `audits/deepjit/hex_index.h` | `deepjit_hex_hi` | QF_BV _ BitVec 32 знаковый | **PROVEN** — `[PROOF PARTIAL]` trusted 55 | — | — |
+| `audits/deepjit/hex_index.h` | `deepjit_hex_hi` | QF_BV _ BitVec 32 знаковый | **PROVEN** — `[PROOF PARTIAL]` trusted 54 | — | — |
 | `audits/deepjit/hex_index.h` | `deepjit_hex_lo` | QF_BV _ BitVec 32 знаковый | **PROVEN** — `[PROOF PARTIAL]` trusted 10 | — | — |
 | `audits/deepjit/kernel_align.h` | `deepjit_align_unguarded` | QF_BV _ BitVec 32 беззнаковый | **REFUTED** | `align = #x9648edc0, offset = #xbdb29330, result = #x41b30040` | — |
 | `audits/deepjit/kernel_align.h` | `deepjit_align_guarded` | QF_BV _ BitVec 32 беззнаковый | **UNKNOWN (N)** | — | — |
@@ -41,7 +41,7 @@
 | `audits/rust-core/saturating_add.rs` | `saturatingAddBuggy` | QF_LIA (Int) | **REFUTED** — ПЕРЕПОЛНЕНИЕ типа `i32` (диапазон [-2147483648, 2147483647]) | `result = 2147483648, rhs = 1, a = 2147483647` | yes |
 | `audits/tigerbeetle/div_ceil.zig` | `divCeil` | QF_LIA (Int) | **PROVEN** — `[PROOF PARTIAL]` trusted 38 | — | — |
 | `audits/tigerbeetle/div_ceil.zig` | `divCeilBuggy` | QF_LIA (Int) | **REFUTED** — ПЕРЕПОЛНЕНИЕ типа `i32` (диапазон [-2147483648, 2147483647]) | `numerator = 2147483647, denominator = 1, result = 2147483648` | yes |
-| `audits/zig-std/align.zig` | `alignBackwardEqMod` | QF_BV _ BitVec 32 беззнаковый | **PROVEN** — пруф-чекер НЕ ПРИМЕНИМ: запрос вывода вернул ToolError (не `unsat`) — счётчика доверенных шагов НЕТ (лимит вывода 4194304 Б). Это НЕ «проверено». Настройка: KERN_Z3_MAX_STDOUT (байт),  | — | — |
+| `audits/zig-std/align.zig` | `alignBackwardEqMod` | QF_BV _ BitVec 32 беззнаковый | **PROVEN** — пруф-чекер НЕ ПРИМЕНИМ: запрос вывода вернул Timeout (не `unsat`) — счётчика доверенных шагов НЕТ (лимит вывода 4194304 Б). Это НЕ «проверено». Настройка: KERN_Z3_MAX_STDOUT (байт), KE | — | — |
 | `audits/zig-std/align.zig` | `alignBackwardBuggy` | QF_BV _ BitVec 32 беззнаковый | **REFUTED** | `addr = #xffffbffc, alignment = #x00000001, result = #x00000001` | — |
 | `audits/zig-std/align.zig` | `alignForwardAdd` | QF_LIA (Int) | **REFUTED** — ПЕРЕПОЛНЕНИЕ типа `u32` (диапазон [0, 4294967295]) | `alignment = 2, result = 4294967296, addr = 4294967295` | yes |
 | `audits/zlib/zcalloc.c` | `zcallocSize` | QF_BV _ BitVec 32 беззнаковый | **REFUTED** | `items = #x8e0ff0f1, size = #x5ffeffef, result = #xffffffff` | — |

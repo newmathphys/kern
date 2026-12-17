@@ -25,8 +25,12 @@
 """
 from __future__ import annotations
 
+import os
 import re
+import subprocess
 import sys
+import tempfile
+import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -99,6 +103,44 @@ def _files():
     return out
 
 
+def check_worktrees_and_stale_tmp(root: Path | None = None) -> list[str]:
+    """Висячие worktree и брошенные каталоги прогонов — тоже «мусор изоляции».
+
+    ИЗМЕРЕНО (2026-12-17): два ПРЕРВАННЫХ прогона `make canfail` оставили в /tmp
+    (это tmpfs, то есть ОЗУ) 6.4 ГБ и две записи в `.git/worktrees`; гейт
+    `temp-isolation-check` этого НЕ видел, потому что смотрел только жёсткие
+    пути в скриптах. Здесь проверяется ФАКТ: каждая запись worktree обязана
+    указывать на существующий каталог, а каталоги `kern-canfail-*` старше
+    STALE_MIN минут считаются брошенными (уборка не сработала).
+    """
+    errs: list[str] = []
+    rt = root or ROOT
+    try:
+        out = subprocess.run(["git", "worktree", "list", "--porcelain"],
+                             cwd=str(rt), capture_output=True, text=True,
+                             timeout=30).stdout
+    except (OSError, subprocess.SubprocessError):
+        out = ""
+    for line in out.splitlines():
+        if not line.startswith("worktree "):
+            continue
+        p = Path(line[len("worktree "):].strip().strip('"'))
+        if not p.exists():
+            errs.append(f"висячая запись worktree (каталога нет): {p} — "
+                        f"выполните `git worktree prune --expire=now`")
+    stale_min = 30
+    now = time.time()
+    for d in Path(tempfile.gettempdir()).glob("kern-canfail-*"):
+        try:
+            age = now - d.stat().st_mtime
+        except OSError:
+            continue
+        if age > stale_min * 60:
+            errs.append(f"брошенный каталог прогона {d} ({int(age / 60)} мин, "
+                        f"порог {stale_min}) — уборка canfail не сработала, удалить")
+    return errs
+
+
 def check() -> list[str]:
     errs: list[str] = []
     base = _baseline()
@@ -163,6 +205,8 @@ def main(argv=None) -> int:
         return selftest()
     print("ИЗОЛЯЦИЯ ВРЕМЕННЫХ ПУТЕЙ (N2)")
     errs = check()
+    # ФАКТ изоляции: нет висячих worktree и брошенных каталогов прогонов.
+    errs = errs + check_worktrees_and_stale_tmp()
     if errs:
         for e in errs[:20]:
             print(f"[FAIL] {e}")

@@ -2374,6 +2374,27 @@ pub const DagCheck = struct {
             }
             return is_and;
         }
+        if (nd.tag == .eq) {
+            // ШАГ A1 (регресс RII): `(= t t)` — ИСТИНА для любого терма.
+            // ИЗМЕРЕНО: `rii_d6_scales_dimensions.smt2` — Z3 выводит
+            // `(rewrite (= (= dim_b_L dim_b_L) true))` 0-посылочным шагом; без
+            // этой ветки DAG оставлял 3 доверенных шага там, где старый движок
+            // давал `trusted: 0` (регресс на ВАЛИДНОМ контракте, поймал полевой
+            // прогон RII VPN).
+            // ЗВУЧНОСТЬ: рефлексивность равенства верна в ЛЮБОЙ теории (значение
+            // терма равно самому себе) — включая массивы, BV и неинтерпретированные
+            // функции. Никаких «похожих» термов: требуется ТОТ ЖЕ NodeId.
+            const a = self.pool.argSlice(id);
+            if (a.len != 2) return null;
+            if (a[0] == a[1]) return true;
+            if (self.evalNum(a[0])) |x| {
+                if (self.evalNum(a[1])) |y| return x == y;
+            }
+            if (self.evalBoolConst(a[0])) |x| {
+                if (self.evalBoolConst(a[1])) |y| return x == y;
+            }
+            return null;
+        }
         if (nd.tag == .other) {
             const a = self.pool.argSlice(id);
             if (a.len == 3) {
@@ -2791,10 +2812,174 @@ pub const DagCheck = struct {
         return false;
     }
 
+    /// ЗНАЧЕНИЕ булевой структуры с учётом ПОДСТАНОВОК из посылок (шаг A1):
+    /// атом ищется в `subst` (это доказанные равенства) и вычисляется рекурсивно.
+    /// Нужно потому, что пул сворачивает `(or false false false)` в `false`, и
+    /// стороны приходят с РАЗНЫМИ тегами. ИЗМЕРЕНО на `rii_d6_…`: шаг 7 —
+    /// `(= (or $x135 $x140) (or false false false))` при `$x135=$x140=false`.
+    /// ЗВУЧНО: используется только то, что уже доказано посылками.
+    fn evalBoolSubst(
+        self: *DagCheck,
+        id: NodeId,
+        subst: *std.AutoHashMap(NodeId, NodeId),
+        depth: u8,
+    ) ?bool {
+        if (depth == 0) return null;
+        // ПОДСТАНОВКА ПРОВЕРЯЕТСЯ ПЕРВОЙ И ДЛЯ ЛЮБОГО УЗЛА, а не только для
+        // атома: посылки дают равенства вида `not(<= 4 4) = false`, то есть
+        // ключом может быть СОСТАВНОЙ узел. ИЗМЕРЕНО (шаг 7 RII): подстановка
+        // искалась лишь среди атомов, поэтому `or(not(=dd), not(<=4 4))` не
+        // вычислился и шаг оставался доверенным.
+        if (subst.get(id)) |s| return self.evalBoolSubst(s, subst, depth - 1);
+        const nd = self.pool.node(id);
+        if (nd.tag == .atom) {
+            const nm = self.pool.nameOf(id);
+            if (std.mem.eql(u8, nm, "true")) return true;
+            if (std.mem.eql(u8, nm, "false")) return false;
+            return null;
+        }
+        // ЧИСЛОВОЕ СРАВНЕНИЕ над константами (`(<= 4 4)`), как в evalBoolConst.
+        if (nd.tag == .other) {
+            const a = self.pool.argSlice(id);
+            if (a.len == 3) {
+                if (self.evalNum(a[1])) |x| {
+                    if (self.evalNum(a[2])) |y| {
+                        const nm = self.pool.nameOf(a[0]);
+                        if (std.mem.eql(u8, nm, "<")) return x < y;
+                        if (std.mem.eql(u8, nm, "<=")) return x <= y;
+                        if (std.mem.eql(u8, nm, ">")) return x > y;
+                        if (std.mem.eql(u8, nm, ">=")) return x >= y;
+                        if (std.mem.eql(u8, nm, "=")) return x == y;
+                    }
+                }
+            }
+            return null;
+        }
+        if (nd.tag == .not) {
+            const v = self.evalBoolSubst(self.pool.argSlice(id)[0], subst, depth - 1) orelse return null;
+            return !v;
+        }
+        if (nd.tag == .and_ or nd.tag == .or_) {
+            const is_and = nd.tag == .and_;
+            for (self.pool.argSlice(id)) |c| {
+                const v = self.evalBoolSubst(c, subst, depth - 1) orelse return null;
+                if (is_and and !v) return false;
+                if (!is_and and v) return true;
+            }
+            return is_and;
+        }
+        if (nd.tag == .eq) {
+            const a = self.pool.argSlice(id);
+            if (a.len != 2) return null;
+            if (a[0] == a[1]) return true;
+            if (self.evalNum(a[0])) |x| {
+                if (self.evalNum(a[1])) |y| return x == y;
+            }
+            if (self.evalBoolSubst(a[0], subst, depth - 1)) |x| {
+                if (self.evalBoolSubst(a[1], subst, depth - 1)) |y| return x == y;
+            }
+            return null;
+        }
+        return null;
+    }
+
+    /// Двустороннее покрытие для ИДЕМПОТЕНТНЫХ `and`/`or`: каждый элемент `xs`
+    /// эквивалентен (тот же NodeId, подстановка из посылок или структурное
+    /// сравнение) какому-то элементу `ys`.
+    fn monoCover(
+        self: *DagCheck,
+        xs: []const NodeId,
+        ys: []const NodeId,
+        subst: *std.AutoHashMap(NodeId, NodeId),
+        md: u8,
+    ) !bool {
+        for (xs) |x| {
+            var ok = false;
+            for (ys) |y| {
+                if (x == y) {
+                    ok = true;
+                    break;
+                }
+                if (subst.get(x)) |s| {
+                    if (s == y) {
+                        ok = true;
+                        break;
+                    }
+                }
+                if (try self.monoCmp(x, y, subst, md)) {
+                    ok = true;
+                    break;
+                }
+            }
+            if (!ok) return false;
+        }
+        return true;
+    }
+
     fn checkMono(self: *DagCheck, sid: StepId) anyerror!Verdict {
         const st = self.steps.items[sid];
         const c = self.asEq(st.concl) orelse return .unverified;
         if (c.l == c.r) return .proven;
+        if (@import("compat").envVar("KERN_MONO_DBG") != null) {
+            dbgPrint("  [MONO] sid={d} L={d}/{s} R={d}/{s} prem_n={d}", .{
+                sid, c.l, @tagName(self.pool.node(c.l).tag),
+                c.r, @tagName(self.pool.node(c.r).tag), self.premOf(sid).len,
+            });
+            dbgPrint(" L=", .{});
+            self.dumpNode(c.l, 3);
+            dbgPrint(" R=", .{});
+            self.dumpNode(c.r, 3);
+            dbgPrint("\n", .{});
+        }
+        // ПОДСТАНОВКИ ИЗ ПОСЫЛОК — НУЖНЫ ВСЕМ ПРОВЕРКАМ НИЖЕ (включая константную
+        // свёртку и идемпотентное покрытие), поэтому строятся СРАЗУ.
+        var subst = std.AutoHashMap(NodeId, NodeId).init(self.alloc);
+        defer subst.deinit();
+        {
+            const prem0 = self.prem.items[st.prem_start .. st.prem_start + st.prem_len];
+            for (prem0) |p| {
+                const e = self.asEq(self.conclOf(p)) orelse continue;
+                const lc = self.isConstTrue(e.l) or self.isConstFalse(e.l);
+                const rc = self.isConstTrue(e.r) or self.isConstFalse(e.r);
+                // НАПРАВЛЕНИЕ — К КОНСТАНТЕ, И БЕЗ ОБРАТНОГО ОТОБРАЖЕНИЯ.
+                // ИЗМЕРЕНО (шаг 7 RII): две посылки `(= #25 false)` и `(= #23 false)`
+                // давали `29->25`, затем `29->23` (перезапись), а обратные давали
+                // `23->29` — получался ЦИКЛ `29<->23`, вычисление уходило в null,
+                // и шаг оставался доверенным. Константа не «заменяется» на терм:
+                // обратное отображение для констант не нужно и вредно.
+                if (rc and !lc) {
+                    if (!subst.contains(e.l)) try subst.put(e.l, e.r);
+                } else if (lc and !rc) {
+                    if (!subst.contains(e.r)) try subst.put(e.r, e.l);
+                } else {
+                    if (!subst.contains(e.l)) try subst.put(e.l, e.r);
+                    if (!subst.contains(e.r)) try subst.put(e.r, e.l);
+                }
+            }
+        }
+        // КОНСТАНТНАЯ СВЁРТКА С ПОДСТАНОВКАМИ (шаг A1, регресс RII): пул
+        // сворачивает `(or false false false)` в `false`, поэтому стороны могут
+        // прийти с РАЗНЫМИ тегами, и структурное сравнение ниже не применимо.
+        if (self.evalBoolSubst(c.l, &subst, 12)) |vl| {
+            if (self.evalBoolSubst(c.r, &subst, 12)) |vr| {
+                if (vl == vr) return .proven;
+            }
+        }
+        if (@import("compat").envVar("KERN_MONO_DBG") != null) {
+            dbgPrint("  [MONO-EVAL] sid={d} vl={s} vr={s} subst_n={d} keys=", .{
+                sid,
+                if (self.evalBoolSubst(c.l, &subst, 12)) |v| (if (v) "T" else "F") else "-",
+                if (self.evalBoolSubst(c.r, &subst, 12)) |v| (if (v) "T" else "F") else "-",
+                subst.count(),
+            });
+            var it = subst.iterator();
+            var n: usize = 0;
+            while (it.next()) |e| : (n += 1) {
+                if (n >= 8) break;
+                dbgPrint(" {d}->{d}", .{ e.key_ptr.*, e.value_ptr.* });
+            }
+            dbgPrint("\n", .{});
+        }
         // МОНОТОННОСТЬ С ПУСТЫМ КОНТЕКСТОМ (шаг 2 IEEE-754): если посылка УЖЕ
         // утверждает то же равенство, заключение следует непосредственно.
         // ЗВУЧНО: это повтор посылки, а не обобщение.
@@ -2825,25 +3010,32 @@ pub const DagCheck = struct {
         const rn = self.pool.node(c.r);
         if (ln.tag != rn.tag) return .unverified;
         if (ln.tag == .other and !std.mem.eql(u8, self.pool.nameOf(c.l), self.pool.nameOf(c.r))) return .unverified;
-        const la = self.pool.argSlice(c.l);
-        const ra = self.pool.argSlice(c.r);
-        if (la.len != ra.len or la.len == 0) return .unverified;
-
-        var subst = std.AutoHashMap(NodeId, NodeId).init(self.alloc);
-        defer subst.deinit();
-        const prem = self.prem.items[st.prem_start .. st.prem_start + st.prem_len];
-        for (prem) |p| {
-            const e = self.asEq(self.conclOf(p)) orelse continue;
-            try subst.put(e.l, e.r);
-            try subst.put(e.r, e.l);
-        }
-
         // РЕКУРСИВНОЕ сравнение с подстановкой (дамп sid=7120).
         // ГЛУБИНА: 16 может не хватать на больших деревьях (шаг 6215).
         const md: u8 = if (@import("compat").envVar("KERN_MONO_DEPTH")) |v|
             (std.fmt.parseInt(u8, v, 10) catch 16)
         else
             16;
+        const la = self.pool.argSlice(c.l);
+        const ra = self.pool.argSlice(c.r);
+        // ИДЕМПОТЕНТНОСТЬ `and`/`or` (ШАГ A1, регресс RII). Пул схлопывает
+        // повторы как AC-операцию, поэтому `(or X X Y)` приходит как `(or X Y)`,
+        // и арности ЗАКОННО расходятся. ИЗМЕРЕНО на
+        // `rii_d6_scales_dimensions.smt2`: шаги 7 и 25 падали ровно на этом
+        // (`la.len=2`, `ra.len=1`), оставляя 2 доверенных шага там, где старый
+        // движок давал `trusted: 0`.
+        // ЗВУЧНОСТЬ: для ИДЕМПОТЕНТНЫХ операторов двустороннее покрытие
+        // (каждый элемент одной стороны эквивалентен какому-то элементу другой)
+        // даёт равенство: `or(X,Y) ≡ or(X,Y,X)`. Для НЕидемпотентных операторов
+        // (`+`, `concat` и т.п.) этот путь НЕ применяется — там остаётся
+        // требование равных арностей.
+        if (ln.tag == .and_ or ln.tag == .or_) {
+            if (la.len == 0 and ra.len == 0) return .proven;
+            if (try self.monoCover(la, ra, &subst, md) and try self.monoCover(ra, la, &subst, md)) return .proven;
+            return .unverified;
+        }
+        if (la.len != ra.len or la.len == 0) return .unverified;
+
         if (try self.monoCmp(c.l, c.r, &subst, md)) return .proven;
         var used = try self.alloc.alloc(bool, ra.len);
         defer self.alloc.free(used);
@@ -6705,4 +6897,41 @@ test "ITE-ПОДЪЁМ САБОТАЖ: конъюнкт заменён на ди
     // Замена and -> or меняет смысл: отказ обязателен.
     try testing.expectEqual(DagCheck.Verdict.unverified, try urVerdict(
         "(lemma (hypothesis p9) q9) (rewrite (= (<= (ite c1 a2 b3) r4) (or (and c1 (<= a2 r4)) (or (not c1) (<= b3 r4)))))"));
+}
+
+// ===========================================================================
+//  РЕГРЕСС ИЗ ПОЛЕВОГО ПРОГОНА (RII VPN, шаг A1)
+//  ИЗМЕРЕНО: на этом ВАЛИДНОМ контракте старый движок и релиз v2.9.1 давали
+//  `[PROOF VERIFIED] trusted: 0`, а dev-DAG — `PROOF PARTIAL` с 3 доверенными
+//  шагами (все `rewrite`). Контракт лежит в `src/verifier/` рядом с кодом,
+//  потому что `@embedFile` не выходит за пределы пакета.
+// ===========================================================================
+
+test "РЕГРЕСС RII: rii_d6_scales_dimensions — 35/35 шагов, trusted 0 (было 3)" {
+    const smt = @embedFile("rii_d6_scales_dimensions.smt2");
+    const proof = @embedFile("rii_d6_scales_dimensions.proof");
+    const r = try verifyDagPair(testing.allocator, smt, proof);
+    try testing.expectEqual(@as(usize, 35), r.sum.steps);
+    try testing.expectEqual(@as(usize, 0), r.sum.unverified);
+    try testing.expect(r.sum.concludes_false);
+}
+
+test "РЕФЛЕКСИВНОСТЬ: (= (f x) (f x)) -> true ДОКАЗАНО" {
+    try testing.expectEqual(DagCheck.Verdict.proven,
+        try urVerdict("(rewrite (= (= (f1 a2) (f1 a2)) true))"));
+}
+
+test "РЕФЛЕКСИВНОСТЬ САБОТАЖ: (= (f x) (f y)) -> true НЕ доказано" {
+    try testing.expectEqual(DagCheck.Verdict.unverified,
+        try urVerdict("(rewrite (= (= (f1 a2) (f1 b3)) true))"));
+}
+
+test "САБОТАЖ ПОДСТАНОВОК: (= (not p1) (not false)) при p1=true НЕ доказано" {
+    try testing.expectEqual(DagCheck.Verdict.unverified,
+        try urVerdict("(monotonicity (hypothesis (= p1 true)) (= (not p1) (not false)))"));
+}
+
+test "ПОДСТАНОВКИ: (= (not p1) (not true)) при p1=true ДОКАЗАНО" {
+    try testing.expectEqual(DagCheck.Verdict.proven,
+        try urVerdict("(monotonicity (hypothesis (= p1 true)) (= (not p1) (not true)))"));
 }

@@ -1,6 +1,6 @@
 {
  "schema": "kern.evidence-index/1",
- "generated_at": "2026-12-16T20:04:42Z",
+ "generated_at": "2026-12-17T07:14:22Z",
  "generator": "tools/gen_evidence_index.py",
  "sources": {
   "registry": "tools/registry.py",
@@ -9,14 +9,14 @@
   "evidence_dir": "docs/evidence/"
  },
  "counts": {
-  "targets": 319,
-  "check_targets": 228,
-  "guarded": 228,
+  "targets": 321,
+  "check_targets": 230,
+  "guarded": 230,
   "unguarded": 0,
-  "with_evidence": 80,
+  "with_evidence": 81,
   "evidence_files": 153,
-  "canfail_cases": 275,
-  "cases_linked": 270,
+  "canfail_cases": 277,
+  "cases_linked": 272,
   "stale_class_entries": 1
  },
  "unguarded_targets": [],
@@ -2330,6 +2330,19 @@
    "status": "guarded"
   },
   {
+   "target": "mcp-all-tools-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "mcp-all-tools"
+   ],
+   "witness": [
+    "mcp-all-tools"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
    "target": "mcp-audit-check",
    "class": "CHECK",
    "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
@@ -2391,6 +2404,22 @@
    "witness": [],
    "evidence": [],
    "status": "not_a_check"
+  },
+  {
+   "target": "multi-ensures-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "multi-ensures"
+   ],
+   "witness": [
+    "multi-ensures"
+   ],
+   "evidence": [
+    "double_lock_multi_2026-11-09.log",
+    "project_spec_multi_2026-11-09.log"
+   ],
+   "status": "guarded"
   },
   {
    "target": "mutate",

@@ -1208,22 +1208,33 @@ pub fn main(init: std.process.Init) !void {
         // ДЕФЕКТ #760 (ИЗМЕРЕНО): `kernc audit <file> --xray` МОЛЧА игнорировал файл и
         // печатал зашитое демо теорий с rc=0 — вывод был ПОБАЙТОВО одинаков для .c и
         // .rs. Это fail-open: инструмент выглядел работающим, но не проверял ничего.
-        // Здесь `audit` — это САМОТЕСТ теорий ядра; рентген-скан исходника живёт в
-        // экстракторе. Поэтому явный отказ (rc=2), а не ложный «зелёный».
+        // #B5 (полевой прогон RII VPN): отказ срабатывал ТОЛЬКО для известных
+        // расширений (.c/.rs/.py/.zig/.go/.ts), а `--help` вообще не обрабатывался —
+        // печаталась демо-батарея, и человек думал, что проаудировал свой файл.
+        // Теперь: `-h/--help` — справка (rc=0), а ЛЮБОЙ не-флаговый аргумент —
+        // НАЗВАННЫЙ отказ rc=2 с подсказкой про --xray.
         for (args[2..]) |a| {
-            const is_xray = std.mem.eql(u8, a, "--xray");
-            const is_src = std.mem.endsWith(u8, a, ".c") or std.mem.endsWith(u8, a, ".rs") or
-                std.mem.endsWith(u8, a, ".py") or std.mem.endsWith(u8, a, ".zig") or
-                std.mem.endsWith(u8, a, ".go") or std.mem.endsWith(u8, a, ".ts");
-            if (is_xray or is_src) {
+            if (std.mem.eql(u8, a, "-h") or std.mem.eql(u8, a, "--help")) {
                 std.debug.print(
-                    "[!] `kernc audit` — это САМОТЕСТ SMT-теорий ядра, а НЕ сканер исходника.\n" ++
-                        "    Рентген-проверка файла: python3 tools/kern_contracts.py --xray <file>\n" ++
-                        "    (офлайн, без решателя; находки: CRASH PATH / DEAD BRANCH / BOUNDS).\n",
+                    "kernc audit — САМОТЕСТ SMT-теорий ядра (запускается БЕЗ аргументов).\n" ++
+                        "  Что проверяет: UNSAT-core, массивы, CHC/Horn, строки, CEGIS — на встроенном корпусе.\n" ++
+                        "  Рентген ИСХОДНИКА:   kerna --xray <file>        (CRASH PATH / DEAD BRANCH / BOUNDS)\n" ++
+                        "  Контракты @kern:     kerna <file>  или  kernc prove <file.smt2>\n",
                     .{},
                 );
-                std.process.exit(2);
+                return;
             }
+        }
+        for (args[2..]) |a| {
+            if (a.len == 0 or a[0] == '-') continue; // флаги самого self-теста
+            std.debug.print(
+                "[!] `kernc audit` — это САМОТЕСТ SMT-теорий ядра, а НЕ сканер исходника.\n" ++
+                    "    Получен аргумент: «{s}» — проверять его здесь нельзя (rc=2).\n" ++
+                    "    Рентген-проверка файла: python3 tools/kern_contracts.py --xray <file>\n" ++
+                    "    (офлайн, без решателя; находки: CRASH PATH / DEAD BRANCH / BOUNDS).\n",
+                .{a},
+            );
+            std.process.exit(2);
         }
         var bridge = z3b.Z3Bridge.init(alloc);
         bridge.timeout_ms = 10000;

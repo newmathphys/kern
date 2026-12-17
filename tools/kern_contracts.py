@@ -1157,6 +1157,51 @@ def _py_comment_anchors(src: str) -> dict:
     return out
 
 
+def _contract_shape_error(req: str | None, ens: str | None, params, lineno: int) -> str | None:
+    """Проверить ФОРМУ контракта ДО трансляции: синтаксис и имена.
+
+    Возвращает НАЗВАННУЮ причину отказа (текст для отчёта) или None.
+
+    #B2: `->` — не Python-синтаксис, поэтому раньше вылетал СЫРОЙ трейсбек
+    `SyntaxError`, а через MCP/CLI это выглядело как падение инструмента.
+    #B3: имя, которого нет среди параметров/`result`, раньше объявлялось
+    свободной константой — опечатка превращалась в «НЕ РЕШЕНО» без диагноза.
+    """
+    known = set(params) | {"result", "True", "False", "None"}
+    for name, text in (("requires", req), ("ensures", ens)):
+        if not text:
+            continue
+        if "->" in text:
+            return (f"{name}: `->` не поддерживается в контракте (строка {lineno}) — "
+                    f"напишите `implies(A, B)` или `(not A) or B`")
+        try:
+            tree = ast.parse(text, mode="eval")
+        except SyntaxError as e:
+            return (f"{name}: разбор не удался (строка {lineno}): "
+                    f"{e.msg} в позиции {e.offset} — текст: {text[:80]!r}")
+        unknown = sorted({n.id for n in ast.walk(tree)
+                          if isinstance(n, ast.Name) and n.id not in known})
+        if unknown:
+            return (f"{name}: неизвестное имя {unknown[0]!r} (строка {lineno}) — "
+                    f"известны только параметры {', '.join(sorted(set(params)))} "
+                    f"и `result`; опечатка?")
+    return None
+
+
+def _join_contracts(parts: list[str]) -> str | None:
+    """Склеить НЕСКОЛЬКО строк контракта в ОДНУ формулу через `and`.
+
+    ЗВУЧНОСТЬ (#B1): несколько `@kern:ensures` — это КОНЪЮНКЦИЯ постусловий,
+    а не «последнее выигрывает». Одна строка возвращается как есть (поведение
+    не меняется для подавляющего большинства контрактов).
+    """
+    if not parts:
+        return None
+    if len(parts) == 1:
+        return parts[0]
+    return " and ".join(f"({p})" for p in parts)
+
+
 def parse_file(path: Path):
     """Вернуть список (имя, params, requires, ensures, body_smt, lineno, причина)."""
     src = path.read_text(encoding="utf-8", errors="replace")
@@ -1181,12 +1226,22 @@ def parse_file(path: Path):
         if not isinstance(node, ast.FunctionDef):
             continue
         # контракт: якоря в нескольких строках НАД функцией
-        req = ens = None
+        # ДЕФЕКТ (#B1, P0-ЗВУЧНОСТЬ, ИЗМЕРЕНО полевым прогоном RII VPN):
+        # здесь было `req = anchors[k].get("requires", req)` — КАЖДАЯ строка
+        # ПЕРЕЗАПИСЫВАЛА предыдущую, поэтому из N `@kern:ensures` учитывалась
+        # ТОЛЬКО ПОСЛЕДНЯЯ. Пользователь писал два постусловия (ложное + истинное)
+        # и получал зелёное `proven` — прямая дыра звучности.
+        # Теперь все строки СОБИРАЮТСЯ и соединяются КОНЪЮНКЦИЕЙ (`and`):
+        # несколько постусловий обязаны выполняться ВСЕ.
+        reqs: list[str] = []
+        enss: list[str] = []
         skip_reason = None
         for k in range(max(1, node.lineno - 6), node.lineno):
             if k in anchors:
-                req = anchors[k].get("requires", req)
-                ens = anchors[k].get("ensures", ens)
+                if anchors[k].get("requires"):
+                    reqs.append(anchors[k]["requires"])
+                if anchors[k].get("ensures"):
+                    enss.append(anchors[k]["ensures"])
         # ДЕФЕКТ #559 (ИЗМЕРЕНО на живом стенде ИИ, 3 свободные модели): генераторы
         # (и люди) часто пишут контракт ПЕРВЫМИ СТРОКАМИ ТЕЛА:
         #     def f(x, y):
@@ -1195,7 +1250,7 @@ def parse_file(path: Path):
         # первого оператора (докстрока не считается). Раньше он молча терялся:
         # «нет функций с аннотациями @kern:», то есть 7 из 9 генераций уходили в
         # SKIP не потому, что код неверен, а потому что мы не прочли контракт.
-        if req is None and ens is None:
+        if not reqs and not enss:
             _first_stmt = None
             for _st in node.body:
                 if (isinstance(_st, ast.Expr) and isinstance(_st.value, ast.Constant)
@@ -1206,9 +1261,28 @@ def parse_file(path: Path):
             _limit = _first_stmt if _first_stmt is not None else node.lineno + 1
             for k in range(node.lineno + 1, _limit):
                 if k in anchors:
-                    req = anchors[k].get("requires", req)
-                    ens = anchors[k].get("ensures", ens)
-        if req is None and ens is None:
+                    if anchors[k].get("requires"):
+                        reqs.append(anchors[k]["requires"])
+                    if anchors[k].get("ensures"):
+                        enss.append(anchors[k]["ensures"])
+        if not reqs and not enss:
+            continue
+        # КОНЪЮНКЦИЯ: `@kern:ensures A` + `@kern:ensures B`  ==  A and B
+        req = _join_contracts(reqs)
+        ens = _join_contracts(enss)
+        # ===== #B2/#B3 (P0 FAIL-CLOSED, полевой прогон RII VPN) =====
+        # До этой правки:
+        #   * `->` в постусловии ронял инструмент СЫРЫМ `SyntaxError` (трейсбек);
+        #   * опечатка в имени (`ensures result >= y`) молча объявлялась
+        #     «неизвестным значением», kernc отвечал N, и пользователь видел
+        #     «НЕ РЕШЕНО» БЕЗ указания, что дело в КОНТРАКТЕ.
+        # Теперь оба случая — НАЗВАННЫЙ отказ с номером строки и именем
+        # (принцип проекта: никаких тихих пропусков).
+        _shape_params = [a.arg for a in node.args.args if a.arg != "self"]
+        _skip_contract = _contract_shape_error(req, ens, _shape_params, node.lineno)
+        if _skip_contract:
+            out.append((node.name, _shape_params, req, ens, None, node.lineno,
+                        _skip_contract, {}))
             continue
         # 🔴 ДЕФЕКТ (найден прогоном на функции с циклом): недостаточно взять
         # последний `return` — тогда функция с циклом/ветвлением принималась за
@@ -5734,6 +5808,10 @@ def _demo(args) -> int:
         return 2
 
     total = ok = failed = skipped = vacuous = safety_failed = unknown = 0
+    # #B2/#B3 (P0 fail-closed): ОШИБКИ КОНТРАКТА (неразбор, `->`, неизвестное
+    # имя) — это НЕ «вне подмножества кода»: это ошибка ВХОДНЫХ ДАННЫХ, и она
+    # обязана давать rc=2 с названной причиной, а не тихий rc=0.
+    contract_bad = 0
     advisory_ok = 0  # Ф6.1: T_advisory — НЕ доказано и НЕ нарушено
     # #554: доказано РЕШАТЕЛЕМ, но сертификат не проверен по ЛИМИТУ парсера
     # (Belnap N на сертификате). Отдельный счётчик, чтобы это не путалось
@@ -5787,6 +5865,13 @@ def _demo(args) -> int:
             if body is None:
                 # Причина ОТКАЗА печатается как есть: «нет return» и «цикл»
                 # требуют разных действий, а раньше сообщение было одно.
+                if skip_reason and skip_reason.startswith(("requires:", "ensures:")):
+                    contract_bad += 1
+                    print(f"  [CONTRACT ERROR] {name} (стр. {ln}): {skip_reason}")
+                    f_funcs.append({"name": name, "line": ln, "verdict": "SKIP",
+                                    "reason": skip_reason, "contract_error": True})
+                    skipped += 1
+                    continue
                 print(f"  {name} (стр. {ln}): SKIP — {skip_reason or 'вне подмножества'}")
                 f_funcs.append({"name": name, "line": ln, "verdict": "SKIP",
                                 "reason": skip_reason or "вне подмножества"})
@@ -6387,6 +6472,13 @@ def _demo(args) -> int:
         })
     if getattr(args, "github_annotations", False):
         print_annotations(violations)
+    if contract_bad:
+        print(kern_lang.t(
+            f"  [!] ОШИБОК КОНТРАКТА: {contract_bad} — это ошибка ВХОДНЫХ ДАННЫХ "
+            f"(неразбор / `->` / неизвестное имя), rc=2",
+            f"  [!] CONTRACT ERRORS: {contract_bad} — input error "
+            f"(parse failure / `->` / unknown name), rc=2"))
+        return 2
     return 0 if (failed == 0 and vacuous == 0) else 1
 
 

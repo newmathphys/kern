@@ -28,11 +28,11 @@
 ## Measured facts (this repository, current tree)
 
 - Core Zig tests: **631** (`623 passed + 8 skipped`, 0 failed); KERN-Next: **53**;
-  full catalog: **662**.
+  full catalog: **667**.
 - Lean 4: **147 theorems in 8 files, 0 errors, 0 sorry**.
 - Mutation score on the Zig kernel: **1871 / 1871 killed (100.0 %)** across
   **21 files**, no sampling, zero survivors.
-- Can-fail harness: **228 CHECK targets, 275 non-vacuous cases, 0 vacuous**.
+- Can-fail harness: **230 CHECK targets, 277 non-vacuous cases, 0 vacuous**.
 - Cross-architecture: **443 passed / 8 skipped / 0 failed** on x86_64, ARM64 and
   PowerPC64 big-endian (QEMU).
 - WebAssembly: `kernc.wasm` (**145 036 bytes**) exports `kern_wasm_verify_proof`,
