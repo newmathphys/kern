@@ -2,7 +2,7 @@
  "version": "v2.9.1",
  "core_tests": 636,
  "next_tests": 53,
- "catalog": 667,
+ "catalog": 672,
  "check_targets": 230,
  "canfail_cases": 277,
  "mutation_sites": 1871,

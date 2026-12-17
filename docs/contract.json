@@ -1,15 +1,15 @@
 {
  "schema": "kern.contract/1",
- "generated_at": "2026-12-17T09:46:12Z",
+ "generated_at": "2026-12-17T12:05:42Z",
  "generator": "tools/gen_contract.py",
  "sources": [
   {
    "path": "docs/facts.json",
-   "sha256": "3c017b84de211edef0b0543d68732cb73ac364034dad169016d9c649223e1b88"
+   "sha256": "7b60fa5e09416032cbf784d70b9667bf53f92a21ce6dae143f7575e113d75906"
   },
   {
    "path": "docs/CAPABILITY_STATUS.md",
-   "sha256": "2a0c27c96adfa09e059faeb1fac88fe47fc56dcc39dca571741e37859d43882f"
+   "sha256": "a209c619617845c9117db2e95e12a2ddb6a6a6fa3024687e406e09287fc5834a"
   },
   {
    "path": "formal/certification/KNOWN_LIMITATIONS.md",
@@ -46,7 +46,7 @@
   "version": "v2.9.1",
   "core_tests": 636,
   "next_tests": 53,
-  "catalog": 667,
+  "catalog": 672,
   "check_targets": 230,
   "canfail_cases": 277,
   "mutation_sites": 1871,

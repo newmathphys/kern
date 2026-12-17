@@ -68,7 +68,7 @@ through KERN's **own engines** — no mocks, no hand-written verdicts:
 ## Registry facts this page is consistent with
 
 <!-- fact:core_tests -->636 core tests · <!-- fact:next_tests -->53 next tests ·
-<!-- fact:catalog -->667 catalog · <!-- fact:check_targets -->230 CHECK ·
+<!-- fact:catalog -->672 catalog · <!-- fact:check_targets -->230 CHECK ·
 <!-- fact:canfail_cases -->277 can-fail cases · <!-- fact:anchors -->230 anchors ·
 <!-- fact:registry_targets -->321 registry targets ·
 <!-- fact:meta_targets -->68 meta · <!-- fact:lean_theorems -->147 Lean theorems ·
