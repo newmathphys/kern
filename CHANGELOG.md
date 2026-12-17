@@ -6,6 +6,25 @@ this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 Every number below is produced by a command in the repository — see
 [`docs/METRICS.md`](docs/METRICS.md) and [`docs/evidence/`](docs/evidence/).
 ## [Unreleased] — дефект #344 закрыт: `define-fun` разворачивается, EVM-тождества `trusted 0`
+### Звуковость и честность отчёта (найдено полевым прогоном RII VPN)
+
+- **P0: несколько `@kern:ensures`/`@kern:requires` теперь соединяются через `and`.**
+  Старый код брал ПОСЛЕДНЕЕ условие, и функция с двумя постусловиями получала
+  `[PASS]`, даже если первое нарушено (ложное «доказано»). Гейт
+  `multi-ensures-check` не вакуумный: он падает на прежнем поведении.
+- **`->` и неизвестные имена в контракте** — именованный отказ `rc=2` со строкой и
+  идентификатором, без traceback (раньше — падение или молчаливый пропуск).
+- **`kernc audit -h/--help`** печатает справку, а любой не-флаговый аргумент — `rc=2`.
+- **MCP: 9/9 инструментов.** Список флагов извлекателя строится из `argparse`
+  (52 флага), а не поддерживается вручную — рассинхрон больше не воспроизводится;
+  гейт `mcp-all-tools-check` проверяет каждый инструмент.
+- **Утечка 6.4 ГБ в `/tmp` закрыта у корня:** `canfail` ставит обработчики
+  `SIGTERM/SIGINT/SIGHUP` -> `SystemExit` (иначе `finally` не выполнялся и
+  worktree оставались), плюс `git worktree prune --expire=now`;
+  `temp_isolation_check.py` проверяет висячие worktree и `/tmp/kern-canfail-*`
+  старше 30 мин; `proof_parity.py` переведён на `mkdtemp` + `atexit`.
+
+
 ### Зависимости (Dependabot, применено вручную на актуальном main)
 
 Все четыре PR базировались на состоянии от 2026-11-28 (отставание 493–829 коммитов,
