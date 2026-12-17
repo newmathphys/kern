@@ -1,612 +1,617 @@
 === KERN EVIDENCE: core_tests ===
 === команда: zig test --dep compat -Mroot=src/test_root.zig -Mcompat=src/compat.zig ===
-=== дата: 2026-12-17T07:15:25Z ===
+=== дата: 2026-12-17T14:26:58Z ===
 
-1/636 test_root.test_0...OK
-2/636 core.eq2.test.EQ2: кодировка p | (n << 1)...OK
-3/636 core.eq2.test.🔴 СПЕКА: Eq2.encode(p,n) и псевдонимы p()/n() (полный API спеки)...OK
-4/636 core.eq2.test.EQ2: T JOIN F = B (изоляция противоречий)...OK
-5/636 core.eq2.test.EQ2: биты p и n независимы...OK
-6/636 core.eq2.test.MATH: де Моргана для порядка истинности (полный перебор)...OK
-7/636 core.eq2.test.MATH: таблица отрицания notB (закрывает выживший мутант |->&)...OK
-8/636 core.eq2.test.EQ2: конфляция ~ переворачивает порядок знаний...OK
-9/636 core.eq2.test.EQ2: конфляция инволютивна (~~a = a)...OK
-10/636 core.eq2.test.EQ2: конфляция и отрицание коммутируют...OK
-11/636 core.eq2.test.B4: разбор символа — полный круг, мусор отвергнут (не приведён к N)...OK
-12/636 core.eq2.test.B4: коммутативность joinK/meetK/andT/orT (полный перебор 4x4)...OK
-13/636 core.eq2.test.B4: ассоциативность joinK/meetK/andT/orT (полный перебор 4x4x4)...OK
-14/636 core.eq2.test.B4: идемпотентность joinK/meetK/andT/orT...OK
-15/636 core.eq2.test.B4: поглощение a v (a ^ b) = a и a ^ (a v b) = a...OK
-16/636 core.eq2.test.B4: not — инволюция и неподвижные точки N, B (паранепротиворечивость)...OK
-17/636 core.hash_algo.test.HASH-ALGO: разбор значений заголовка (ровно 1 или 2)...OK
-18/636 core.hash_algo.test.HASH-ALGO: BLAKE3 и SHA-256 дают РАЗНЫЕ хеши (не подменяют друг друга)...OK
-19/636 core.hash_algo.test.HASH-ALGO: BLAKE3-256 совпадает с эталонным вектором...OK
-20/636 core.hash_algo.test.HASH-ALGO: SHA-256 совпадает с эталонным вектором...OK
-21/636 core.hash_algo.test.HASH-ALGO: имена и числовые коды согласованы со спецификацией...OK
-22/636 core.hash_algo.test.HASH-ALGO: SPEC-тест — hash_algo=3 (неизвестный) отвергается...OK
-23/636 core.codec.test.CODEC: roundtrip deflate на сжимаемых данных...OK
-24/636 core.codec.test.CODEC: несжимаемые данные дают null (нет выигрыша)...OK
-25/636 core.codec.test.CODEC: zstd объявлен, но НЕ реализован — честный отказ...OK
-26/636 core.codec.test.CODEC: порог — мелкие объекты не сжимаются...OK
-27/636 core.codec.test.CODEC: завышенная длина отвергается (zip-бомба)...OK
-28/636 core.codec.test.CODEC: raw проверяет длину...OK
-29/636 core.codec.test.CODEC: fromInt отвергает неизвестный код...OK
-30/636 core.blake3_simd8.test.SIMD8: бит-в-бит совпадение со std.Blake3 на краевых длинах...OK
-31/636 core.blake3_simd8.test.SIMD8: разные длины в одной пачке — все полосы независимы...OK
-32/636 core.blake3_simd8.test.SIMD8-АТАКА: подмена 1 байта в ОДНОЙ полосе ломает только её дайджест...OK
-33/636 core.object_entry.test.CONF-15: ObjectEntry разбирается и держит 96-байтную раскладку...OK
-34/636 core.object_entry.test.CONF-15: мусор в reserved-байтах отвергается...OK
-35/636 core.kimg_reader.test.KimgHeader.parse: валидный заголовок...OK
-36/636 core.kimg_reader.test.🔴 СПЕКА: мажорная версия != 1 отвергается (UnsupportedVersion)...OK
-37/636 core.kimg_reader.test.🔴 СПЕКА: hash_algo вне {1,2} отвергается (InvalidHashAlgo)...OK
-38/636 core.kimg_reader.test.KimgHeader.parse: битый magic отвергается...OK
-39/636 core.kimg_reader.test.KimgHeader.parse: таблица за пределами файла отвергается...OK
-40/636 core.kimg_reader.test.KimgHeader.parse: слишком короткий файл отвергается...OK
-41/636 core.kimg_reader.test.SEC-01: переполнение offset+size отвергается (не паника, не приём)...OK
-42/636 core.kimg_reader.test.MERKLE: пересчёт корня совпадает и ловит подмену...OK
-43/636 core.kimg_reader.test.SEC: гигантский object_count не вешает парсер (DoS-защита)...OK
-44/636 core.kimg_reader.test.KimgHeader.parse: неверный размер заголовка отвергается (BadHeaderSize)...OK
-45/636 core.kimg_reader.test.KimgHeader.parse: payload за границей файла отвергается (PayloadOutOfBounds)...OK
-46/636 core.kimg_reader.test.Ф3: неизвестный REQUIRED-флаг отвергается...OK
-47/636 core.kimg_reader.test.Ф3: неизвестный OPTIONAL-флаг пропускается (совместимость вперёд)...OK
-48/636 core.kimg_reader.test.Ф3: big-endian образ -> WrongEndianness, а не «другая версия»...OK
-49/636 core.kernfs_router.test.CONF-13: path traversal и валидация формата...OK
-50/636 core.kernfs_router.test.SEC-03: NUL-инъекция и побег через /claims...OK
-51/636 core.kernfs_router.test.ФИКС ФАЗ 1/3: mountFromBytes находит файл и отдаёт zero-copy срез...OK
-52/636 core.kernfs_router.test.🔴 МУТАНТ: getString отвергает смещение ЗА пределами пула строк...OK
-53/636 core.kernfs_router.test.🔴 МУТАНТ: objectPayloadRaw не проверяет хеш, objectPayload — проверяет...OK
-54/636 core.kernfs_router.test.ФИКС МУТАНТ #2: objectPayloadRaw читает ровно compressed_size...OK
-55/636 core.kernfs_router.test.ГРАНИЦА: objectPayloadRaw отвергает выход за пределы payload...OK
-56/636 core.kernfs_router.test.ФИКС CONF-06: запись в KERNFS отвергается AccessDenied...OK
-57/636 core.kernfs_router.test.ФИКС MERKLE: подмена байта в образе ломает монтирование...OK
-58/636 core.kernfs_router.test.ФИКС МУТАНТ: payloadSlice читает ровно compressed_size (единое правило #55)...OK
-59/636 core.kernfs_router.test.ДЕФЕКТ #55: payloadSlice и objectPayloadRaw дают ОДИН срез...OK
-60/636 core.kernfs_router.test.ФИКС МУТАНТ: hasPath требует флаг HAS_LOGICAL_PATH (бит 1)...OK
-61/636 core.kernfs_router.test.ФИКС МУТАНТ: /raw/ ищет только объекты типа Source (0x0002)...OK
-62/636 core.kernfs_router.test.ФИКС МУТАНТ: /claims/ ищет только объекты типа Claim (0x0005)...OK
-63/636 core.kernfs_router.test.TAMPER: порча 1 байта в середине .kimg блокирует монтирование...OK
-64/636 core.kernfs_router.test.TRUNCATION: обрезанный образ отвергается без паники...OK
-65/636 core.kernfs_router.test.ФИКС ЦЕЛОСТНОСТИ: подмена payload отвергается (digest-сверка)...OK
-66/636 core.kernfs_router.test.ГРАНИЦЫ: payload_offset за пределами региона -> FileNotFound...OK
-67/636 core.kernfs_router.test.КЛАСТЕРНЫЙ КЭШ: подмена в СОСЕДНЕМ объекте кластера ловится при первом чтении...OK
-68/636 core.kernfs_router.test.КЛАСТЕРНЫЙ КЭШ: корректный образ — содержимое и повторное чтение совпадают...OK
-69/636 core.kernfs_router.test.МУТАНТ ==->!=: кэш кластера работает и во ВТОРОМ байте (n=16)...OK
-70/636 core.kernfs_router.test.МУТАНТ >=->>: индекс РОВНО на границе байта не читает память...OK
-71/636 core.kernfs_router.test.МУТАНТ >=->>: objectPayloadCached отвергает idx == objects.len...OK
-72/636 core.kernfs_router.test.МУТАНТ or->and: СЖАТЫЙ объект в кластере НЕ идёт в пакетный путь...OK
-73/636 core.kernfs_router.test.МУТАНТ false->true: СЖАТЫЙ объект в ПОЛНОМ кластере не идёт в пакет...OK
-74/636 core.kernfs_router.test.МУТАНТ >=->>: КРУПНЫЙ объект (>1024) в кластере идёт поштучным путём...OK
-75/636 core.kernfs_router.test.ГРАНИЦА: logical_path_offset ровно на границе пула не читает память...OK
-76/636 core.kernfs_router.test.Ф3: no-mmap — мутация исходного буфера НЕ меняет ответы...OK
-77/636 core.kimg_writer.test.KIMG-WRITER: сборка образа и чтение через KERNFS (roundtrip)...OK
-78/636 core.kimg_writer.test.ГРАНИЦА: пустой Builder -> BuildError.Empty...OK
-79/636 core.kimg_writer.test.ГРАНИЦА: объект с пустым содержимым и длинным путём...OK
-80/636 core.kimg_writer.test.CRASH-CONSISTENCY: запись атомарна, .tmp не остаётся...OK
-81/636 core.kimg_writer.test.ДОЛГОВЕЧНОСТЬ: данные сброшены на носитель (fsync), образ читается...OK
-82/636 core.kimg_writer.test.СЖАТИЕ: сквозной roundtrip через .kimg (deflate) + подмена ловится...OK
-83/636 core.kimg_writer.test.СЖАТИЕ: подмена в СЖАТОМ объекте -> PayloadTampered...OK
-84/636 core.kimg_writer.test.МУТАНТ >=->>: каталог синхронизируется и при fd == 0 (нет утечки)...OK
-85/636 core.kimg_writer.test.ДЕФЕКТ #128: подмена ПЕЧАТНОЙ буквы в ИМЕНИ ловится Merkle-корнем...OK
-86/636 core.kimg_writer.test.ДЕФЕКТ #128: корень ХЕШИРУЕТ имя ТОЛЬКО при флаге пути (свойство)...OK
-87/636 core.mmap_guard.test.SIGBUS: обработчик устанавливается, флаг сбрасывается/читается...OK
-88/636 core.mmap_guard.test.SIGBUS: страница PROT_NONE создаётся и освобождается (инфраструктура)...OK
-89/636 attest.test.АТТЕСТАЦИЯ: валидный сертификат проверяется...OK
-90/636 attest.test.АТТЕСТАЦИЯ: подмена вердикта отвергается...OK
-91/636 attest.test.АТТЕСТАЦИЯ: подмена Merkle-корня отвергается...OK
-92/636 attest.test.АТТЕСТАЦИЯ: чужой ключ не подтверждает подпись...OK
-93/636 attest.test.АТТЕСТАЦИЯ: сериализация сертификата (round-trip) — 136 байт...OK
-94/636 attest.test.АТТЕСТАЦИЯ: битый сертификат отвергается (magic/версия)...OK
-95/636 owner.test.АВТОРСТВО: ключ-замок валиден (подпись соответствует публичному ключу)...OK
-96/636 owner.test.АВТОРСТВО: подмена подписи отвергается...OK
-97/636 owner.test.АВТОРСТВО: tokenHex даёт ожидаемую строку...OK
-98/636 verifier.admission_gate.test.CONF-30.4: отвергается устаревший сертификат (несовпадение AST)...OK
-99/636 verifier.admission_gate.test.ФИКС АТАКИ 1: ОДИН БАЙТ 0xAA больше НЕ даёт e=1...OK
-100/636 verifier.admission_gate.test.ФИКС АТАКИ 1: внешний решатель-стаб НЕ принимает одиночный байт...OK
-101/636 verifier.admission_gate.test.успех: структурно корректный свидетель от ВНЕШНЕГО чекера даёт e=1...OK
-102/636 verifier.admission_gate.test.CONF-04: анти-вакуумный шлюз захлопывается (вердикт внешнего чекера)...OK
-103/636 verifier.admission_gate.test.политика: allowed_checkers — битовая маска 1 << checker_id...OK
-104/636 verifier.admission_gate.test.🔴 ФИКС: checker_id >= 32 НЕ получает прав checker 0 (заворот маски)...OK
-105/636 verifier.admission_gate.test.доверие к пруверу: запрещённый checker_id отвергается...OK
-106/636 verifier.admission_gate.test.Ф1: сертификат ДРУГОГО типа запроса отвергается...OK
-107/636 verifier.admission_gate.test.Ф1: совпадающий тип запроса не ломает допуск...OK
-108/636 verifier.z3_bridge.test.Z3BRIDGE: отсутствие z3 не роняет мост (graceful degradation)...OK
-109/636 verifier.z3_bridge.test.Z3BRIDGE: без Z3 контракт НЕ подтверждается (verifyContract=false)...OK
-110/636 verifier.z3_bridge.test.Z3BRIDGE → ВРАТА: без Z3 один байт 0xAA даёт e=0...OK
-111/636 verifier.z3_bridge.test.Z3 РЕАЛЬНЫЙ: валидный контракт подтверждается...OK
-112/636 verifier.z3_bridge.test.Z3 РЕАЛЬНЫЙ: неверный контракт отвергается (контрпример)...OK
-113/636 verifier.z3_bridge.test.ВРАТА + РЕАЛЬНЫЙ Z3: корректный контракт даёт e=1 (ПЕРВЫЙ РАЗ!)...OK
-114/636 verifier.z3_bridge.test.ВРАТА + РЕАЛЬНЫЙ Z3: багованный контракт даёт e=0 (контрпример)...OK
-115/636 verifier.z3_bridge.test.Z3 + КЭШ ДОКАЗАТЕЛЬСТВ: второй вызов не дёргает решатель...OK
-116/636 verifier.z3_bridge.test.ГРАНИЦА: мусорный SMT не роняет мост...OK
-117/636 verifier.z3_bridge.test.РЕСУРСЫ: 50 запросов Z3 не текут FD и не плодят зомби...OK
-118/636 verifier.z3_bridge.test.ХАРДКОР: при SAT извлекается модель-свидетель (стр. 106)...OK
-119/636 verifier.z3_bridge.test.ДЕФЕКТ #105: executeStatus НЕ оставляет владеемой модели (нет утечки)...OK
-120/636 verifier.z3_bridge.test.ИНЪЕКЦИЯ: fault_pct=0 НЕ расходует энтропию PRNG (стр. 85)...OK
-121/636 verifier.z3_bridge.test.ИНЪЕКЦИЯ: отказ чтения вывода возвращает управление НЕМЕДЛЕННО (стр. 182)...OK
-122/636 verifier.z3_bridge.test.ЗВУЧНОСТЬ: вакуумное предусловие НЕ признаётся доказанным (стр. 262)...OK
-123/636 verifier.z3_bridge.test.ХАРДКОР: countZombieChildren ВИДИТ реального зомби (стр. 486)...OK
-124/636 verifier.z3_bridge.test.ГРАНИЦА: procStatOf не читает за буфером (rp+2 == len)...OK
-125/636 verifier.z3_bridge.test.PEAK: пик параллельных слотов учитывает МАКСИМУМ (CAS-цикл)...OK
-126/636 verifier.z3_bridge.test.ТАЙМАУТ: зависший решатель снимается потоком-убийцей (стр. 52 и 238)...OK
-127/636 verifier.z3_bridge.test.ОШИБКА РЕШАТЕЛЯ: ненулевой код выхода -> ToolError (стр. 297)...OK
-128/636 verifier.unsat_core.test.UNSAT CORE (mock): извлечение имён ядра из вывода Z3...OK
-129/636 verifier.unsat_core.test.UNSAT CORE (mock): sat не даёт ядра...OK
-130/636 verifier.unsat_core.test.UNSAT CORE (скрипт): содержит :named и get-unsat-core...OK
-131/636 verifier.unsat_core.test.UNSAT CORE (РЕАЛЬНЫЙ Z3): локализация точной конфликтующей строки...OK
-132/636 verifier.unsat_core.test.UNSAT CORE (файл): скрипт БЕЗ цели — все ассерты трекаются, goal отсутствует...OK
-133/636 verifier.unsat_core.test.UNSAT CORE (РЕАЛЬНЫЙ Z3, файл): ядро без шумового пункта + неприводимость...OK
-134/636 verifier.unsat_core.test.UNSAT CORE (файл): совместный набор даёт SAT и пустое ядро...OK
-135/636 verifier.builtin_lia.test.LIA: НЕСОВМЕСТНО x<=5 и x>=10 (звучимый UNSAT)...OK
-136/636 verifier.builtin_lia.test.LIA: СОВМЕСТНО x<=5 и x>=0 -> точка ПРОВЕРЕНА прямым счётом...OK
-137/636 verifier.builtin_lia.test.LIA: целочисленный сдвиг — x>5 и x<6 НЕСОВМЕСТНЫ над Z...OK
-138/636 verifier.builtin_lia.test.LIA: вне вычислимого фрагмента -> ЧЕСТНЫЙ unknown (не догадка)...OK
-139/636 verifier.builtin_lia.test.LIA: сумма противоречивых границ по ДВУМ переменным -> UNSAT...OK
-140/636 verifier.builtin_lia.test.МУТАНТ 223: одночленные ограничения дают точку (не unknown)...OK
-141/636 verifier.builtin_lia.test.METAMORPHIC: инвариантность к порядку строк, переименованию переменных и масштабу x3...OK
-142/636 verifier.builtin_lia.test.МУТАНТ 126: бюджет MAX_VARS — противоречие на 32-й элиминации...OK
-143/636 verifier.builtin_lia.test.МУТАНТ 80: combine не теряет слагаемые при слиянии...OK
-144/636 verifier.builtin_lia.test.МУТАНТ 189: satisfies отвергает невалидную точку...OK
-145/636 verifier.builtin_lia.test.ДЕФЕКТ #166: нулевой коэффициент НЕ должен блокировать исключение...OK
-146/636 verifier.zig_ast_verify.test.zig_ast_verify: контракты достаются из док-комментариев...OK
-147/636 verifier.zig_ast_verify.test.zig_ast_verify: текст контракта -> SMT (and/or/сравнения/арифметика)...OK
-148/636 verifier.zig_ast_verify.test.zig_ast_verify: типы подмножества и их границы...OK
-149/636 verifier.zig_ast_verify.test.zig_ast_verify: числа с разделителями и шестнадцатеричные...OK
-150/636 verifier.theory_cli.test.theory_cli: токенизация строки спецификации...OK
-151/636 verifier.theory_cli.test.theory_cli: интервал печатается, пустой распознаётся...OK
-152/636 verifier.theory_cli.test.шаг D: парсер регулярки + анализ ReDoS...OK
-153/636 verifier.theory_cli.test.шаг D: парсер FAIL-CLOSED на синтаксисе вне подмножества (#385)...OK
-154/636 verifier.proof_check.test.PROOF: парсер S-выражений разбирает вложенность и отвергает мусор...OK
-155/636 verifier.proof_check.test.PROOF: структурное равенство и дополнение литералов...OK
-156/636 verifier.proof_check.test.PROOF (РЕАЛЬНЫЙ ВЫВОД Z3): все проверки проходят, Фаркаш разобран арифметически...OK
-157/636 verifier.proof_check.test.PROOF-АТАКА: разорванная цепочка trans* отвергается (дефект #118)...OK
-158/636 verifier.proof_check.test.PROOF-АТАКА: подделанная аксиома ite (def-axiom) отвергается (дефект #118)...OK
-159/636 verifier.proof_check.test.PROOF-АТАКА: ЛОЖНАЯ ite-эквивалентность в rewrite отвергается (дефект #118)...OK
-160/636 verifier.proof_check.test.ПОЗИТИВ: цепочка trans* и аксиома ite ПРОВЕРЯЮТСЯ (дефект #118)...OK
-161/636 verifier.proof_check.test.ПОЗИТИВ: поглощение константы в and/or ПРОВЕРЯЕТСЯ (дефект #430, шаг 1)...OK
-162/636 verifier.proof_check.test.PROOF-АТАКА: НЕпоглощающая константа в and НЕ проверяется (дефект #430, шаг 1)...OK
-163/636 verifier.proof_check.test.ПОЗИТИВ: коммутативность равенства ПРОВЕРЯЕТСЯ (дефект #430, шаг 2)...OK
-164/636 verifier.proof_check.test.PROOF-АТАКА: НЕкоммутативный оператор и разные операнды отвергаются (#430, шаг 2)...OK
-165/636 verifier.proof_check.test.PROOF-АТАКА: подменённая посылка (fake assume) отвергается...OK
-166/636 verifier.proof_check.test.PROOF-АТАКА: правило-дыра hole отвергается...OK
-167/636 verifier.proof_check.test.PROOF-АТАКА: лишний литерал в клаузе ломает резолюцию...OK
-168/636 verifier.proof_check.test.PROOF-АТАКА: испорченный коэффициент Фаркаша отвергается...OK
-169/636 verifier.proof_check.test.PROOF-АТАКА: корень выводит не false...OK
-170/636 verifier.proof_check.test.PROOF (РЕАЛЬНЫЙ Z3): подтверждение требует разбора вывода и минимального ядра...OK
-171/636 verifier.proof_check.test.PROOF (РЕАЛЬНЫЙ Z3): выполнимая формула НЕ даёт подтверждения...OK
-172/636 verifier.proof_check.test.PROOF-АТАКА: подделанный rewrite между двумя сравнениями отвергается...OK
-173/636 verifier.proof_check.test.PROOF: нормализация сравнений — рефлексивность и перестановка сторон...OK
-174/636 verifier.proof_check.test.PROOF: линейная нормализация закрывает арифметические тождества...OK
-175/636 verifier.proof_check.test.PROOF: and-elim / monotonicity / trans через ССЫЛКИ на шаги проверяются...OK
-176/636 verifier.proof_check.test.PROOF: подстановка и and-elim на разборе термов...OK
-177/636 verifier.proof_check.test.PROOF: булева нормализация — де Морган, раскрытие =, порядок операндов...OK
-178/636 verifier.proof_check.test.ХАРДКОР: Deep Nesting Bomb ('(' * 50000) не должен ронять процесс...OK
-179/636 verifier.proof_check.test.ДЕФЕКТ #371: предел вложенности ДОСТАТОЧЕН для официального вывода SMT-LIB...OK
-180/636 verifier.proof_check.test.ДЕФЕКТ #371: причина отказа при превышении предела названа ТОЧНО...OK
-181/636 verifier.proof_check.test.ХАРДКОР: инъекция отказов аллокатора в parseSexp (0 утечек)...OK
-182/636 verifier.proof_check.test.ХАРДКОР: инъекция отказов аллокатора в extractAsserts (0 утечек)...OK
-183/636 verifier.proof_check.test.ХАРДКОР: verifyEqRule — trans проверяется по СУЩЕСТВУ...OK
-184/636 verifier.proof_check.test.ХАРДКОР: verifyEqRule — symm и защита от не-равенств...OK
-185/636 verifier.proof_check.test.ХАРДКОР: verifyAndElim — конъюнкт из and выводится...OK
-186/636 verifier.proof_check.test.ХАРДКОР: verifyMonotonicity — подстановка A -> B проверяется...OK
-187/636 verifier.proof_check.test.ХАРДКОР: extractAsserts пропускает `;`-комментарии (стр. 515)...OK
-188/636 verifier.proof_check.test.ХАРДКОР: trans с БИТЫМ числом посылок отвергается (стр. 805, 809)...OK
-189/636 verifier.proof_check.test.ХАРДКОР: parseLin отвергает список без атомарной головы (стр. 933)...OK
-190/636 verifier.proof_check.test.ХАРДКОР: negLiteralAsLeZero отвергает атом и неверную длину (стр. 975)...OK
-191/636 verifier.proof_check.test.ХАРДКОР: mp с ОБРАТНЫМ равенством принимается (стр. 1062)...OK
-192/636 verifier.proof_check.test.ХАРДКОР: mp отвергает посылку, НЕ совпадающую с заключением (стр. 1061)...OK
-193/636 verifier.proof_check.test.ХАРДКОР: линейный путь равенства требует ЛИНЕЙНОСТИ ОБЕИХ сторон (стр. 706)...OK
-194/636 verifier.proof_check.test.ХАРДКОР: `;`-комментарий ВНУТРИ assert с несбалансированной скобкой (стр. 515)...OK
-195/636 verifier.proof_check.test.ХАРДКОР: and-elim с НЕДОСТАТОЧНЫМ числом аргументов отвергается (стр. 819)...OK
-196/636 verifier.proof_check.test.ХАРДКОР: negLiteralAsLeZero отвергает НЕ-сравнение (стр. 990)...OK
-197/636 verifier.proof_check.test.ХАРДКОР: not-or-elim отвергает ЧУЖОЕ заключение (стр. 855)...OK
-198/636 verifier.proof_check.test.ХАРДКОР: unit-resolution с парой (not P), P -> verified (стр. 1164)...OK
-199/636 verifier.proof_check.test.ХАРДКОР: аксиомы теории массивов ROW1/ROW2/Extensionality (#445)...OK
-200/636 verifier.proof_check.test.ХАРДКОР: входной let в контракте раскрывается (#441)...OK
-201/636 verifier.proof_check.test.ХАРДКОР: 1-битная таблица истинности в rewrite (#440)...OK
-202/636 verifier.proof_check.test.ХАРДКОР: monotonicity — конгруэнция по аргументам (#439)...OK
-203/636 verifier.proof_check.test.ХАРДКОР: остаток из ОДНОГО литерала, равного ВСЕЙ цели, -> verified (#431, шаг 3)...OK
-204/636 verifier.proof_check.test.ХАРДКОР: not-or-elim с МАЛЫМ числом аргументов отвергается (стр. 843)...OK
-205/636 verifier.proof_check.test.ХАРДКОР: ruleOf не падает на ПУСТОМ списке в голове (стр. 309)...OK
-206/636 verifier.proof_check.test.ХАРДКОР: isComplementCmp отвергает СОВПАДАЮЩИЕ сравнения (стр. 478)...OK
-207/636 verifier.proof_check.test.ХАРДКОР: verifyEqRule symm требует >= 3 элементов (стр. 798)...OK
-208/636 verifier.proof_check.test.ХАРДКОР: negLiteralAsLeZero отвергает НЕРАЗБИРАЕМЫЙ операнд (стр. 978)...OK
-209/636 verifier.proof_check.test.ХАРДКОР: mp отвергает шаг из МЕНЕЕ 4 элементов (стр. 1053)...OK
-210/636 verifier.proof_check.test.ХАРДКОР: mp отвергает ЧУЖУЮ голову посылки (стр. 1060)...OK
-211/636 verifier.proof_check.test.PROOF: let-БОМБА не раздувает память — бюджет раскрытия держит...OK
-212/636 verifier.proof_check.test.ПУНКТ 3: ВЕРНАЯ невесовая th-lemma принимается (система несовместна)...OK
-213/636 verifier.proof_check.test.ПУНКТ 3: ФАЛЬШИВНАЯ невесовая th-lemma ОТВЕРГАЕТСЯ (система совместна)...OK
-214/636 verifier.proof_check.test.ПУНКТ 3: расщепление — СОВМЕСТНЫЙ набор клауз ОТВЕРГАЕТСЯ (.bad)...OK
-215/636 verifier.proof_check.test.ПУНКТ 3: расщепление — НЕСОВМЕСТНЫЙ набор клауз ДОКАЗЫВАЕТСЯ (.verified)...OK
-216/636 verifier.proof_check.test.ПУНКТ 3: intro-def — корректное определение ПРИНИМАЕТСЯ...OK
-217/636 verifier.proof_check.test.ПУНКТ 3: intro-def — САМОРЕФЕРЕНТНОЕ определение ОТВЕРГАЕТСЯ...OK
-218/636 verifier.proof_check.test.ПУНКТ 3: lemma — разрядка гипотезы ПРИНИМАЕТСЯ...OK
-219/636 verifier.proof_check.test.ПУНКТ 3: lemma — НЕразряженная гипотеза ОТВЕРГАЕТСЯ...OK
-220/636 verifier.proof_check.test.ПУНКТ 3: rewrite (1) антисимметричность (= P 0) <=> (and (<= P 0) (>= P 0))...OK
-221/636 verifier.proof_check.test.ПУНКТ 3: rewrite (2) перенос (= X Y) <=> (= (+ X (* (- 1) Y)) 0)...OK
-222/636 verifier.proof_check.test.ПУНКТ 3: rewrite (3) переворот ite под равенством...OK
-223/636 verifier.proof_check.test.ПУНКТ 3 (5Г-3): and-де-Морган ПРИНИМАЕТСЯ, подделка ОТВЕРГАЕТСЯ...OK
-224/636 verifier.proof_check.test.ПУНКТ 3 (5Г-3): подстановка ПРОВЕРЕННОГО определения intro-def...OK
-225/636 verifier.proof_check.test.ХАРДКОР: инъекция отказов аллокатора в builtin_lia.checkUnsat (0 утечек)...OK
-226/636 verifier.proof_check.test.ХАРДКОР: отказ аллокатора в verifyProof — 0 утечек, без паники...OK
-227/636 verifier.proof_check.test.МУТАНТ 288: sexpEqNum — списки РАЗНОЙ длины не равны...OK
-228/636 verifier.proof_check.test.ПУНКТ 26: constCmpEval — константное сравнение вычисляется, неконстантное НЕТ...OK
-229/636 verifier.proof_check.test.ПУНКТ 26: constIteEq — свёртка ite с КОНСТАНТНЫМ условием...OK
-230/636 verifier.proof_check.test.ПУНКТ 26: рефлексивность равенства (= A A) = true, разные термы — НЕТ...OK
-231/636 verifier.proof_check.test.МУТАНТ 1174: verifyLemma отвергает не-шаг в первом аргументе...OK
-232/636 verifier.proof_check.test.МУТАНТ 1397: negAlternatives отказывает на нелинейных термах...OK
-233/636 verifier.proof_check.test.МУТАНТ 2140: контрарная пара НЕ-сравнений -> .unsat...OK
-234/636 verifier.proof_check.test.МУТАНТ 1920: asLeZero обрабатывает (not (or Y)) с одним дизъюнктом...OK
-235/636 verifier.proof_check.test.МУТАНТ 1937: asLeZero отвергает (= a b c) — неверная арность...OK
-236/636 verifier.proof_check.test.МУТАНТ 2070: checkMp отвергает посылку из 2 элементов (без panic)...OK
-237/636 verifier.proof_check.test.МУТАНТ 2084: isClause(атом) = false (без panic)...OK
-238/636 verifier.proof_check.test.МУТАНТ 1308: iteSwapEq отвергает, если правая часть НЕ ite...OK
-239/636 verifier.proof_check.test.МУТАНТ 49: ProofVerdict{} по умолчанию НЕ доказан...OK
-240/636 verifier.proof_check.test.МУТАНТ 1892: pushLin при отказе аллокатора возвращает false...OK
-241/636 verifier.proof_check.test.МУТАНТ 1267: isNegOfTerm отвергает НЕ-атомную голову...OK
-242/636 verifier.proof_check.test.ПУНКТ 27: linTautEq — тавтология доказана, НЕтавтология ОТВЕРГНУТА...OK
-243/636 verifier.proof_check.test.ПУНКТ 27: pushLin отбрасывает нулевые коэффициенты (константа видна)...OK
-244/636 verifier.proof_check.test.ПУНКТ 29: commEq — коммутативность +/* принимается, вычитание НЕТ...OK
-245/636 verifier.proof_check.test.ПУНКТ 26/30: deMorganEq — обе стороны, полярность, НЕ-эквивалент отвергнут...OK
-246/636 verifier.proof_check.test.ПУНКТ 26: andTautEq — тавтологичный конъюнкт отбрасывается, не-тавтология НЕТ...OK
-247/636 verifier.proof_check.test.ПУНКТ 29: andEquivEq — эквивалентные конъюнкции, НЕэквивалентные отвергнуты...OK
-248/636 verifier.proof_check.test.ИСПЫТАНИЕ А: 30 подделок реального вывода abs.c ОТВЕРГАЮТСЯ...OK
-249/636 verifier.proof_check.test.МУТАНТЫ 1876/2427/2601: защитные `return false` обязаны отвергать...OK
-250/636 verifier.proof_check.test.ДЕФЕКТ #155: битая ссылка @xN в th-lemma -> ОТКАЗ (не «доказано»)...OK
-251/636 verifier.proof_check.test.КЛАМП: верхняя оценка ite-терма доказуема (шаг Z3, trusted: 0)...OK
-252/636 verifier.proof_check.test.#303: вид запроса управляет требованием привязки посылок...OK
-253/636 verifier.proof_check.test.CVE-B: n-арные суммы и канонизация сравнений (trusted: 0)...OK
-254/636 verifier.proof_check.test.#344: define-fun раскрывается ПОДСТАНОВКОЙ, атомы не теряются...OK
-255/636 verifier.proof_check.test.#344: НЕГАТИВНЫЙ — подделанная подстановка НЕ проходит...OK
-256/636 verifier.proof_check.test.#344: константная арифметика — floor-деление, mod, отказ на делении на ноль...OK
-257/636 verifier.proof_check.test.ЕВКЛИДОВО деление при b < 0 (SMT-LIB2), а не floor — и БЕЗ паники...OK
-258/636 verifier.proof_check.test.ПЕРЕПОЛНЕНИЕ константной арифметики — ОТКАЗ, а не wrapping (сорт Int)...OK
-259/636 verifier.proof_check.test.#745: узкий BitVec — верные тождества приняты, ложные отвергнуты...OK
-260/636 verifier.proof_check.test.#751: concat — ширина без переполнения (32+32 отказ, 16+16 посчитано)...OK
-261/636 verifier.proof_check.test.#750: бит-слайсинг — верное принято, саботаж отвергнут...OK
-262/636 verifier.dag_pool.test.DAG: AC-равенство or(a, or(b,c)) == or(c,b,a) — ОДИН NodeId...OK
-263/636 verifier.dag_pool.test.DAG: not(not(x)) == x — двойное отрицание снимается при создании...OK
-264/636 verifier.dag_pool.test.DAG: атомы интернируются идемпотентно (одно имя — один NodeId)...OK
-265/636 verifier.dag_pool.test.DAG: and(a,a) == a (дедуп), но xor(a,a) != a (дедуп там НЕзвучен)...OK
-266/636 verifier.dag_pool.test.DAG: разные термы — разные NodeId (нет ложного склеивания)...OK
-267/636 verifier.dag_pool.test.dag_pool: ШИРИНЫ литералов #b/#x/(_ bvN W)...OK
-268/636 verifier.dag_pool.test.dag_pool: bvadd — несовпадение ширин ДАЁТ null (саботаж)...OK
-269/636 verifier.dag_pool.test.dag_pool: concat суммирует; extract ЗА ГРАНИЦЕЙ -> null (саботаж)...OK
-270/636 verifier.dag_lower.test.LOWER: затенение let даёт (and p1 q2), а НЕ (and p1 p1)...OK
-271/636 verifier.dag_lower.test.LOWER: AC-равенство через let — (let (($x (or p1 q2))) (or r3 $x)) == (or p1 q2 r3)...OK
-272/636 verifier.dag_lower.test.LOWER: соседние let с ОДНИМ именем не смешиваются...OK
-273/636 verifier.dag_lower.test.LOWER: неизвестный оператор не теряется (сохраняется имя)...OK
-274/636 verifier.dag_lower.test.LOWER: замер на файле доказательства (KERN_DAG_MEASURE)...OK
-275/636 verifier.dag_check.test.НЕЙТРАЛЬНАЯ КОНСТАНТА: and(true,X) ≡ X, НО and(false,X) ≢ X (саботаж)...OK
-276/636 verifier.dag_check.test.ЗВУЧНОСТЬ: eq(atom,atom) с ДВУМЯ null-ширинами -> ОТКАЗ (не Int-тавтология)...OK
-277/636 verifier.dag_check.test.КОДИРОВЩИК: concat/extract по known answer (биты не перепутаны)...OK
-278/636 verifier.dag_check.test.ПОБИТОВОЕ: bvand≢bvor (саботаж), Де Морган ДА, разные ширины НЕТ...OK
-279/636 verifier.dag_check.test.ГИПОТЕЗЫ > 64: 70 разряженных -> dischargedRoot true (граница второго слова u64)...OK
-280/636 verifier.dag_check.test.ГИПОТЕЗЫ > 64: гипотеза #68 (второе слово) НЕ разряжена -> отказа...OK
-281/636 verifier.dag_check.test.STEP: @x резолвится в запись шага, посылка и заключение на месте...OK
-282/636 verifier.dag_check.test.STEP: let привязывает @x, ссылка после закрытия let не висит...OK
-283/636 verifier.dag_check.test.STEP: затенение @x берёт ВНУТРЕННЮЮ привязку, а после let восстанавливает внешнюю...OK
-284/636 verifier.dag_check.test.STEP: неразрешённая @-ссылка СЧИТАЕТСЯ, а не выдаётся за посылку...OK
-285/636 verifier.dag_check.test.STEP: census считает шаги по правилам...OK
-286/636 verifier.dag_check.test.RUP: unit-resolution доказывается (or p1 q2), (not p1) |= q2...OK
-287/636 verifier.dag_check.test.RUP-САБОТАЖ 1: выкинута нужная посылка -> НЕ доказано...OK
-288/636 verifier.dag_check.test.RUP-САБОТАЖ 2: подменён литерал заключения -> НЕ доказано...OK
-289/636 verifier.dag_check.test.RUP: пустая клауза (false) среди посылок доказывает что угодно...OK
-290/636 verifier.dag_check.test.REWRITE: AC-перестановка (= (or p q) (or q p)) доказана за O(1)...OK
-291/636 verifier.dag_check.test.REWRITE-САБОТАЖ: разные литералы -> НЕ доказано...OK
-292/636 verifier.dag_check.test.TRANS: цепочка (= a b), (= b c) |= (= a c) доказана...OK
-293/636 verifier.dag_check.test.TRANS-САБОТАЖ: разорванная цепочка -> НЕ доказано...OK
-294/636 verifier.dag_check.test.MONOTONICITY: (= p1 q2) |= (= (or p1 r3) (or q2 r3)) доказана (AC-порядок)...OK
-295/636 verifier.dag_check.test.MONOTONICITY-САБОТАЖ: равенство не про тот аргумент -> НЕ доказано...OK
-296/636 verifier.dag_check.test.MONOTONICITY-САБОТАЖ: разные операторы -> НЕ доказано...OK
-297/636 verifier.dag_check.test.MP: P и (= P Q) |= Q доказано...OK
-298/636 verifier.dag_check.test.DEF-AXIOM: клауза Цейтина (or (not (and a b)) a) — тавтология...OK
-299/636 verifier.dag_check.test.DEF-AXIOM-САБОТАЖ: не-тавтологичная клауза -> НЕ доказана...OK
-300/636 verifier.dag_check.test.REWRITE: булева эквивалентность (de Morgan) доказывается таблицей истинности...OK
-301/636 verifier.dag_check.test.STEP: замер разбора на файле доказательства (KERN_DAG_CHECK)...OK
-302/636 verifier.dag_check.test.INTRO-DEF: корректная аксиома ite доказывается...OK
-303/636 verifier.dag_check.test.INTRO-DEF-САБОТАЖ: n внутри условия c (подделка n=1 и n=0) -> отказ...OK
-304/636 verifier.dag_check.test.INTRO-DEF-САБОТАЖ: повторный ввод того же имени -> отказ...OK
-305/636 verifier.dag_check.test.INTRO-DEF-САБОТАЖ: условия не противоположны -> отказ...OK
-306/636 verifier.dag_check.test.INTRO-DEF-САБОТАЖ: три дизъюнкта вместо двух -> отказ...OK
-307/636 verifier.dag_check.test.INTRO-DEF-САБОТАЖ: n внутри t -> отказ...OK
-308/636 verifier.dag_check.test.UR: резолюция (or A B), not A |- B доказывается...OK
-309/636 verifier.dag_check.test.UR-САБОТАЖ 1: (or (or A B) C) и not C |- A НЕ доказывается...OK
-310/636 verifier.dag_check.test.UR-САБОТАЖ 2: единичная посылка не дополняет ни один литерал -> отказ...OK
-311/636 verifier.dag_check.test.UR-САБОТАЖ 3: в заключении литерал, не бывший в клаузе -> отказ...OK
-312/636 verifier.dag_check.test.mp-ДЫРА: (mp P (= P P) false) обязан быть unverified...OK
-313/636 verifier.dag_check.test.mp-ЗВУЧНО: (mp P (= P Q) Q) доказывается...OK
-314/636 verifier.dag_check.test.mp-САБОТАЖ: явное заключение не равно правой части -> отказ...OK
-315/636 verifier.dag_check.test.SUBST-САБОТАЖ: подстановка ОДНОЙ ВЕТКИ вместо ite -> отказ...OK
-316/636 verifier.dag_check.test.LIN-САБОТАЖ: (>= t 0) <=> (>= (* -1 t) 0) -> unverified...OK
-317/636 verifier.dag_check.test.LIN-ЗВУЧНО: (= 0 (+ r (* -1 i))) <=> (= r i) доказывается (k = -1 для =)...OK
-318/636 verifier.dag_check.test.DEMORG: два одинаковых >= -> unverified (k1*k2 > 0)...OK
-319/636 verifier.dag_check.test.DEMORG-ЗВУЧНО: правильная пара (not >=, not <=) -> proven...OK
-320/636 verifier.dag_check.test.INTRO-DEF-7: имя n встречается в asserts -> unverified...OK
-321/636 verifier.dag_check.test.INTRO-DEF-7-КОНТРОЛЬ: без имени в asserts тот же шаг доказан...OK
-322/636 verifier.dag_check.test.MUT: стенд a8 (KERN_MUT_A8)...OK
-323/636 verifier.dag_check.test.ORACLE: (or p q) и p -> q следует? НЕТ (есть ветвь p) -> false...OK
-324/636 verifier.dag_check.test.ORACLE-САБОТАЖ: (or (>= a 0) (>= b 0)) -> (>= b 0) НЕ следует (нет ¬A)...OK
-325/636 verifier.dag_check.test.FOLD: (= false (= false true)) доказывается свёрткой констант (QF_S шаг 27)...OK
-326/636 verifier.dag_check.test.FOLD-САБОТАЖ: (= true (= false true)) НЕ доказывается...OK
-327/636 verifier.dag_check.test.STR: str.contains(r, "../") == str.contains(r, str.++ из seq.unit) — по байтам...OK
-328/636 verifier.dag_check.test.STR-САБОТАЖ: str.contains(r, "..") != str.contains(r, str.++ из "../") -> отказ...OK
-329/636 verifier.dag_check.test.IFF-TRUE: p |- (= p true)...OK
-330/636 verifier.dag_check.test.IFF-FALSE: (not p) |- (= p false)...OK
-331/636 verifier.dag_check.test.IFF-САБОТАЖ: p |- (= p false) НЕ следует...OK
-332/636 verifier.dag_check.test.SYMM: (= a b) |- (= b a)...OK
-333/636 verifier.dag_check.test.РАЗРЯДКА: lemma выводит C = not(H) ЦЕЛИКОМ (H = ¬C)...OK
-334/636 verifier.dag_check.test.РАЗРЯДКА-САБОТАЖ: lemma выводит C, гипотеза ¬D (D != C) — НЕ разряжено...OK
-335/636 verifier.dag_check.test.AC: (and p q) = (and q p)...OK
-336/636 verifier.dag_check.test.AC-САБОТАЖ: (and p q) != (and p r)...OK
-337/636 verifier.dag_check.test.ОТРИЦАНИЕ СРАВНЕНИЯ: not(a<=b) = (b<a)...OK
-338/636 verifier.dag_check.test.КЛАСС СРАВНЕНИЙ: (a>=b) = (b<=a)...OK
-339/636 verifier.dag_check.test.СТРОГОСТЬ-САБОТАЖ: (a>=b) != (a>b)...OK
-340/636 verifier.dag_check.test.НОЛЬ: (= 0 (+ a (* -1 b))) = (= a b)...OK
-341/636 verifier.dag_check.test.НОЛЬ-САБОТАЖ: (= 5 (+ a (* -1 b))) != (= a b)...OK
-342/636 verifier.dag_check.test.X!=0: not(= 0 X) = or(not(>= X 0), not(<= X 0))...OK
-343/636 verifier.dag_check.test.X!=0-САБОТАЖ: СТРОГАЯ пара НЕ равна not(= 0 X) (¬(X>0)∨¬(X<0) ≡ истина)...OK
-344/636 verifier.dag_check.test.BOOL-IFF: клауза p ∨ ¬q ∨ ¬(p=q) — тавтология...OK
-345/636 verifier.dag_check.test.BOOL-IFF-САБОТАЖ: клауза p ∨ ¬q ∨ (p=q) НЕ тавтология...OK
-346/636 verifier.dag_check.test.MONO: (= a (not b)) |- (= (not a) b) — двойное отрицание...OK
-347/636 verifier.dag_check.test.MONO-САБОТАЖ: (= a (not b)) НЕ даёт (= (not a) (not b))...OK
-348/636 verifier.dag_check.test.X!=0-РАЗНЫЕ-X-САБОТАЖ: or(not(>= x 0), not(<= y 0)) НЕ равно not(= 0 x)...OK
-349/636 verifier.dag_check.test.НОЛЬ-САБОТАЖ-2: (= 0 (+ a b)) НЕ равно (= a b)...OK
-350/636 verifier.dag_check.test.AC-РАЗНАЯ-ДЛИНА-САБОТАЖ: (and p q r) НЕ равно (and p q)...OK
-351/636 verifier.dag_check.test.BV ДЕ МОРГАН: bvnot(bvor(bvnot a, bvnot b)) = bvand(a, b)...OK
-352/636 verifier.dag_check.test.BV ДВОЙНОЕ ОТРИЦАНИЕ: bvnot(bvnot a) = a...OK
-353/636 verifier.dag_check.test.BV-САБОТАЖ: bvnot(bvor(bvnot a, bvnot b)) != bvor(a, b)...OK
-354/636 verifier.dag_check.test.AC-ТЕГИ: (bvand a b) = (bvand b a)...OK
-355/636 verifier.dag_check.test.AC-ТЕГИ-САБОТАЖ: (bvand a b) != (bvor a b)...OK
-356/636 verifier.dag_check.test.BV ДОПОЛНЕНИЕ: bvnot(x) = bvxor(x, (_ bv1 1))...OK
-357/636 verifier.dag_check.test.BV ДОПОЛНЕНИЕ 8 бит: bvnot(x) = bvxor(x, (_ bv255 8))...OK
-358/636 verifier.dag_check.test.BV ДОПОЛНЕНИЕ-САБОТАЖ: bvnot(x) != bvxor(x, (_ bv2 8))...OK
-359/636 verifier.dag_check.test.ДЕ МОРГАН n-арный: bvnot(bvor(~a, ~b, ~c)) = bvand(a,b,c)...OK
-360/636 verifier.dag_check.test.ДЕ МОРГАН-САБОТАЖ: bvnot(bvor(~a, ~b, ~c)) != bvand(a, b, d)...OK
-361/636 verifier.dag_check.test.НЕЗВУКОВОСТЬ ЗАКРЫТА: (= ((_ extract 0 0) x) x) НЕ доказуемо...OK
-362/636 verifier.dag_check.test.НЕЗВУКОВОСТЬ ЗАКРЫТА-2: (= ((_ zero_extend 8) x) x) НЕ доказуемо...OK
-363/636 verifier.dag_check.test.UP: длинная Цейтин-клауза (X ∨ Y ∨ ¬(X∨Y)) — тавтология...OK
-364/636 verifier.dag_check.test.UP-САБОТАЖ: (X ∨ Y ∨ ¬(X∨Z)) — НЕ тавтология...OK
-365/636 verifier.dag_check.test.UP-САБОТАЖ-2: (X ∨ ¬(Y∨Z)) — НЕ тавтология...OK
-366/636 verifier.dag_check.test.UR-ЮНИТЫ: ¬(q ∨ ¬C) даёт юнит C и снимает ¬C из клаузы...OK
-367/636 verifier.dag_check.test.UR-ЮНИТЫ-САБОТАЖ: тот же набор, но заключение q2 — НЕ следует...OK
-368/636 verifier.dag_check.test.UR-ЛИШНЯЯ-ПОСЫЛКА: (p ∨ q), ¬p, ¬r ⟹ q — доказано...OK
-369/636 verifier.dag_check.test.UR-ЛИШНЯЯ-ПОСЫЛКА-САБОТАЖ: тот же набор, но заключение p — НЕ следует...OK
-370/636 verifier.dag_check.test.UR-НЕ-СНИМАТЬ-ВЫВОД: посылка с комплементом заключения пропускается...OK
-371/636 verifier.dag_check.test.UR-НЕ-СНИМАТЬ-ВЫВОД-САБОТАЖ: без снятия вывод не выводится...OK
-372/636 verifier.dag_check.test.UR-ЮНИТЫ-ВЫВОД: юнит не снимает литерал заключения...OK
-373/636 verifier.dag_check.test.UR-ЮНИТЫ-ВЫВОД-САБОТАЖ: снятие литерала вывода дало бы ложный вывод...OK
-374/636 verifier.dag_check.test.UP-IFF: X ∨ ¬d ∨ ¬(d = X) — тавтология (15 листьев -> путь UP)...OK
-375/636 verifier.dag_check.test.UP-IFF-САБОТАЖ: X ∨ Y ∨ ¬d ∨ ¬(d = Z) при Z вне клаузы — НЕ тавтология...OK
-376/636 verifier.dag_check.test.UP-IFF-ПОЛОЖИТЕЛЬНЫЙ: d ∨ X ∨ Y ∨ (d = (X∨Y)) — тавтология...OK
-377/636 verifier.dag_check.test.UP-SPLIT: ¬(A=B) ∨ (A∧B) ∨ (¬A∧¬B) — тавтология (нужны ОБЕ ветви)...OK
-378/636 verifier.dag_check.test.UP-SPLIT-САБОТАЖ: ¬(A=B) ∨ (A∧B) — НЕ тавтология (ветвь A=F,B=F)...OK
-379/636 verifier.dag_check.test.MONO-AC: L=bvand(e,X,Y), R=bvand(e,A), посылка A=bvand(X,Y)...OK
-380/636 verifier.dag_check.test.MONO-AC-САБОТАЖ: без посылки A=bvand(X,Y) — НЕ доказано...OK
-381/636 verifier.dag_check.test.AC-ДВА-ПРОХОДА: bvand(a, bvnot(bvnot(bvand(x,y)))) = bvand(a,x,y)...OK
-382/636 verifier.dag_check.test.AC-ДВА-ПРОХОДА-САБОТАЖ: одиночный bvnot НЕ снимается...OK
-383/636 verifier.dag_check.test.SAT-1: (or p1..p15) — НЕ тавтология...OK
-384/636 verifier.dag_check.test.SAT-2: (or p1 (not p2) p3..p15) — НЕ тавтология...OK
-385/636 verifier.dag_check.test.SAT-3: (not (= a b)) (and a b) — НЕ тавтология (ветвь A=F,B=F)...OK
-386/636 verifier.dag_check.test.SAT-4: (= x y) (or (= y z) (= x z)) — НЕ тавтология (iff над НЕбулевыми)...OK
-387/636 verifier.dag_check.test.SAT-5: реальная форма sid=45 — ТАВТОЛОГИЯ...OK
-388/636 verifier.dag_check.test.AC-САБОТАЖ: bvsub НЕ ассоциативен — bvsub(a,bvsub(b,c)) != bvsub(a,b,c)...OK
-389/636 verifier.dag_check.test.AC-САБОТАЖ-2: bvadd ассоциативен — bvadd(a,bvadd(b,c)) = bvadd(a,b,c)...OK
-390/636 verifier.dag_check.test.TH-LEMMA/INT: клауза (<= x -1) ∨ (>= x 0) ДОКАЗАНА над Int (шаг 1a)...OK
-391/636 verifier.dag_check.test.TH-LEMMA/INT контроль: (<= x 0) ∨ (>= x 0) доказана БЕЗ ужесточения...OK
-392/636 verifier.dag_check.test.TH-LEMMA/INT САБОТАЖ 1: граница сдвинута на единицу -> НЕ доказано...OK
-393/636 verifier.dag_check.test.TH-LEMMA/INT САБОТАЖ 2: второй литерал ослаблен -> НЕ доказано...OK
-394/636 verifier.dag_check.test.TH-LEMMA ЗВУЧНОСТЬ: та же клауза над Real -> ОТКАЗ (ужесточать нельзя)...OK
-395/636 verifier.dag_check.test.TH-LEMMA ЗВУЧНОСТЬ: BV-объявленная переменная -> ОТКАЗ (не целая)...OK
-396/636 verifier.dag_check.test.TH-LEMMA ЗВУЧНОСТЬ: сорт НЕ объявлен -> ОТКАЗ (не угадываем Int)...OK
-397/636 verifier.dag_check.test.AND-ELIM: конъюнкт конъюнкции ДОКАЗАН...OK
-398/636 verifier.dag_check.test.AND-ELIM САБОТАЖ: не конъюнкт -> НЕ доказан...OK
-399/636 verifier.dag_check.test.ARRAY ROW-hit: select(store(a,i,v),i)=v ДОКАЗАНО...OK
-400/636 verifier.dag_check.test.ARRAY ROW-hit САБОТАЖ: подменено значение -> НЕ доказано...OK
-401/636 verifier.dag_check.test.ARRAY ROW-hit САБОТАЖ: подменён индекс -> НЕ доказано...OK
-402/636 verifier.dag_check.test.ARRAY ROW-else: (= i j) или (= select(store a i v) j, select a j) ДОКАЗАНО...OK
-403/636 verifier.dag_check.test.ARRAY ROW-else САБОТАЖ: чужой индекс в select(a,j) -> НЕ доказано...OK
-404/636 verifier.dag_check.test.ARRAY ROW-else САБОТАЖ: индексы в дизъюнкте не совпали -> НЕ доказано...OK
-405/636 verifier.dag_check.test.СВЁРТКА КОНСТАНТ: (= (>= 0 1) false) ДОКАЗАНО (вычислением)...OK
-406/636 verifier.dag_check.test.СВЁРТКА КОНСТАНТ: (= (+ 2 3) 5) ДОКАЗАНО...OK
-407/636 verifier.dag_check.test.СВЁРТКА КОНСТАНТ САБОТАЖ: неверная константа -> НЕ доказано...OK
-408/636 verifier.dag_check.test.СВЁРТКА КОНСТАНТ САБОТАЖ: переменная под видом константы -> НЕ доказано...OK
-409/636 verifier.dag_check.test.НОРМ.ФОРМА >: (> a b) эквивалентно not(<= a b) — ДОКАЗАНО...OK
-410/636 verifier.dag_check.test.НОРМ.ФОРМА > САБОТАЖ: (> a b) не эквивалентно (<= a b) -> НЕ доказано...OK
-411/636 verifier.dag_check.test.BOOL-КОНСТАНТЫ: and(X,true) = X, НО and(X,false) НЕ = X (саботаж)...OK
-412/636 verifier.dag_check.test.ITE-ПОДЪЁМ: (<= (ite c a b) r) раскладывается по случаям — ДОКАЗАНО...OK
-413/636 verifier.dag_check.test.ITE-ПОДЪЁМ САБОТАЖ: ветвь подменена -> НЕ доказано...OK
-414/636 verifier.dag_check.test.ITE-ПОДЪЁМ САБОТАЖ: конъюнкт заменён на дизъюнкт -> НЕ доказано...OK
-415/636 verifier.dag_check.test.РЕГРЕСС RII: rii_d6_scales_dimensions — 35/35 шагов, trusted 0 (было 3)...OK
-416/636 verifier.dag_check.test.РЕФЛЕКСИВНОСТЬ: (= (f x) (f x)) -> true ДОКАЗАНО...OK
-417/636 verifier.dag_check.test.РЕФЛЕКСИВНОСТЬ САБОТАЖ: (= (f x) (f y)) -> true НЕ доказано...OK
-418/636 verifier.dag_check.test.САБОТАЖ ПОДСТАНОВОК: (= (not p1) (not false)) при p1=true НЕ доказано...OK
-419/636 verifier.dag_check.test.ПОДСТАНОВКИ: (= (not p1) (not true)) при p1=true ДОКАЗАНО...OK
-420/636 verifier.fm_solver.test.FM: положительный контроль — x<=0 и -x+1<=0 несовместны...OK
-421/636 verifier.fm_solver.test.FM-САБОТАЖ 1: x<=0 и -x<=0 совместны (x=0) -> unknown...OK
-422/636 verifier.fm_solver.test.FM-САБОТАЖ 2: граница строгого неравенства...OK
-423/636 verifier.fm_solver.test.FM-САБОТАЖ 3: гигантские коэффициенты -> без паники...OK
-424/636 verifier.model_extract.test.MODEL: положительные, отрицательные, булевы, BitVec...OK
-425/636 verifier.model_extract.test.MODEL: функции С АРГУМЕНТАМИ пропускаются (это не значения входа)...OK
-426/636 verifier.model_extract.test.MODEL: пустая модель -> пустой список (не паника)...OK
-427/636 verifier.model_extract.test.MODEL: мусорный ввод -> пустой список, без паники...OK
-428/636 verifier.model_extract.test.MODEL: усечённый ввод не роняет парсер...OK
-429/636 verifier.model_extract.test.MODEL: незакрытое значение не даёт мусорного связывания...OK
-430/636 verifier.model_extract.test.ХАРДКОР: define-fun БЕЗ значения пропускается (стр. 117)...OK
-431/636 verifier.model_extract.test.ГРАНИЦА: skipSexpr на КОНЦЕ ввода не читает память (стр. 43)...OK
-432/636 verifier.model_extract.test.ГРАНИЦА: extract на УСЕЧЁННОМ define-fun не читает память (стр. 95)...OK
-433/636 verifier.model_extract.test.MODEL CHECK: модель удовлетворяет всем ассертам -> ok...OK
-434/636 verifier.model_extract.test.MODEL CHECK: ЛОЖНЫЙ ассерт -> spurious (модель ОТВЕРГНУТА)...OK
-435/636 verifier.model_extract.test.MODEL CHECK: BitVec вне фрагмента -> unsupported (это НЕ «ок»)...OK
-436/636 verifier.model_extract.test.MODEL CHECK: div/mod по правилам SMT-LIB (пол и знак делителя)...OK
-437/636 verifier.model_extract.test.MODEL CHECK: несвязанное имя -> unsupported (НЕ spurious)...OK
-438/636 verifier.model_extract.test.MODEL CHECK: пустой контракт -> ok с нулём проверенных...OK
-439/636 verifier.model_extract.test.МУТАНТ 66: renderValue НЕ сворачивает (- 42 7) — внутри пробел...OK
-440/636 verifier.model_extract.test.МУТАНТ 245: обрыв входа -> Malformed (без выхода за границы)...OK
-441/636 verifier.model_extract.test.МУТАНТ 295: evalTerm(or true false) = true...OK
-442/636 verifier.model_extract.test.МУТАНТ 188: inRange ловит выход за i64...OK
-443/636 verifier.model_extract.test.МУТАНТ 196: div при нулевом остатке не поправляется...OK
-444/636 verifier.model_extract.test.МУТАНТ 204: mod при нулевом остатке равен 0...OK
-445/636 verifier.model_extract.test.МУТАНТ 222: ПУСТОЙ вход -> Malformed (без чтения за границей)...OK
-446/636 verifier.model_extract.test.МУТАНТ 250: 9 аргументов -> Unsupported...OK
-447/636 verifier.model_extract.test.МУТАНТ 261: (-) без аргументов -> Malformed...OK
-448/636 verifier.model_extract.test.МУТАНТ 263: унарный минус меняет знак...OK
-449/636 verifier.model_extract.test.МУТАНТ 287: (>= 5 5) и (<= 5 5) истинны...OK
-450/636 verifier.model_extract.test.МУТАНТ 299: not с одним аргументом вычисляется...OK
-451/636 verifier.model_extract.test.МУТАНТ 303: ite с тремя аргументами вычисляется...OK
-452/636 verifier.model_extract.test.МУТАНТ 318: assert в конце текста не падает...OK
-453/636 verifier.model_extract.test.МУТАНТ 315: assert без пробела после слова разбирается...OK
-454/636 verifier.array_theory.test.ARRAY: скрипт содержит аксиому Маккарти (select(store))...OK
-455/636 verifier.array_theory.test.ARRAY (РЕАЛЬНЫЙ Z3): select(store(a,i,v),i) = v доказано (unsat)...OK
-456/636 verifier.array_theory.test.ARRAY (РЕАЛЬНЫЙ Z3): независимость ячеек при i≠j доказана (unsat)...OK
-457/636 verifier.array_theory.test.ARRAY (РЕАЛЬНЫЙ Z3): защищённая запись безопасна (unsat = доказано)...OK
-458/636 verifier.array_theory.test.ARRAY (РЕАЛЬНЫЙ Z3): OOB-индекс достижим (sat = уязвимость видна)...OK
-459/636 verifier.chc.test.CHC: скрипт содержит индуктивную схему (inv, forall, HORN)...OK
-460/636 verifier.chc.test.CHC (РЕАЛЬНЫЙ Z3): цикл x:=0; while(x<10) x++; даёт x>=10 — ДОКАЗАНО (sat)...OK
-461/636 verifier.chc.test.CHC (РЕАЛЬНЫЙ Z3): ложное постусловие x<5 — инварианта НЕТ (unsat = БАГ)...OK
-462/636 verifier.chc.test.CHC (РЕАЛЬНЫЙ Z3): инвариант чётности x:=0; while(x<10) x+=2 — чётность ДОКАЗАНА...OK
-463/636 verifier.string_theory.test.STRINGS: скрипт содержит строковые ограничения SMT-LIB...OK
-464/636 verifier.string_theory.test.STRINGS (РЕАЛЬНЫЙ Z3): строка с '..' существует (sat)...OK
-465/636 verifier.string_theory.test.STRINGS (РЕАЛЬНЫЙ Z3): УЯЗВИМОСТЬ — '..' проходит при вырезании '/' (sat)...OK
-466/636 verifier.string_theory.test.STRINGS (РЕАЛЬНЫЙ Z3): нуль-байтовая инъекция достижима (sat)...OK
-467/636 verifier.string_theory.test.STRINGS (РЕАЛЬНЫЙ Z3): regex a* корректно исключает 'b' (unsat)...OK
-468/636 verifier.cegis.test.CEGIS (РЕАЛЬНЫЙ Z3): x*8 ≡ x<<3 доказано на ВСЕЙ области (unsat)...OK
-469/636 verifier.cegis.test.CEGIS (РЕАЛЬНЫЙ Z3): x*8 ≢ x<<2 — контрпример найден (sat)...OK
-470/636 verifier.cegis.test.CEGIS (РЕАЛЬНЫЙ Z3): СИНТЕЗ x*8 → найдено (bvshl x 3)...OK
-471/636 verifier.cegis.test.CEGIS (РЕАЛЬНЫЙ Z3): СИНТЕЗ x*16 → найдено (bvshl x 4)...OK
-472/636 verifier.cegis.test.CEGIS (РЕАЛЬНЫЙ Z3): x*3 невыразим сдвигом → НЕ найдено (честный отказ)...OK
-473/636 verifier.dtmc.test.DTMC: смещённая монета — P(провал) = 0.01...OK
-474/636 verifier.dtmc.test.DTMC: 3 попытки с p=0.9 — P(провал) = 0.1³ = 0.001...OK
-475/636 verifier.dtmc.test.DTMC PCTL: проверка порога P≤0.01 [ F fail ]...OK
-476/636 verifier.dtmc.test.DTMC: нестохастическая матрица отвергается (модель некорректна)...OK
-477/636 verifier.abstract_interp.test.ABSINT: widening гарантирует завершение (растущий счётчик -> +inf)...OK
-478/636 verifier.abstract_interp.test.ABSINT: цикл x:=0; while(x<10) x+=1 — инвариант [0,9], выход x>=10...OK
-479/636 verifier.abstract_interp.test.ABSINT: шаг 2 — инвариант [0,9], выход x>=10...OK
-480/636 verifier.abstract_interp.test.ABSINT: интервалы — join/meet/widen/narrow корректны...OK
-481/636 verifier.abstract_interp.test.ABSINT: уход к переполнению — widening видит +∞ (потенциальный overflow)...OK
-482/636 verifier.noninterference.test.NONINTERFERENCE: ветвление по секрету = УТЕЧКА (Spectre-класс)...OK
-483/636 verifier.noninterference.test.NONINTERFERENCE: индекс массива по секрету = УТЕЧКА (cache-timing)...OK
-484/636 verifier.noninterference.test.NONINTERFERENCE: constant-time select НЕ даёт утечки ветвления...OK
-485/636 verifier.noninterference.test.NONINTERFERENCE: taint распространяется через присваивания...OK
-486/636 verifier.noninterference.test.NONINTERFERENCE: constant-time сравнение эквивалентно обычному...OK
-487/636 verifier.noninterference.test.NONINTERFERENCE: constant-time НЕ зависит от позиции отличия (ранний выход — ЗАВИСИТ)...
+1/641 test_root.test_0...OK
+2/641 core.eq2.test.EQ2: кодировка p | (n << 1)...OK
+3/641 core.eq2.test.🔴 СПЕКА: Eq2.encode(p,n) и псевдонимы p()/n() (полный API спеки)...OK
+4/641 core.eq2.test.EQ2: T JOIN F = B (изоляция противоречий)...OK
+5/641 core.eq2.test.EQ2: биты p и n независимы...OK
+6/641 core.eq2.test.MATH: де Моргана для порядка истинности (полный перебор)...OK
+7/641 core.eq2.test.MATH: таблица отрицания notB (закрывает выживший мутант |->&)...OK
+8/641 core.eq2.test.EQ2: конфляция ~ переворачивает порядок знаний...OK
+9/641 core.eq2.test.EQ2: конфляция инволютивна (~~a = a)...OK
+10/641 core.eq2.test.EQ2: конфляция и отрицание коммутируют...OK
+11/641 core.eq2.test.B4: разбор символа — полный круг, мусор отвергнут (не приведён к N)...OK
+12/641 core.eq2.test.B4: коммутативность joinK/meetK/andT/orT (полный перебор 4x4)...OK
+13/641 core.eq2.test.B4: ассоциативность joinK/meetK/andT/orT (полный перебор 4x4x4)...OK
+14/641 core.eq2.test.B4: идемпотентность joinK/meetK/andT/orT...OK
+15/641 core.eq2.test.B4: поглощение a v (a ^ b) = a и a ^ (a v b) = a...OK
+16/641 core.eq2.test.B4: not — инволюция и неподвижные точки N, B (паранепротиворечивость)...OK
+17/641 core.hash_algo.test.HASH-ALGO: разбор значений заголовка (ровно 1 или 2)...OK
+18/641 core.hash_algo.test.HASH-ALGO: BLAKE3 и SHA-256 дают РАЗНЫЕ хеши (не подменяют друг друга)...OK
+19/641 core.hash_algo.test.HASH-ALGO: BLAKE3-256 совпадает с эталонным вектором...OK
+20/641 core.hash_algo.test.HASH-ALGO: SHA-256 совпадает с эталонным вектором...OK
+21/641 core.hash_algo.test.HASH-ALGO: имена и числовые коды согласованы со спецификацией...OK
+22/641 core.hash_algo.test.HASH-ALGO: SPEC-тест — hash_algo=3 (неизвестный) отвергается...OK
+23/641 core.codec.test.CODEC: roundtrip deflate на сжимаемых данных...OK
+24/641 core.codec.test.CODEC: несжимаемые данные дают null (нет выигрыша)...OK
+25/641 core.codec.test.CODEC: zstd объявлен, но НЕ реализован — честный отказ...OK
+26/641 core.codec.test.CODEC: порог — мелкие объекты не сжимаются...OK
+27/641 core.codec.test.CODEC: завышенная длина отвергается (zip-бомба)...OK
+28/641 core.codec.test.CODEC: raw проверяет длину...OK
+29/641 core.codec.test.CODEC: fromInt отвергает неизвестный код...OK
+30/641 core.blake3_simd8.test.SIMD8: бит-в-бит совпадение со std.Blake3 на краевых длинах...OK
+31/641 core.blake3_simd8.test.SIMD8: разные длины в одной пачке — все полосы независимы...OK
+32/641 core.blake3_simd8.test.SIMD8-АТАКА: подмена 1 байта в ОДНОЙ полосе ломает только её дайджест...OK
+33/641 core.object_entry.test.CONF-15: ObjectEntry разбирается и держит 96-байтную раскладку...OK
+34/641 core.object_entry.test.CONF-15: мусор в reserved-байтах отвергается...OK
+35/641 core.kimg_reader.test.KimgHeader.parse: валидный заголовок...OK
+36/641 core.kimg_reader.test.🔴 СПЕКА: мажорная версия != 1 отвергается (UnsupportedVersion)...OK
+37/641 core.kimg_reader.test.🔴 СПЕКА: hash_algo вне {1,2} отвергается (InvalidHashAlgo)...OK
+38/641 core.kimg_reader.test.KimgHeader.parse: битый magic отвергается...OK
+39/641 core.kimg_reader.test.KimgHeader.parse: таблица за пределами файла отвергается...OK
+40/641 core.kimg_reader.test.KimgHeader.parse: слишком короткий файл отвергается...OK
+41/641 core.kimg_reader.test.SEC-01: переполнение offset+size отвергается (не паника, не приём)...OK
+42/641 core.kimg_reader.test.MERKLE: пересчёт корня совпадает и ловит подмену...OK
+43/641 core.kimg_reader.test.SEC: гигантский object_count не вешает парсер (DoS-защита)...OK
+44/641 core.kimg_reader.test.KimgHeader.parse: неверный размер заголовка отвергается (BadHeaderSize)...OK
+45/641 core.kimg_reader.test.KimgHeader.parse: payload за границей файла отвергается (PayloadOutOfBounds)...OK
+46/641 core.kimg_reader.test.Ф3: неизвестный REQUIRED-флаг отвергается...OK
+47/641 core.kimg_reader.test.Ф3: неизвестный OPTIONAL-флаг пропускается (совместимость вперёд)...OK
+48/641 core.kimg_reader.test.Ф3: big-endian образ -> WrongEndianness, а не «другая версия»...OK
+49/641 core.kernfs_router.test.CONF-13: path traversal и валидация формата...OK
+50/641 core.kernfs_router.test.SEC-03: NUL-инъекция и побег через /claims...OK
+51/641 core.kernfs_router.test.ФИКС ФАЗ 1/3: mountFromBytes находит файл и отдаёт zero-copy срез...OK
+52/641 core.kernfs_router.test.🔴 МУТАНТ: getString отвергает смещение ЗА пределами пула строк...OK
+53/641 core.kernfs_router.test.🔴 МУТАНТ: objectPayloadRaw не проверяет хеш, objectPayload — проверяет...OK
+54/641 core.kernfs_router.test.ФИКС МУТАНТ #2: objectPayloadRaw читает ровно compressed_size...OK
+55/641 core.kernfs_router.test.ГРАНИЦА: objectPayloadRaw отвергает выход за пределы payload...OK
+56/641 core.kernfs_router.test.ФИКС CONF-06: запись в KERNFS отвергается AccessDenied...OK
+57/641 core.kernfs_router.test.ФИКС MERKLE: подмена байта в образе ломает монтирование...OK
+58/641 core.kernfs_router.test.ФИКС МУТАНТ: payloadSlice читает ровно compressed_size (единое правило #55)...OK
+59/641 core.kernfs_router.test.ДЕФЕКТ #55: payloadSlice и objectPayloadRaw дают ОДИН срез...OK
+60/641 core.kernfs_router.test.ФИКС МУТАНТ: hasPath требует флаг HAS_LOGICAL_PATH (бит 1)...OK
+61/641 core.kernfs_router.test.ФИКС МУТАНТ: /raw/ ищет только объекты типа Source (0x0002)...OK
+62/641 core.kernfs_router.test.ФИКС МУТАНТ: /claims/ ищет только объекты типа Claim (0x0005)...OK
+63/641 core.kernfs_router.test.TAMPER: порча 1 байта в середине .kimg блокирует монтирование...OK
+64/641 core.kernfs_router.test.TRUNCATION: обрезанный образ отвергается без паники...OK
+65/641 core.kernfs_router.test.ФИКС ЦЕЛОСТНОСТИ: подмена payload отвергается (digest-сверка)...OK
+66/641 core.kernfs_router.test.ГРАНИЦЫ: payload_offset за пределами региона -> FileNotFound...OK
+67/641 core.kernfs_router.test.КЛАСТЕРНЫЙ КЭШ: подмена в СОСЕДНЕМ объекте кластера ловится при первом чтении...OK
+68/641 core.kernfs_router.test.КЛАСТЕРНЫЙ КЭШ: корректный образ — содержимое и повторное чтение совпадают...OK
+69/641 core.kernfs_router.test.МУТАНТ ==->!=: кэш кластера работает и во ВТОРОМ байте (n=16)...OK
+70/641 core.kernfs_router.test.МУТАНТ >=->>: индекс РОВНО на границе байта не читает память...OK
+71/641 core.kernfs_router.test.МУТАНТ >=->>: objectPayloadCached отвергает idx == objects.len...OK
+72/641 core.kernfs_router.test.МУТАНТ or->and: СЖАТЫЙ объект в кластере НЕ идёт в пакетный путь...OK
+73/641 core.kernfs_router.test.МУТАНТ false->true: СЖАТЫЙ объект в ПОЛНОМ кластере не идёт в пакет...OK
+74/641 core.kernfs_router.test.МУТАНТ >=->>: КРУПНЫЙ объект (>1024) в кластере идёт поштучным путём...OK
+75/641 core.kernfs_router.test.ГРАНИЦА: logical_path_offset ровно на границе пула не читает память...OK
+76/641 core.kernfs_router.test.Ф3: no-mmap — мутация исходного буфера НЕ меняет ответы...OK
+77/641 core.kimg_writer.test.KIMG-WRITER: сборка образа и чтение через KERNFS (roundtrip)...OK
+78/641 core.kimg_writer.test.ГРАНИЦА: пустой Builder -> BuildError.Empty...OK
+79/641 core.kimg_writer.test.ГРАНИЦА: объект с пустым содержимым и длинным путём...OK
+80/641 core.kimg_writer.test.CRASH-CONSISTENCY: запись атомарна, .tmp не остаётся...OK
+81/641 core.kimg_writer.test.ДОЛГОВЕЧНОСТЬ: данные сброшены на носитель (fsync), образ читается...OK
+82/641 core.kimg_writer.test.СЖАТИЕ: сквозной roundtrip через .kimg (deflate) + подмена ловится...OK
+83/641 core.kimg_writer.test.СЖАТИЕ: подмена в СЖАТОМ объекте -> PayloadTampered...OK
+84/641 core.kimg_writer.test.МУТАНТ >=->>: каталог синхронизируется и при fd == 0 (нет утечки)...OK
+85/641 core.kimg_writer.test.ДЕФЕКТ #128: подмена ПЕЧАТНОЙ буквы в ИМЕНИ ловится Merkle-корнем...OK
+86/641 core.kimg_writer.test.ДЕФЕКТ #128: корень ХЕШИРУЕТ имя ТОЛЬКО при флаге пути (свойство)...OK
+87/641 core.mmap_guard.test.SIGBUS: обработчик устанавливается, флаг сбрасывается/читается...OK
+88/641 core.mmap_guard.test.SIGBUS: страница PROT_NONE создаётся и освобождается (инфраструктура)...OK
+89/641 attest.test.АТТЕСТАЦИЯ: валидный сертификат проверяется...OK
+90/641 attest.test.АТТЕСТАЦИЯ: подмена вердикта отвергается...OK
+91/641 attest.test.АТТЕСТАЦИЯ: подмена Merkle-корня отвергается...OK
+92/641 attest.test.АТТЕСТАЦИЯ: чужой ключ не подтверждает подпись...OK
+93/641 attest.test.АТТЕСТАЦИЯ: сериализация сертификата (round-trip) — 136 байт...OK
+94/641 attest.test.АТТЕСТАЦИЯ: битый сертификат отвергается (magic/версия)...OK
+95/641 owner.test.АВТОРСТВО: ключ-замок валиден (подпись соответствует публичному ключу)...OK
+96/641 owner.test.АВТОРСТВО: подмена подписи отвергается...OK
+97/641 owner.test.АВТОРСТВО: tokenHex даёт ожидаемую строку...OK
+98/641 verifier.admission_gate.test.CONF-30.4: отвергается устаревший сертификат (несовпадение AST)...OK
+99/641 verifier.admission_gate.test.ФИКС АТАКИ 1: ОДИН БАЙТ 0xAA больше НЕ даёт e=1...OK
+100/641 verifier.admission_gate.test.ФИКС АТАКИ 1: внешний решатель-стаб НЕ принимает одиночный байт...OK
+101/641 verifier.admission_gate.test.успех: структурно корректный свидетель от ВНЕШНЕГО чекера даёт e=1...OK
+102/641 verifier.admission_gate.test.CONF-04: анти-вакуумный шлюз захлопывается (вердикт внешнего чекера)...OK
+103/641 verifier.admission_gate.test.политика: allowed_checkers — битовая маска 1 << checker_id...OK
+104/641 verifier.admission_gate.test.🔴 ФИКС: checker_id >= 32 НЕ получает прав checker 0 (заворот маски)...OK
+105/641 verifier.admission_gate.test.доверие к пруверу: запрещённый checker_id отвергается...OK
+106/641 verifier.admission_gate.test.Ф1: сертификат ДРУГОГО типа запроса отвергается...OK
+107/641 verifier.admission_gate.test.Ф1: совпадающий тип запроса не ломает допуск...OK
+108/641 verifier.z3_bridge.test.Z3BRIDGE: отсутствие z3 не роняет мост (graceful degradation)...OK
+109/641 verifier.z3_bridge.test.Z3BRIDGE: без Z3 контракт НЕ подтверждается (verifyContract=false)...OK
+110/641 verifier.z3_bridge.test.Z3BRIDGE → ВРАТА: без Z3 один байт 0xAA даёт e=0...OK
+111/641 verifier.z3_bridge.test.Z3 РЕАЛЬНЫЙ: валидный контракт подтверждается...OK
+112/641 verifier.z3_bridge.test.Z3 РЕАЛЬНЫЙ: неверный контракт отвергается (контрпример)...OK
+113/641 verifier.z3_bridge.test.ВРАТА + РЕАЛЬНЫЙ Z3: корректный контракт даёт e=1 (ПЕРВЫЙ РАЗ!)...OK
+114/641 verifier.z3_bridge.test.ВРАТА + РЕАЛЬНЫЙ Z3: багованный контракт даёт e=0 (контрпример)...OK
+115/641 verifier.z3_bridge.test.Z3 + КЭШ ДОКАЗАТЕЛЬСТВ: второй вызов не дёргает решатель...OK
+116/641 verifier.z3_bridge.test.ГРАНИЦА: мусорный SMT не роняет мост...OK
+117/641 verifier.z3_bridge.test.РЕСУРСЫ: 50 запросов Z3 не текут FD и не плодят зомби...OK
+118/641 verifier.z3_bridge.test.ХАРДКОР: при SAT извлекается модель-свидетель (стр. 106)...OK
+119/641 verifier.z3_bridge.test.ДЕФЕКТ #105: executeStatus НЕ оставляет владеемой модели (нет утечки)...OK
+120/641 verifier.z3_bridge.test.ИНЪЕКЦИЯ: fault_pct=0 НЕ расходует энтропию PRNG (стр. 85)...OK
+121/641 verifier.z3_bridge.test.ИНЪЕКЦИЯ: отказ чтения вывода возвращает управление НЕМЕДЛЕННО (стр. 182)...OK
+122/641 verifier.z3_bridge.test.ЗВУЧНОСТЬ: вакуумное предусловие НЕ признаётся доказанным (стр. 262)...OK
+123/641 verifier.z3_bridge.test.ХАРДКОР: countZombieChildren ВИДИТ реального зомби (стр. 486)...OK
+124/641 verifier.z3_bridge.test.ГРАНИЦА: procStatOf не читает за буфером (rp+2 == len)...OK
+125/641 verifier.z3_bridge.test.PEAK: пик параллельных слотов учитывает МАКСИМУМ (CAS-цикл)...OK
+126/641 verifier.z3_bridge.test.ТАЙМАУТ: зависший решатель снимается потоком-убийцей (стр. 52 и 238)...OK
+127/641 verifier.z3_bridge.test.ОШИБКА РЕШАТЕЛЯ: ненулевой код выхода -> ToolError (стр. 297)...OK
+128/641 verifier.unsat_core.test.UNSAT CORE (mock): извлечение имён ядра из вывода Z3...OK
+129/641 verifier.unsat_core.test.UNSAT CORE (mock): sat не даёт ядра...OK
+130/641 verifier.unsat_core.test.UNSAT CORE (скрипт): содержит :named и get-unsat-core...OK
+131/641 verifier.unsat_core.test.UNSAT CORE (РЕАЛЬНЫЙ Z3): локализация точной конфликтующей строки...OK
+132/641 verifier.unsat_core.test.UNSAT CORE (файл): скрипт БЕЗ цели — все ассерты трекаются, goal отсутствует...OK
+133/641 verifier.unsat_core.test.UNSAT CORE (РЕАЛЬНЫЙ Z3, файл): ядро без шумового пункта + неприводимость...OK
+134/641 verifier.unsat_core.test.UNSAT CORE (файл): совместный набор даёт SAT и пустое ядро...OK
+135/641 verifier.builtin_lia.test.LIA: НЕСОВМЕСТНО x<=5 и x>=10 (звучимый UNSAT)...OK
+136/641 verifier.builtin_lia.test.LIA: СОВМЕСТНО x<=5 и x>=0 -> точка ПРОВЕРЕНА прямым счётом...OK
+137/641 verifier.builtin_lia.test.LIA: целочисленный сдвиг — x>5 и x<6 НЕСОВМЕСТНЫ над Z...OK
+138/641 verifier.builtin_lia.test.LIA: вне вычислимого фрагмента -> ЧЕСТНЫЙ unknown (не догадка)...OK
+139/641 verifier.builtin_lia.test.LIA: сумма противоречивых границ по ДВУМ переменным -> UNSAT...OK
+140/641 verifier.builtin_lia.test.МУТАНТ 223: одночленные ограничения дают точку (не unknown)...OK
+141/641 verifier.builtin_lia.test.METAMORPHIC: инвариантность к порядку строк, переименованию переменных и масштабу x3...OK
+142/641 verifier.builtin_lia.test.МУТАНТ 126: бюджет MAX_VARS — противоречие на 32-й элиминации...OK
+143/641 verifier.builtin_lia.test.МУТАНТ 80: combine не теряет слагаемые при слиянии...OK
+144/641 verifier.builtin_lia.test.МУТАНТ 189: satisfies отвергает невалидную точку...OK
+145/641 verifier.builtin_lia.test.ДЕФЕКТ #166: нулевой коэффициент НЕ должен блокировать исключение...OK
+146/641 verifier.zig_ast_verify.test.zig_ast_verify: контракты достаются из док-комментариев...OK
+147/641 verifier.zig_ast_verify.test.zig_ast_verify: текст контракта -> SMT (and/or/сравнения/арифметика)...OK
+148/641 verifier.zig_ast_verify.test.zig_ast_verify: типы подмножества и их границы...OK
+149/641 verifier.zig_ast_verify.test.zig_ast_verify: числа с разделителями и шестнадцатеричные...OK
+150/641 verifier.theory_cli.test.theory_cli: токенизация строки спецификации...OK
+151/641 verifier.theory_cli.test.theory_cli: интервал печатается, пустой распознаётся...OK
+152/641 verifier.theory_cli.test.шаг D: парсер регулярки + анализ ReDoS...OK
+153/641 verifier.theory_cli.test.шаг D: парсер FAIL-CLOSED на синтаксисе вне подмножества (#385)...OK
+154/641 verifier.proof_check.test.PROOF: парсер S-выражений разбирает вложенность и отвергает мусор...OK
+155/641 verifier.proof_check.test.PROOF: структурное равенство и дополнение литералов...OK
+156/641 verifier.proof_check.test.PROOF (РЕАЛЬНЫЙ ВЫВОД Z3): все проверки проходят, Фаркаш разобран арифметически...OK
+157/641 verifier.proof_check.test.PROOF-АТАКА: разорванная цепочка trans* отвергается (дефект #118)...OK
+158/641 verifier.proof_check.test.PROOF-АТАКА: подделанная аксиома ite (def-axiom) отвергается (дефект #118)...OK
+159/641 verifier.proof_check.test.PROOF-АТАКА: ЛОЖНАЯ ite-эквивалентность в rewrite отвергается (дефект #118)...OK
+160/641 verifier.proof_check.test.ПОЗИТИВ: цепочка trans* и аксиома ite ПРОВЕРЯЮТСЯ (дефект #118)...OK
+161/641 verifier.proof_check.test.ПОЗИТИВ: поглощение константы в and/or ПРОВЕРЯЕТСЯ (дефект #430, шаг 1)...OK
+162/641 verifier.proof_check.test.PROOF-АТАКА: НЕпоглощающая константа в and НЕ проверяется (дефект #430, шаг 1)...OK
+163/641 verifier.proof_check.test.ПОЗИТИВ: коммутативность равенства ПРОВЕРЯЕТСЯ (дефект #430, шаг 2)...OK
+164/641 verifier.proof_check.test.PROOF-АТАКА: НЕкоммутативный оператор и разные операнды отвергаются (#430, шаг 2)...OK
+165/641 verifier.proof_check.test.PROOF-АТАКА: подменённая посылка (fake assume) отвергается...OK
+166/641 verifier.proof_check.test.PROOF-АТАКА: правило-дыра hole отвергается...OK
+167/641 verifier.proof_check.test.PROOF-АТАКА: лишний литерал в клаузе ломает резолюцию...OK
+168/641 verifier.proof_check.test.PROOF-АТАКА: испорченный коэффициент Фаркаша отвергается...OK
+169/641 verifier.proof_check.test.PROOF-АТАКА: корень выводит не false...OK
+170/641 verifier.proof_check.test.PROOF (РЕАЛЬНЫЙ Z3): подтверждение требует разбора вывода и минимального ядра...OK
+171/641 verifier.proof_check.test.PROOF (РЕАЛЬНЫЙ Z3): выполнимая формула НЕ даёт подтверждения...OK
+172/641 verifier.proof_check.test.PROOF-АТАКА: подделанный rewrite между двумя сравнениями отвергается...OK
+173/641 verifier.proof_check.test.PROOF: нормализация сравнений — рефлексивность и перестановка сторон...OK
+174/641 verifier.proof_check.test.PROOF: линейная нормализация закрывает арифметические тождества...OK
+175/641 verifier.proof_check.test.PROOF: and-elim / monotonicity / trans через ССЫЛКИ на шаги проверяются...OK
+176/641 verifier.proof_check.test.PROOF: подстановка и and-elim на разборе термов...OK
+177/641 verifier.proof_check.test.PROOF: булева нормализация — де Морган, раскрытие =, порядок операндов...OK
+178/641 verifier.proof_check.test.ХАРДКОР: Deep Nesting Bomb ('(' * 50000) не должен ронять процесс...OK
+179/641 verifier.proof_check.test.ДЕФЕКТ #371: предел вложенности ДОСТАТОЧЕН для официального вывода SMT-LIB...OK
+180/641 verifier.proof_check.test.ДЕФЕКТ #371: причина отказа при превышении предела названа ТОЧНО...OK
+181/641 verifier.proof_check.test.ХАРДКОР: инъекция отказов аллокатора в parseSexp (0 утечек)...OK
+182/641 verifier.proof_check.test.ХАРДКОР: инъекция отказов аллокатора в extractAsserts (0 утечек)...OK
+183/641 verifier.proof_check.test.ХАРДКОР: verifyEqRule — trans проверяется по СУЩЕСТВУ...OK
+184/641 verifier.proof_check.test.ХАРДКОР: verifyEqRule — symm и защита от не-равенств...OK
+185/641 verifier.proof_check.test.ХАРДКОР: verifyAndElim — конъюнкт из and выводится...OK
+186/641 verifier.proof_check.test.ХАРДКОР: verifyMonotonicity — подстановка A -> B проверяется...OK
+187/641 verifier.proof_check.test.ХАРДКОР: extractAsserts пропускает `;`-комментарии (стр. 515)...OK
+188/641 verifier.proof_check.test.ХАРДКОР: trans с БИТЫМ числом посылок отвергается (стр. 805, 809)...OK
+189/641 verifier.proof_check.test.ХАРДКОР: parseLin отвергает список без атомарной головы (стр. 933)...OK
+190/641 verifier.proof_check.test.ХАРДКОР: negLiteralAsLeZero отвергает атом и неверную длину (стр. 975)...OK
+191/641 verifier.proof_check.test.ХАРДКОР: mp с ОБРАТНЫМ равенством принимается (стр. 1062)...OK
+192/641 verifier.proof_check.test.ХАРДКОР: mp отвергает посылку, НЕ совпадающую с заключением (стр. 1061)...OK
+193/641 verifier.proof_check.test.ХАРДКОР: линейный путь равенства требует ЛИНЕЙНОСТИ ОБЕИХ сторон (стр. 706)...OK
+194/641 verifier.proof_check.test.ХАРДКОР: `;`-комментарий ВНУТРИ assert с несбалансированной скобкой (стр. 515)...OK
+195/641 verifier.proof_check.test.ХАРДКОР: and-elim с НЕДОСТАТОЧНЫМ числом аргументов отвергается (стр. 819)...OK
+196/641 verifier.proof_check.test.ХАРДКОР: negLiteralAsLeZero отвергает НЕ-сравнение (стр. 990)...OK
+197/641 verifier.proof_check.test.ХАРДКОР: not-or-elim отвергает ЧУЖОЕ заключение (стр. 855)...OK
+198/641 verifier.proof_check.test.ХАРДКОР: unit-resolution с парой (not P), P -> verified (стр. 1164)...OK
+199/641 verifier.proof_check.test.ХАРДКОР: аксиомы теории массивов ROW1/ROW2/Extensionality (#445)...OK
+200/641 verifier.proof_check.test.ХАРДКОР: входной let в контракте раскрывается (#441)...OK
+201/641 verifier.proof_check.test.ХАРДКОР: 1-битная таблица истинности в rewrite (#440)...OK
+202/641 verifier.proof_check.test.ХАРДКОР: monotonicity — конгруэнция по аргументам (#439)...OK
+203/641 verifier.proof_check.test.ХАРДКОР: остаток из ОДНОГО литерала, равного ВСЕЙ цели, -> verified (#431, шаг 3)...OK
+204/641 verifier.proof_check.test.ХАРДКОР: not-or-elim с МАЛЫМ числом аргументов отвергается (стр. 843)...OK
+205/641 verifier.proof_check.test.ХАРДКОР: ruleOf не падает на ПУСТОМ списке в голове (стр. 309)...OK
+206/641 verifier.proof_check.test.ХАРДКОР: isComplementCmp отвергает СОВПАДАЮЩИЕ сравнения (стр. 478)...OK
+207/641 verifier.proof_check.test.ХАРДКОР: verifyEqRule symm требует >= 3 элементов (стр. 798)...OK
+208/641 verifier.proof_check.test.ХАРДКОР: negLiteralAsLeZero отвергает НЕРАЗБИРАЕМЫЙ операнд (стр. 978)...OK
+209/641 verifier.proof_check.test.ХАРДКОР: mp отвергает шаг из МЕНЕЕ 4 элементов (стр. 1053)...OK
+210/641 verifier.proof_check.test.ХАРДКОР: mp отвергает ЧУЖУЮ голову посылки (стр. 1060)...OK
+211/641 verifier.proof_check.test.PROOF: let-БОМБА не раздувает память — бюджет раскрытия держит...OK
+212/641 verifier.proof_check.test.ПУНКТ 3: ВЕРНАЯ невесовая th-lemma принимается (система несовместна)...OK
+213/641 verifier.proof_check.test.ПУНКТ 3: ФАЛЬШИВНАЯ невесовая th-lemma ОТВЕРГАЕТСЯ (система совместна)...OK
+214/641 verifier.proof_check.test.ПУНКТ 3: расщепление — СОВМЕСТНЫЙ набор клауз ОТВЕРГАЕТСЯ (.bad)...OK
+215/641 verifier.proof_check.test.ПУНКТ 3: расщепление — НЕСОВМЕСТНЫЙ набор клауз ДОКАЗЫВАЕТСЯ (.verified)...OK
+216/641 verifier.proof_check.test.ПУНКТ 3: intro-def — корректное определение ПРИНИМАЕТСЯ...OK
+217/641 verifier.proof_check.test.ПУНКТ 3: intro-def — САМОРЕФЕРЕНТНОЕ определение ОТВЕРГАЕТСЯ...OK
+218/641 verifier.proof_check.test.ПУНКТ 3: lemma — разрядка гипотезы ПРИНИМАЕТСЯ...OK
+219/641 verifier.proof_check.test.ПУНКТ 3: lemma — НЕразряженная гипотеза ОТВЕРГАЕТСЯ...OK
+220/641 verifier.proof_check.test.ПУНКТ 3: rewrite (1) антисимметричность (= P 0) <=> (and (<= P 0) (>= P 0))...OK
+221/641 verifier.proof_check.test.ПУНКТ 3: rewrite (2) перенос (= X Y) <=> (= (+ X (* (- 1) Y)) 0)...OK
+222/641 verifier.proof_check.test.ПУНКТ 3: rewrite (3) переворот ite под равенством...OK
+223/641 verifier.proof_check.test.ПУНКТ 3 (5Г-3): and-де-Морган ПРИНИМАЕТСЯ, подделка ОТВЕРГАЕТСЯ...OK
+224/641 verifier.proof_check.test.ПУНКТ 3 (5Г-3): подстановка ПРОВЕРЕННОГО определения intro-def...OK
+225/641 verifier.proof_check.test.ХАРДКОР: инъекция отказов аллокатора в builtin_lia.checkUnsat (0 утечек)...OK
+226/641 verifier.proof_check.test.ХАРДКОР: отказ аллокатора в verifyProof — 0 утечек, без паники...OK
+227/641 verifier.proof_check.test.МУТАНТ 288: sexpEqNum — списки РАЗНОЙ длины не равны...OK
+228/641 verifier.proof_check.test.ПУНКТ 26: constCmpEval — константное сравнение вычисляется, неконстантное НЕТ...OK
+229/641 verifier.proof_check.test.ПУНКТ 26: constIteEq — свёртка ite с КОНСТАНТНЫМ условием...OK
+230/641 verifier.proof_check.test.ПУНКТ 26: рефлексивность равенства (= A A) = true, разные термы — НЕТ...OK
+231/641 verifier.proof_check.test.МУТАНТ 1174: verifyLemma отвергает не-шаг в первом аргументе...OK
+232/641 verifier.proof_check.test.МУТАНТ 1397: negAlternatives отказывает на нелинейных термах...OK
+233/641 verifier.proof_check.test.МУТАНТ 2140: контрарная пара НЕ-сравнений -> .unsat...OK
+234/641 verifier.proof_check.test.МУТАНТ 1920: asLeZero обрабатывает (not (or Y)) с одним дизъюнктом...OK
+235/641 verifier.proof_check.test.МУТАНТ 1937: asLeZero отвергает (= a b c) — неверная арность...OK
+236/641 verifier.proof_check.test.МУТАНТ 2070: checkMp отвергает посылку из 2 элементов (без panic)...OK
+237/641 verifier.proof_check.test.МУТАНТ 2084: isClause(атом) = false (без panic)...OK
+238/641 verifier.proof_check.test.МУТАНТ 1308: iteSwapEq отвергает, если правая часть НЕ ite...OK
+239/641 verifier.proof_check.test.МУТАНТ 49: ProofVerdict{} по умолчанию НЕ доказан...OK
+240/641 verifier.proof_check.test.МУТАНТ 1892: pushLin при отказе аллокатора возвращает false...OK
+241/641 verifier.proof_check.test.МУТАНТ 1267: isNegOfTerm отвергает НЕ-атомную голову...OK
+242/641 verifier.proof_check.test.ПУНКТ 27: linTautEq — тавтология доказана, НЕтавтология ОТВЕРГНУТА...OK
+243/641 verifier.proof_check.test.ПУНКТ 27: pushLin отбрасывает нулевые коэффициенты (константа видна)...OK
+244/641 verifier.proof_check.test.ПУНКТ 29: commEq — коммутативность +/* принимается, вычитание НЕТ...OK
+245/641 verifier.proof_check.test.ПУНКТ 26/30: deMorganEq — обе стороны, полярность, НЕ-эквивалент отвергнут...OK
+246/641 verifier.proof_check.test.ПУНКТ 26: andTautEq — тавтологичный конъюнкт отбрасывается, не-тавтология НЕТ...OK
+247/641 verifier.proof_check.test.ПУНКТ 29: andEquivEq — эквивалентные конъюнкции, НЕэквивалентные отвергнуты...OK
+248/641 verifier.proof_check.test.ИСПЫТАНИЕ А: 30 подделок реального вывода abs.c ОТВЕРГАЮТСЯ...OK
+249/641 verifier.proof_check.test.МУТАНТЫ 1876/2427/2601: защитные `return false` обязаны отвергать...OK
+250/641 verifier.proof_check.test.ДЕФЕКТ #155: битая ссылка @xN в th-lemma -> ОТКАЗ (не «доказано»)...OK
+251/641 verifier.proof_check.test.КЛАМП: верхняя оценка ite-терма доказуема (шаг Z3, trusted: 0)...OK
+252/641 verifier.proof_check.test.#303: вид запроса управляет требованием привязки посылок...OK
+253/641 verifier.proof_check.test.CVE-B: n-арные суммы и канонизация сравнений (trusted: 0)...OK
+254/641 verifier.proof_check.test.#344: define-fun раскрывается ПОДСТАНОВКОЙ, атомы не теряются...OK
+255/641 verifier.proof_check.test.#344: НЕГАТИВНЫЙ — подделанная подстановка НЕ проходит...OK
+256/641 verifier.proof_check.test.#344: константная арифметика — floor-деление, mod, отказ на делении на ноль...OK
+257/641 verifier.proof_check.test.ЕВКЛИДОВО деление при b < 0 (SMT-LIB2), а не floor — и БЕЗ паники...OK
+258/641 verifier.proof_check.test.ПЕРЕПОЛНЕНИЕ константной арифметики — ОТКАЗ, а не wrapping (сорт Int)...OK
+259/641 verifier.proof_check.test.#745: узкий BitVec — верные тождества приняты, ложные отвергнуты...OK
+260/641 verifier.proof_check.test.#751: concat — ширина без переполнения (32+32 отказ, 16+16 посчитано)...OK
+261/641 verifier.proof_check.test.#750: бит-слайсинг — верное принято, саботаж отвергнут...OK
+262/641 verifier.dag_pool.test.DAG: AC-равенство or(a, or(b,c)) == or(c,b,a) — ОДИН NodeId...OK
+263/641 verifier.dag_pool.test.DAG: not(not(x)) == x — двойное отрицание снимается при создании...OK
+264/641 verifier.dag_pool.test.DAG: атомы интернируются идемпотентно (одно имя — один NodeId)...OK
+265/641 verifier.dag_pool.test.DAG: and(a,a) == a (дедуп), но xor(a,a) != a (дедуп там НЕзвучен)...OK
+266/641 verifier.dag_pool.test.DAG: разные термы — разные NodeId (нет ложного склеивания)...OK
+267/641 verifier.dag_pool.test.dag_pool: ШИРИНЫ литералов #b/#x/(_ bvN W)...OK
+268/641 verifier.dag_pool.test.dag_pool: bvadd — несовпадение ширин ДАЁТ null (саботаж)...OK
+269/641 verifier.dag_pool.test.dag_pool: concat суммирует; extract ЗА ГРАНИЦЕЙ -> null (саботаж)...OK
+270/641 verifier.dag_lower.test.LOWER: затенение let даёт (and p1 q2), а НЕ (and p1 p1)...OK
+271/641 verifier.dag_lower.test.LOWER: AC-равенство через let — (let (($x (or p1 q2))) (or r3 $x)) == (or p1 q2 r3)...OK
+272/641 verifier.dag_lower.test.LOWER: соседние let с ОДНИМ именем не смешиваются...OK
+273/641 verifier.dag_lower.test.LOWER: неизвестный оператор не теряется (сохраняется имя)...OK
+274/641 verifier.dag_lower.test.LOWER: замер на файле доказательства (KERN_DAG_MEASURE)...OK
+275/641 verifier.dag_lower.test.DEFS-1: collectDefFuns видит имя, параметры и арность...OK
+276/641 verifier.dag_lower.test.DEFS-2: expandDefFuns подставляет аргументы ПО ТОКЕНАМ...OK
+277/641 verifier.dag_lower.test.DEFS-3: арность не совпала -> вызов НЕ раскрывается (консервативно)...OK
+278/641 verifier.dag_lower.test.DEFS-4: depth=0 -> вызов НЕ раскрывается (защита от рекурсии)...OK
+279/641 verifier.dag_lower.test.DEFS-5: `(assert` остаётся `(assert` (пробел после скобки не вставляется)...OK
+280/641 verifier.dag_check.test.НЕЙТРАЛЬНАЯ КОНСТАНТА: and(true,X) ≡ X, НО and(false,X) ≢ X (саботаж)...OK
+281/641 verifier.dag_check.test.ЗВУЧНОСТЬ: eq(atom,atom) с ДВУМЯ null-ширинами -> ОТКАЗ (не Int-тавтология)...OK
+282/641 verifier.dag_check.test.КОДИРОВЩИК: concat/extract по known answer (биты не перепутаны)...OK
+283/641 verifier.dag_check.test.ПОБИТОВОЕ: bvand≢bvor (саботаж), Де Морган ДА, разные ширины НЕТ...OK
+284/641 verifier.dag_check.test.ГИПОТЕЗЫ > 64: 70 разряженных -> dischargedRoot true (граница второго слова u64)...OK
+285/641 verifier.dag_check.test.ГИПОТЕЗЫ > 64: гипотеза #68 (второе слово) НЕ разряжена -> отказа...OK
+286/641 verifier.dag_check.test.STEP: @x резолвится в запись шага, посылка и заключение на месте...OK
+287/641 verifier.dag_check.test.STEP: let привязывает @x, ссылка после закрытия let не висит...OK
+288/641 verifier.dag_check.test.STEP: затенение @x берёт ВНУТРЕННЮЮ привязку, а после let восстанавливает внешнюю...OK
+289/641 verifier.dag_check.test.STEP: неразрешённая @-ссылка СЧИТАЕТСЯ, а не выдаётся за посылку...OK
+290/641 verifier.dag_check.test.STEP: census считает шаги по правилам...OK
+291/641 verifier.dag_check.test.RUP: unit-resolution доказывается (or p1 q2), (not p1) |= q2...OK
+292/641 verifier.dag_check.test.RUP-САБОТАЖ 1: выкинута нужная посылка -> НЕ доказано...OK
+293/641 verifier.dag_check.test.RUP-САБОТАЖ 2: подменён литерал заключения -> НЕ доказано...OK
+294/641 verifier.dag_check.test.RUP: пустая клауза (false) среди посылок доказывает что угодно...OK
+295/641 verifier.dag_check.test.REWRITE: AC-перестановка (= (or p q) (or q p)) доказана за O(1)...OK
+296/641 verifier.dag_check.test.REWRITE-САБОТАЖ: разные литералы -> НЕ доказано...OK
+297/641 verifier.dag_check.test.TRANS: цепочка (= a b), (= b c) |= (= a c) доказана...OK
+298/641 verifier.dag_check.test.TRANS-САБОТАЖ: разорванная цепочка -> НЕ доказано...OK
+299/641 verifier.dag_check.test.MONOTONICITY: (= p1 q2) |= (= (or p1 r3) (or q2 r3)) доказана (AC-порядок)...OK
+300/641 verifier.dag_check.test.MONOTONICITY-САБОТАЖ: равенство не про тот аргумент -> НЕ доказано...OK
+301/641 verifier.dag_check.test.MONOTONICITY-САБОТАЖ: разные операторы -> НЕ доказано...OK
+302/641 verifier.dag_check.test.MP: P и (= P Q) |= Q доказано...OK
+303/641 verifier.dag_check.test.DEF-AXIOM: клауза Цейтина (or (not (and a b)) a) — тавтология...OK
+304/641 verifier.dag_check.test.DEF-AXIOM-САБОТАЖ: не-тавтологичная клауза -> НЕ доказана...OK
+305/641 verifier.dag_check.test.REWRITE: булева эквивалентность (de Morgan) доказывается таблицей истинности...OK
+306/641 verifier.dag_check.test.STEP: замер разбора на файле доказательства (KERN_DAG_CHECK)...OK
+307/641 verifier.dag_check.test.INTRO-DEF: корректная аксиома ite доказывается...OK
+308/641 verifier.dag_check.test.INTRO-DEF-САБОТАЖ: n внутри условия c (подделка n=1 и n=0) -> отказ...OK
+309/641 verifier.dag_check.test.INTRO-DEF-САБОТАЖ: повторный ввод того же имени -> отказ...OK
+310/641 verifier.dag_check.test.INTRO-DEF-САБОТАЖ: условия не противоположны -> отказ...OK
+311/641 verifier.dag_check.test.INTRO-DEF-САБОТАЖ: три дизъюнкта вместо двух -> отказ...OK
+312/641 verifier.dag_check.test.INTRO-DEF-САБОТАЖ: n внутри t -> отказ...OK
+313/641 verifier.dag_check.test.UR: резолюция (or A B), not A |- B доказывается...OK
+314/641 verifier.dag_check.test.UR-САБОТАЖ 1: (or (or A B) C) и not C |- A НЕ доказывается...OK
+315/641 verifier.dag_check.test.UR-САБОТАЖ 2: единичная посылка не дополняет ни один литерал -> отказ...OK
+316/641 verifier.dag_check.test.UR-САБОТАЖ 3: в заключении литерал, не бывший в клаузе -> отказ...OK
+317/641 verifier.dag_check.test.mp-ДЫРА: (mp P (= P P) false) обязан быть unverified...OK
+318/641 verifier.dag_check.test.mp-ЗВУЧНО: (mp P (= P Q) Q) доказывается...OK
+319/641 verifier.dag_check.test.mp-САБОТАЖ: явное заключение не равно правой части -> отказ...OK
+320/641 verifier.dag_check.test.SUBST-САБОТАЖ: подстановка ОДНОЙ ВЕТКИ вместо ite -> отказ...OK
+321/641 verifier.dag_check.test.LIN-САБОТАЖ: (>= t 0) <=> (>= (* -1 t) 0) -> unverified...OK
+322/641 verifier.dag_check.test.LIN-ЗВУЧНО: (= 0 (+ r (* -1 i))) <=> (= r i) доказывается (k = -1 для =)...OK
+323/641 verifier.dag_check.test.DEMORG: два одинаковых >= -> unverified (k1*k2 > 0)...OK
+324/641 verifier.dag_check.test.DEMORG-ЗВУЧНО: правильная пара (not >=, not <=) -> proven...OK
+325/641 verifier.dag_check.test.INTRO-DEF-7: имя n встречается в asserts -> unverified...OK
+326/641 verifier.dag_check.test.INTRO-DEF-7-КОНТРОЛЬ: без имени в asserts тот же шаг доказан...OK
+327/641 verifier.dag_check.test.MUT: стенд a8 (KERN_MUT_A8)...OK
+328/641 verifier.dag_check.test.ORACLE: (or p q) и p -> q следует? НЕТ (есть ветвь p) -> false...OK
+329/641 verifier.dag_check.test.ORACLE-САБОТАЖ: (or (>= a 0) (>= b 0)) -> (>= b 0) НЕ следует (нет ¬A)...OK
+330/641 verifier.dag_check.test.FOLD: (= false (= false true)) доказывается свёрткой констант (QF_S шаг 27)...OK
+331/641 verifier.dag_check.test.FOLD-САБОТАЖ: (= true (= false true)) НЕ доказывается...OK
+332/641 verifier.dag_check.test.STR: str.contains(r, "../") == str.contains(r, str.++ из seq.unit) — по байтам...OK
+333/641 verifier.dag_check.test.STR-САБОТАЖ: str.contains(r, "..") != str.contains(r, str.++ из "../") -> отказ...OK
+334/641 verifier.dag_check.test.IFF-TRUE: p |- (= p true)...OK
+335/641 verifier.dag_check.test.IFF-FALSE: (not p) |- (= p false)...OK
+336/641 verifier.dag_check.test.IFF-САБОТАЖ: p |- (= p false) НЕ следует...OK
+337/641 verifier.dag_check.test.SYMM: (= a b) |- (= b a)...OK
+338/641 verifier.dag_check.test.РАЗРЯДКА: lemma выводит C = not(H) ЦЕЛИКОМ (H = ¬C)...OK
+339/641 verifier.dag_check.test.РАЗРЯДКА-САБОТАЖ: lemma выводит C, гипотеза ¬D (D != C) — НЕ разряжено...OK
+340/641 verifier.dag_check.test.AC: (and p q) = (and q p)...OK
+341/641 verifier.dag_check.test.AC-САБОТАЖ: (and p q) != (and p r)...OK
+342/641 verifier.dag_check.test.ОТРИЦАНИЕ СРАВНЕНИЯ: not(a<=b) = (b<a)...OK
+343/641 verifier.dag_check.test.КЛАСС СРАВНЕНИЙ: (a>=b) = (b<=a)...OK
+344/641 verifier.dag_check.test.СТРОГОСТЬ-САБОТАЖ: (a>=b) != (a>b)...OK
+345/641 verifier.dag_check.test.НОЛЬ: (= 0 (+ a (* -1 b))) = (= a b)...OK
+346/641 verifier.dag_check.test.НОЛЬ-САБОТАЖ: (= 5 (+ a (* -1 b))) != (= a b)...OK
+347/641 verifier.dag_check.test.X!=0: not(= 0 X) = or(not(>= X 0), not(<= X 0))...OK
+348/641 verifier.dag_check.test.X!=0-САБОТАЖ: СТРОГАЯ пара НЕ равна not(= 0 X) (¬(X>0)∨¬(X<0) ≡ истина)...OK
+349/641 verifier.dag_check.test.BOOL-IFF: клауза p ∨ ¬q ∨ ¬(p=q) — тавтология...OK
+350/641 verifier.dag_check.test.BOOL-IFF-САБОТАЖ: клауза p ∨ ¬q ∨ (p=q) НЕ тавтология...OK
+351/641 verifier.dag_check.test.MONO: (= a (not b)) |- (= (not a) b) — двойное отрицание...OK
+352/641 verifier.dag_check.test.MONO-САБОТАЖ: (= a (not b)) НЕ даёт (= (not a) (not b))...OK
+353/641 verifier.dag_check.test.X!=0-РАЗНЫЕ-X-САБОТАЖ: or(not(>= x 0), not(<= y 0)) НЕ равно not(= 0 x)...OK
+354/641 verifier.dag_check.test.НОЛЬ-САБОТАЖ-2: (= 0 (+ a b)) НЕ равно (= a b)...OK
+355/641 verifier.dag_check.test.AC-РАЗНАЯ-ДЛИНА-САБОТАЖ: (and p q r) НЕ равно (and p q)...OK
+356/641 verifier.dag_check.test.BV ДЕ МОРГАН: bvnot(bvor(bvnot a, bvnot b)) = bvand(a, b)...OK
+357/641 verifier.dag_check.test.BV ДВОЙНОЕ ОТРИЦАНИЕ: bvnot(bvnot a) = a...OK
+358/641 verifier.dag_check.test.BV-САБОТАЖ: bvnot(bvor(bvnot a, bvnot b)) != bvor(a, b)...OK
+359/641 verifier.dag_check.test.AC-ТЕГИ: (bvand a b) = (bvand b a)...OK
+360/641 verifier.dag_check.test.AC-ТЕГИ-САБОТАЖ: (bvand a b) != (bvor a b)...OK
+361/641 verifier.dag_check.test.BV ДОПОЛНЕНИЕ: bvnot(x) = bvxor(x, (_ bv1 1))...OK
+362/641 verifier.dag_check.test.BV ДОПОЛНЕНИЕ 8 бит: bvnot(x) = bvxor(x, (_ bv255 8))...OK
+363/641 verifier.dag_check.test.BV ДОПОЛНЕНИЕ-САБОТАЖ: bvnot(x) != bvxor(x, (_ bv2 8))...OK
+364/641 verifier.dag_check.test.ДЕ МОРГАН n-арный: bvnot(bvor(~a, ~b, ~c)) = bvand(a,b,c)...OK
+365/641 verifier.dag_check.test.ДЕ МОРГАН-САБОТАЖ: bvnot(bvor(~a, ~b, ~c)) != bvand(a, b, d)...OK
+366/641 verifier.dag_check.test.НЕЗВУКОВОСТЬ ЗАКРЫТА: (= ((_ extract 0 0) x) x) НЕ доказуемо...OK
+367/641 verifier.dag_check.test.НЕЗВУКОВОСТЬ ЗАКРЫТА-2: (= ((_ zero_extend 8) x) x) НЕ доказуемо...OK
+368/641 verifier.dag_check.test.UP: длинная Цейтин-клауза (X ∨ Y ∨ ¬(X∨Y)) — тавтология...OK
+369/641 verifier.dag_check.test.UP-САБОТАЖ: (X ∨ Y ∨ ¬(X∨Z)) — НЕ тавтология...OK
+370/641 verifier.dag_check.test.UP-САБОТАЖ-2: (X ∨ ¬(Y∨Z)) — НЕ тавтология...OK
+371/641 verifier.dag_check.test.UR-ЮНИТЫ: ¬(q ∨ ¬C) даёт юнит C и снимает ¬C из клаузы...OK
+372/641 verifier.dag_check.test.UR-ЮНИТЫ-САБОТАЖ: тот же набор, но заключение q2 — НЕ следует...OK
+373/641 verifier.dag_check.test.UR-ЛИШНЯЯ-ПОСЫЛКА: (p ∨ q), ¬p, ¬r ⟹ q — доказано...OK
+374/641 verifier.dag_check.test.UR-ЛИШНЯЯ-ПОСЫЛКА-САБОТАЖ: тот же набор, но заключение p — НЕ следует...OK
+375/641 verifier.dag_check.test.UR-НЕ-СНИМАТЬ-ВЫВОД: посылка с комплементом заключения пропускается...OK
+376/641 verifier.dag_check.test.UR-НЕ-СНИМАТЬ-ВЫВОД-САБОТАЖ: без снятия вывод не выводится...OK
+377/641 verifier.dag_check.test.UR-ЮНИТЫ-ВЫВОД: юнит не снимает литерал заключения...OK
+378/641 verifier.dag_check.test.UR-ЮНИТЫ-ВЫВОД-САБОТАЖ: снятие литерала вывода дало бы ложный вывод...OK
+379/641 verifier.dag_check.test.UP-IFF: X ∨ ¬d ∨ ¬(d = X) — тавтология (15 листьев -> путь UP)...OK
+380/641 verifier.dag_check.test.UP-IFF-САБОТАЖ: X ∨ Y ∨ ¬d ∨ ¬(d = Z) при Z вне клаузы — НЕ тавтология...OK
+381/641 verifier.dag_check.test.UP-IFF-ПОЛОЖИТЕЛЬНЫЙ: d ∨ X ∨ Y ∨ (d = (X∨Y)) — тавтология...OK
+382/641 verifier.dag_check.test.UP-SPLIT: ¬(A=B) ∨ (A∧B) ∨ (¬A∧¬B) — тавтология (нужны ОБЕ ветви)...OK
+383/641 verifier.dag_check.test.UP-SPLIT-САБОТАЖ: ¬(A=B) ∨ (A∧B) — НЕ тавтология (ветвь A=F,B=F)...OK
+384/641 verifier.dag_check.test.MONO-AC: L=bvand(e,X,Y), R=bvand(e,A), посылка A=bvand(X,Y)...OK
+385/641 verifier.dag_check.test.MONO-AC-САБОТАЖ: без посылки A=bvand(X,Y) — НЕ доказано...OK
+386/641 verifier.dag_check.test.AC-ДВА-ПРОХОДА: bvand(a, bvnot(bvnot(bvand(x,y)))) = bvand(a,x,y)...OK
+387/641 verifier.dag_check.test.AC-ДВА-ПРОХОДА-САБОТАЖ: одиночный bvnot НЕ снимается...OK
+388/641 verifier.dag_check.test.SAT-1: (or p1..p15) — НЕ тавтология...OK
+389/641 verifier.dag_check.test.SAT-2: (or p1 (not p2) p3..p15) — НЕ тавтология...OK
+390/641 verifier.dag_check.test.SAT-3: (not (= a b)) (and a b) — НЕ тавтология (ветвь A=F,B=F)...OK
+391/641 verifier.dag_check.test.SAT-4: (= x y) (or (= y z) (= x z)) — НЕ тавтология (iff над НЕбулевыми)...OK
+392/641 verifier.dag_check.test.SAT-5: реальная форма sid=45 — ТАВТОЛОГИЯ...OK
+393/641 verifier.dag_check.test.AC-САБОТАЖ: bvsub НЕ ассоциативен — bvsub(a,bvsub(b,c)) != bvsub(a,b,c)...OK
+394/641 verifier.dag_check.test.AC-САБОТАЖ-2: bvadd ассоциативен — bvadd(a,bvadd(b,c)) = bvadd(a,b,c)...OK
+395/641 verifier.dag_check.test.TH-LEMMA/INT: клауза (<= x -1) ∨ (>= x 0) ДОКАЗАНА над Int (шаг 1a)...OK
+396/641 verifier.dag_check.test.TH-LEMMA/INT контроль: (<= x 0) ∨ (>= x 0) доказана БЕЗ ужесточения...OK
+397/641 verifier.dag_check.test.TH-LEMMA/INT САБОТАЖ 1: граница сдвинута на единицу -> НЕ доказано...OK
+398/641 verifier.dag_check.test.TH-LEMMA/INT САБОТАЖ 2: второй литерал ослаблен -> НЕ доказано...OK
+399/641 verifier.dag_check.test.TH-LEMMA ЗВУЧНОСТЬ: та же клауза над Real -> ОТКАЗ (ужесточать нельзя)...OK
+400/641 verifier.dag_check.test.TH-LEMMA ЗВУЧНОСТЬ: BV-объявленная переменная -> ОТКАЗ (не целая)...OK
+401/641 verifier.dag_check.test.TH-LEMMA ЗВУЧНОСТЬ: сорт НЕ объявлен -> ОТКАЗ (не угадываем Int)...OK
+402/641 verifier.dag_check.test.AND-ELIM: конъюнкт конъюнкции ДОКАЗАН...OK
+403/641 verifier.dag_check.test.AND-ELIM САБОТАЖ: не конъюнкт -> НЕ доказан...OK
+404/641 verifier.dag_check.test.ARRAY ROW-hit: select(store(a,i,v),i)=v ДОКАЗАНО...OK
+405/641 verifier.dag_check.test.ARRAY ROW-hit САБОТАЖ: подменено значение -> НЕ доказано...OK
+406/641 verifier.dag_check.test.ARRAY ROW-hit САБОТАЖ: подменён индекс -> НЕ доказано...OK
+407/641 verifier.dag_check.test.ARRAY ROW-else: (= i j) или (= select(store a i v) j, select a j) ДОКАЗАНО...OK
+408/641 verifier.dag_check.test.ARRAY ROW-else САБОТАЖ: чужой индекс в select(a,j) -> НЕ доказано...OK
+409/641 verifier.dag_check.test.ARRAY ROW-else САБОТАЖ: индексы в дизъюнкте не совпали -> НЕ доказано...OK
+410/641 verifier.dag_check.test.СВЁРТКА КОНСТАНТ: (= (>= 0 1) false) ДОКАЗАНО (вычислением)...OK
+411/641 verifier.dag_check.test.СВЁРТКА КОНСТАНТ: (= (+ 2 3) 5) ДОКАЗАНО...OK
+412/641 verifier.dag_check.test.СВЁРТКА КОНСТАНТ САБОТАЖ: неверная константа -> НЕ доказано...OK
+413/641 verifier.dag_check.test.СВЁРТКА КОНСТАНТ САБОТАЖ: переменная под видом константы -> НЕ доказано...OK
+414/641 verifier.dag_check.test.НОРМ.ФОРМА >: (> a b) эквивалентно not(<= a b) — ДОКАЗАНО...OK
+415/641 verifier.dag_check.test.НОРМ.ФОРМА > САБОТАЖ: (> a b) не эквивалентно (<= a b) -> НЕ доказано...OK
+416/641 verifier.dag_check.test.BOOL-КОНСТАНТЫ: and(X,true) = X, НО and(X,false) НЕ = X (саботаж)...OK
+417/641 verifier.dag_check.test.ITE-ПОДЪЁМ: (<= (ite c a b) r) раскладывается по случаям — ДОКАЗАНО...OK
+418/641 verifier.dag_check.test.ITE-ПОДЪЁМ САБОТАЖ: ветвь подменена -> НЕ доказано...OK
+419/641 verifier.dag_check.test.ITE-ПОДЪЁМ САБОТАЖ: конъюнкт заменён на дизъюнкт -> НЕ доказано...OK
+420/641 verifier.dag_check.test.РЕГРЕСС RII: rii_d6_scales_dimensions — 35/35 шагов, trusted 0 (было 3)...OK
+421/641 verifier.dag_check.test.РЕФЛЕКСИВНОСТЬ: (= (f x) (f x)) -> true ДОКАЗАНО...OK
+422/641 verifier.dag_check.test.РЕФЛЕКСИВНОСТЬ САБОТАЖ: (= (f x) (f y)) -> true НЕ доказано...OK
+423/641 verifier.dag_check.test.САБОТАЖ ПОДСТАНОВОК: (= (not p1) (not false)) при p1=true НЕ доказано...OK
+424/641 verifier.dag_check.test.ПОДСТАНОВКИ: (= (not p1) (not true)) при p1=true ДОКАЗАНО...OK
+425/641 verifier.fm_solver.test.FM: положительный контроль — x<=0 и -x+1<=0 несовместны...OK
+426/641 verifier.fm_solver.test.FM-САБОТАЖ 1: x<=0 и -x<=0 совместны (x=0) -> unknown...OK
+427/641 verifier.fm_solver.test.FM-САБОТАЖ 2: граница строгого неравенства...OK
+428/641 verifier.fm_solver.test.FM-САБОТАЖ 3: гигантские коэффициенты -> без паники...OK
+429/641 verifier.model_extract.test.MODEL: положительные, отрицательные, булевы, BitVec...OK
+430/641 verifier.model_extract.test.MODEL: функции С АРГУМЕНТАМИ пропускаются (это не значения входа)...OK
+431/641 verifier.model_extract.test.MODEL: пустая модель -> пустой список (не паника)...OK
+432/641 verifier.model_extract.test.MODEL: мусорный ввод -> пустой список, без паники...OK
+433/641 verifier.model_extract.test.MODEL: усечённый ввод не роняет парсер...OK
+434/641 verifier.model_extract.test.MODEL: незакрытое значение не даёт мусорного связывания...OK
+435/641 verifier.model_extract.test.ХАРДКОР: define-fun БЕЗ значения пропускается (стр. 117)...OK
+436/641 verifier.model_extract.test.ГРАНИЦА: skipSexpr на КОНЦЕ ввода не читает память (стр. 43)...OK
+437/641 verifier.model_extract.test.ГРАНИЦА: extract на УСЕЧЁННОМ define-fun не читает память (стр. 95)...OK
+438/641 verifier.model_extract.test.MODEL CHECK: модель удовлетворяет всем ассертам -> ok...OK
+439/641 verifier.model_extract.test.MODEL CHECK: ЛОЖНЫЙ ассерт -> spurious (модель ОТВЕРГНУТА)...OK
+440/641 verifier.model_extract.test.MODEL CHECK: BitVec вне фрагмента -> unsupported (это НЕ «ок»)...OK
+441/641 verifier.model_extract.test.MODEL CHECK: div/mod по правилам SMT-LIB (пол и знак делителя)...OK
+442/641 verifier.model_extract.test.MODEL CHECK: несвязанное имя -> unsupported (НЕ spurious)...OK
+443/641 verifier.model_extract.test.MODEL CHECK: пустой контракт -> ok с нулём проверенных...OK
+444/641 verifier.model_extract.test.МУТАНТ 66: renderValue НЕ сворачивает (- 42 7) — внутри пробел...OK
+445/641 verifier.model_extract.test.МУТАНТ 245: обрыв входа -> Malformed (без выхода за границы)...OK
+446/641 verifier.model_extract.test.МУТАНТ 295: evalTerm(or true false) = true...OK
+447/641 verifier.model_extract.test.МУТАНТ 188: inRange ловит выход за i64...OK
+448/641 verifier.model_extract.test.МУТАНТ 196: div при нулевом остатке не поправляется...OK
+449/641 verifier.model_extract.test.МУТАНТ 204: mod при нулевом остатке равен 0...OK
+450/641 verifier.model_extract.test.МУТАНТ 222: ПУСТОЙ вход -> Malformed (без чтения за границей)...OK
+451/641 verifier.model_extract.test.МУТАНТ 250: 9 аргументов -> Unsupported...OK
+452/641 verifier.model_extract.test.МУТАНТ 261: (-) без аргументов -> Malformed...OK
+453/641 verifier.model_extract.test.МУТАНТ 263: унарный минус меняет знак...OK
+454/641 verifier.model_extract.test.МУТАНТ 287: (>= 5 5) и (<= 5 5) истинны...OK
+455/641 verifier.model_extract.test.МУТАНТ 299: not с одним аргументом вычисляется...OK
+456/641 verifier.model_extract.test.МУТАНТ 303: ite с тремя аргументами вычисляется...OK
+457/641 verifier.model_extract.test.МУТАНТ 318: assert в конце текста не падает...OK
+458/641 verifier.model_extract.test.МУТАНТ 315: assert без пробела после слова разбирается...OK
+459/641 verifier.array_theory.test.ARRAY: скрипт содержит аксиому Маккарти (select(store))...OK
+460/641 verifier.array_theory.test.ARRAY (РЕАЛЬНЫЙ Z3): select(store(a,i,v),i) = v доказано (unsat)...OK
+461/641 verifier.array_theory.test.ARRAY (РЕАЛЬНЫЙ Z3): независимость ячеек при i≠j доказана (unsat)...OK
+462/641 verifier.array_theory.test.ARRAY (РЕАЛЬНЫЙ Z3): защищённая запись безопасна (unsat = доказано)...OK
+463/641 verifier.array_theory.test.ARRAY (РЕАЛЬНЫЙ Z3): OOB-индекс достижим (sat = уязвимость видна)...OK
+464/641 verifier.chc.test.CHC: скрипт содержит индуктивную схему (inv, forall, HORN)...OK
+465/641 verifier.chc.test.CHC (РЕАЛЬНЫЙ Z3): цикл x:=0; while(x<10) x++; даёт x>=10 — ДОКАЗАНО (sat)...OK
+466/641 verifier.chc.test.CHC (РЕАЛЬНЫЙ Z3): ложное постусловие x<5 — инварианта НЕТ (unsat = БАГ)...OK
+467/641 verifier.chc.test.CHC (РЕАЛЬНЫЙ Z3): инвариант чётности x:=0; while(x<10) x+=2 — чётность ДОКАЗАНА...OK
+468/641 verifier.string_theory.test.STRINGS: скрипт содержит строковые ограничения SMT-LIB...OK
+469/641 verifier.string_theory.test.STRINGS (РЕАЛЬНЫЙ Z3): строка с '..' существует (sat)...OK
+470/641 verifier.string_theory.test.STRINGS (РЕАЛЬНЫЙ Z3): УЯЗВИМОСТЬ — '..' проходит при вырезании '/' (sat)...OK
+471/641 verifier.string_theory.test.STRINGS (РЕАЛЬНЫЙ Z3): нуль-байтовая инъекция достижима (sat)...OK
+472/641 verifier.string_theory.test.STRINGS (РЕАЛЬНЫЙ Z3): regex a* корректно исключает 'b' (unsat)...OK
+473/641 verifier.cegis.test.CEGIS (РЕАЛЬНЫЙ Z3): x*8 ≡ x<<3 доказано на ВСЕЙ области (unsat)...OK
+474/641 verifier.cegis.test.CEGIS (РЕАЛЬНЫЙ Z3): x*8 ≢ x<<2 — контрпример найден (sat)...OK
+475/641 verifier.cegis.test.CEGIS (РЕАЛЬНЫЙ Z3): СИНТЕЗ x*8 → найдено (bvshl x 3)...OK
+476/641 verifier.cegis.test.CEGIS (РЕАЛЬНЫЙ Z3): СИНТЕЗ x*16 → найдено (bvshl x 4)...OK
+477/641 verifier.cegis.test.CEGIS (РЕАЛЬНЫЙ Z3): x*3 невыразим сдвигом → НЕ найдено (честный отказ)...OK
+478/641 verifier.dtmc.test.DTMC: смещённая монета — P(провал) = 0.01...OK
+479/641 verifier.dtmc.test.DTMC: 3 попытки с p=0.9 — P(провал) = 0.1³ = 0.001...OK
+480/641 verifier.dtmc.test.DTMC PCTL: проверка порога P≤0.01 [ F fail ]...OK
+481/641 verifier.dtmc.test.DTMC: нестохастическая матрица отвергается (модель некорректна)...OK
+482/641 verifier.abstract_interp.test.ABSINT: widening гарантирует завершение (растущий счётчик -> +inf)...OK
+483/641 verifier.abstract_interp.test.ABSINT: цикл x:=0; while(x<10) x+=1 — инвариант [0,9], выход x>=10...OK
+484/641 verifier.abstract_interp.test.ABSINT: шаг 2 — инвариант [0,9], выход x>=10...OK
+485/641 verifier.abstract_interp.test.ABSINT: интервалы — join/meet/widen/narrow корректны...OK
+486/641 verifier.abstract_interp.test.ABSINT: уход к переполнению — widening видит +∞ (потенциальный overflow)...OK
+487/641 verifier.noninterference.test.NONINTERFERENCE: ветвление по секрету = УТЕЧКА (Spectre-класс)...OK
+488/641 verifier.noninterference.test.NONINTERFERENCE: индекс массива по секрету = УТЕЧКА (cache-timing)...OK
+489/641 verifier.noninterference.test.NONINTERFERENCE: constant-time select НЕ даёт утечки ветвления...OK
+490/641 verifier.noninterference.test.NONINTERFERENCE: taint распространяется через присваивания...OK
+491/641 verifier.noninterference.test.NONINTERFERENCE: constant-time сравнение эквивалентно обычному...OK
+492/641 verifier.noninterference.test.NONINTERFERENCE: constant-time НЕ зависит от позиции отличия (ранний выход — ЗАВИСИТ)...
 [NONINTERFERENCE] отношение времён (позиция отличия 1 vs 16):
   constant-time: 1.01x  (должно ~1)
-  ранний выход : 1.23x  (зависит от позиции)
+  ранний выход : 1.21x  (зависит от позиции)
 OK
-488/636 verifier.noninterference.test.NONINTERFERENCE: earlyExitEqual различает длины (мутант false->true)...OK
-489/636 verifier.noninterference.test.NONINTERFERENCE: cmov переносит taint от ОДНОГО операнда (мутант or->and)...OK
-490/636 verifier.nra_quant.test.NRA: x² < 0 неразрешимо (квадрат вещественного неотрицателен)...OK
-491/636 verifier.nra_quant.test.NRA (∀): x² + y² ≥ 0 доказано для ВСЕХ вещественных...OK
-492/636 verifier.nra_quant.test.NRA: единичный круг — точка (0.9, 0) внутри (sat)...OK
-493/636 verifier.nra_quant.test.NRA: x² + y² > 2 недоказуемо (контрпример x=y=0 есть)...OK
-494/636 verifier.nra_quant.test.QUANT: с явным триггером — противоречивый контракт (unsat)...OK
-495/636 verifier.nra_quant.test.QUANT: квантор без триггера ограничен таймаутом (Matching Loop обезврежен)...
+493/641 verifier.noninterference.test.NONINTERFERENCE: earlyExitEqual различает длины (мутант false->true)...OK
+494/641 verifier.noninterference.test.NONINTERFERENCE: cmov переносит taint от ОДНОГО операнда (мутант or->and)...OK
+495/641 verifier.nra_quant.test.NRA: x² < 0 неразрешимо (квадрат вещественного неотрицателен)...OK
+496/641 verifier.nra_quant.test.NRA (∀): x² + y² ≥ 0 доказано для ВСЕХ вещественных...OK
+497/641 verifier.nra_quant.test.NRA: единичный круг — точка (0.9, 0) внутри (sat)...OK
+498/641 verifier.nra_quant.test.NRA: x² + y² > 2 недоказуемо (контрпример x=y=0 есть)...OK
+499/641 verifier.nra_quant.test.QUANT: с явным триггером — противоречивый контракт (unsat)...OK
+500/641 verifier.nra_quant.test.QUANT: квантор без триггера ограничен таймаутом (Matching Loop обезврежен)...
 [QUANT] без триггера: Sat (таймаут 3000 мс — Matching Loop обезврежен)
 OK
-496/636 verifier.redos.test.REDOS: (a+)+ распознан как уязвимый (вложенный квантор)...OK
-497/636 verifier.redos.test.REDOS: (a*)* распознан как уязвимый...OK
-498/636 verifier.redos.test.REDOS: (a|a)* — неоднозначная альтернатива под квантором...OK
-499/636 verifier.redos.test.REDOS: безопасная регулярка (a|b)* — НЕ уязвима...OK
-500/636 verifier.redos.test.REDOS: простой литерал без кванторов безопасен...OK
-501/636 verifier.redos.test.REDOS (РЕАЛЬНЫЙ Z3): уязвимая регулярка принимает экспоненциальный вход...OK
-502/636 runtime.kern_x.test.KERN-X: HALT завершает, топливо остаётся...OK
-503/636 runtime.kern_x.test.KERN-X: исчерпание топлива невозможно обойти (бесконечный цикл)...OK
-504/636 runtime.kern_x.test.KERN-X: неизвестный опкод отвергается...OK
-505/636 runtime.kern_x.test.KERN-X: PUSH/STORE/LOAD/ADD работают...OK
-506/636 runtime.kern_x.test.KERN-X: LOAD без адреса -> StackUnderflow...OK
-507/636 runtime.kern_x.test.Ф3: fuel ОДИН на все ветки (две машины, один счётчик)...OK
-508/636 runtime.kern_x.test.Ф3: рекурсия упирается в квоту глубины, а не в стек хоста...OK
-509/636 runtime.kern_x.test.Ф3: рекурсия тратит ОДИН fuel (без копии на ветку)...OK
-510/636 runtime.kern_x.test.Ф3: квоты arena / output / host_calls...OK
-511/636 proof_cache.test.PROOF-CACHE: второй вызов берётся из кэша...OK
-512/636 proof_cache.test.PROOF-CACHE: ключ зависит от payload...OK
-513/636 proof_cache.test.КЭШ: ключ детерминирован (нет коллизий разных формул)...OK
-514/636 proof_cache.test.КЭШ: эвикция при переполнении (без утечек)...OK
-515/636 proof_cache.test.КЭШ: efficiencyPct считает правильно...OK
-516/636 proof_cache.test.SINGLE-FLIGHT ПО КЛЮЧУ: РАЗНЫЕ формулы считаются ПАРАЛЛЕЛЬНО...
+501/641 verifier.redos.test.REDOS: (a+)+ распознан как уязвимый (вложенный квантор)...OK
+502/641 verifier.redos.test.REDOS: (a*)* распознан как уязвимый...OK
+503/641 verifier.redos.test.REDOS: (a|a)* — неоднозначная альтернатива под квантором...OK
+504/641 verifier.redos.test.REDOS: безопасная регулярка (a|b)* — НЕ уязвима...OK
+505/641 verifier.redos.test.REDOS: простой литерал без кванторов безопасен...OK
+506/641 verifier.redos.test.REDOS (РЕАЛЬНЫЙ Z3): уязвимая регулярка принимает экспоненциальный вход...OK
+507/641 runtime.kern_x.test.KERN-X: HALT завершает, топливо остаётся...OK
+508/641 runtime.kern_x.test.KERN-X: исчерпание топлива невозможно обойти (бесконечный цикл)...OK
+509/641 runtime.kern_x.test.KERN-X: неизвестный опкод отвергается...OK
+510/641 runtime.kern_x.test.KERN-X: PUSH/STORE/LOAD/ADD работают...OK
+511/641 runtime.kern_x.test.KERN-X: LOAD без адреса -> StackUnderflow...OK
+512/641 runtime.kern_x.test.Ф3: fuel ОДИН на все ветки (две машины, один счётчик)...OK
+513/641 runtime.kern_x.test.Ф3: рекурсия упирается в квоту глубины, а не в стек хоста...OK
+514/641 runtime.kern_x.test.Ф3: рекурсия тратит ОДИН fuel (без копии на ветку)...OK
+515/641 runtime.kern_x.test.Ф3: квоты arena / output / host_calls...OK
+516/641 proof_cache.test.PROOF-CACHE: второй вызов берётся из кэша...OK
+517/641 proof_cache.test.PROOF-CACHE: ключ зависит от payload...OK
+518/641 proof_cache.test.КЭШ: ключ детерминирован (нет коллизий разных формул)...OK
+519/641 proof_cache.test.КЭШ: эвикция при переполнении (без утечек)...OK
+520/641 proof_cache.test.КЭШ: efficiencyPct считает правильно...OK
+521/641 proof_cache.test.SINGLE-FLIGHT ПО КЛЮЧУ: РАЗНЫЕ формулы считаются ПАРАЛЛЕЛЬНО...
 [SINGLE-FLIGHT] разных формул одновременно в работе: 8 (из 8)
 OK
-517/636 proof_cache.test.ПЧЕЛИНЫЙ РОЙ: 64 потока -> 1 miss + 63 hits (single-flight)...OK
-518/636 proof_cache.test.Ф3: 13 полей ключа — изменение ЛЮБОГО поля меняет ключ...OK
-519/636 proof_cache.test.Ф3: одинаковые 13 полей дают одинаковый ключ...OK
-520/636 proof_cache.test.Ф3.5: разный solver_version -> разные ключи (и один -> один)...OK
-521/636 proof_cache.test.Ф3.5: solver_version из кэша попадает в ключ...OK
-522/636 atomic_write.test.ATOMIC: файл записан целиком, .tmp не остаётся...OK
-523/636 atomic_write.test.ATOMIC: перезапись поверх — старое содержимое не смешивается с новым...OK
-524/636 atomic_write.test.ATOMIC: пустые данные — валидный пустой файл...OK
-525/636 tests.exhaustive_suite.test.MATH-01: таблица Белнапа-Данна B4 (Join и Meet)...OK
-526/636 tests.exhaustive_suite.test.MATH-02: законы де Моргана в порядке истинности...OK
-527/636 tests.exhaustive_suite.test.SEC-01: атака переполнения в заголовке KIMG (offset bomb)...OK
-528/636 tests.exhaustive_suite.test.SEC-02: троян в reserved-байтах (CONF-15)...OK
-529/636 tests.exhaustive_suite.test.SEC-03: path traversal и NUL-инъекция...OK
-530/636 tests.exhaustive_suite.test.AI-01: текстовый свидетель ≥8 байт НЕ отвергается (реальное поведение)...OK
-531/636 tests.exhaustive_suite.test.AI-01b: короткий свидетель без внешнего чекера не допускается...OK
-532/636 tests.exhaustive_suite.test.AI-02: устаревший сертификат (несовпадение хеша AST)...OK
-533/636 tests.exhaustive_suite.test.AI-03: вакуумное предусловие (анти-вакуумный шлюз)...OK
-534/636 tests.exhaustive_suite.test.ФИКС АТАКИ 1: ОДИН БАЙТ 0xAA НЕ даёт e=1 (уязвимость закрыта)...OK
-535/636 tests.exhaustive_suite.test.RES-01: исчерпание топлива — это N, а не F...OK
-536/636 tests.exhaustive_suite.test.B4-CLI: Bit.join (truth.zig) == Eq2.joinK (core/eq2.zig) на всех 16 парах...OK
-537/636 tests.alignment_stress.test.ALIGN comptime: заголовок .kimg — ровно 128 байт, выравнивание 8...OK
-538/636 tests.alignment_stress.test.ALIGN comptime: записи таблицы читаются как [96]u8 (alignment = 1)...OK
-539/636 tests.alignment_stress.test.ALIGN comptime: ObjectEntry — ЛОГИЧЕСКАЯ структура (72 байта), НЕ раскладка диска...OK
-540/636 tests.alignment_stress.test.ALIGN runtime: разбор при смещениях 0..7 — одинаковый результат...OK
-541/636 tests.alignment_stress.test.ALIGN runtime: записи таблицы читаются при смещениях 1,2,3,5,7...OK
-542/636 tests.alignment_stress.test.ALIGN runtime: невыровненная таблица НЕ ломает Merkle (полный образ)...OK
-543/636 tests.alignment_stress.test.ENDIAN: многобайтные поля читаются Little-Endian...OK
-544/636 tests.alignment_stress.test.ALIGN strict: isStrictlyAligned различает выровненные и нет...OK
-545/636 tests.pool_saturation.test.POOL: 128 запросов на пуле из 4 — лимит соблюдён, все выполнены...OK
-546/636 tests.pool_saturation.test.POOL: пик не превышает лимит при 8 воркерах и 128 запросах...OK
-547/636 tests.pool_saturation.test.POOL: пул из 1 сериализует (никогда не более 1)...OK
-548/636 tests.pool_saturation.test.POOL + РЕАЛЬНЫЙ Z3: 16 независимых формул через пул из 4...OK
-549/636 tests.oom_stress.test.OOM: сборка образа на 2 МБ -> error.OutOfMemory (не паника)...OK
-550/636 tests.oom_stress.test.OOM: запись образа на 2 МБ -> контролируемая ошибка...OK
-551/636 tests.oom_stress.test.OOM: парсер заголовка не аллоцирует (zero-copy) — работает при любом лимите...OK
-552/636 tests.mcdc_gates_test.test.MC/DC-1: базовый вектор — все условия T -> e=1 (Врата открыты)...OK
-553/636 tests.mcdc_gates_test.test.MC/DC-2: ТОЛЬКО ast_ok=F (остальные T) -> AstHashMismatch (условие независимо)...OK
-554/636 tests.mcdc_gates_test.test.MC/DC-3: ТОЛЬКО contract_ok=F (остальные T) -> ContractHashMismatch (независимо)...OK
-555/636 tests.mcdc_gates_test.test.MC/DC-4: ТОЛЬКО allowed=F (остальные T) -> UntrustedChecker (независимо)...OK
-556/636 tests.mcdc_gates_test.test.MC/DC-5: ТОЛЬКО вердикт=Counterexample -> e=0, F (независимо)...OK
-557/636 tests.mcdc_gates_test.test.MC/DC-6: VacuousPrecondition + require_anti_vacuity=true -> PolicyViolation...OK
-558/636 tests.mcdc_gates_test.test.MC/DC-7: анти-вакуумность ИНВЕРТИРУЕТ исход при прочих равных...OK
-559/636 tests.mcdc_gates_test.test.MC/DC-8: таблица истинности VerificationPolicy.allows (все 32 бита)...OK
-560/636 tests.z3_crash_test.test.Z3 CRASH: решатель завершается сразу -> ToolError, KERN жив...OK
-561/636 tests.z3_crash_test.test.Z3 CRASH: 1 МБ в мёртвый пайп -> нет SIGPIPE, ToolError...OK
-562/636 tests.z3_crash_test.test.Z3 CRASH: несуществующий бинарник решателя -> ToolError (spawn fail)...OK
-563/636 tests.z3_crash_test.test.Z3 CRASH: Врата НЕ открываются при мёртвом решателе (fail-closed)...OK
-564/636 tests.smt_incremental_test.test.SMT push/pop: контекст ИЗОЛИРОВАН (нет протечки между мутантами)...OK
-565/636 tests.smt_incremental_test.test.SMT push/pop: пачка из 50 «мутантов» — нет ложных proved...OK
-566/636 tests.smt_incremental_test.test.SMT push/pop: 30 запросов в ОДНОМ процессе быстрее 30 отдельных...
-[ИНКРЕМЕНТ] 30 отдельных процессов: 503 мс; один процесс: 16 мс
+522/641 proof_cache.test.ПЧЕЛИНЫЙ РОЙ: 64 потока -> 1 miss + 63 hits (single-flight)...OK
+523/641 proof_cache.test.Ф3: 13 полей ключа — изменение ЛЮБОГО поля меняет ключ...OK
+524/641 proof_cache.test.Ф3: одинаковые 13 полей дают одинаковый ключ...OK
+525/641 proof_cache.test.Ф3.5: разный solver_version -> разные ключи (и один -> один)...OK
+526/641 proof_cache.test.Ф3.5: solver_version из кэша попадает в ключ...OK
+527/641 atomic_write.test.ATOMIC: файл записан целиком, .tmp не остаётся...OK
+528/641 atomic_write.test.ATOMIC: перезапись поверх — старое содержимое не смешивается с новым...OK
+529/641 atomic_write.test.ATOMIC: пустые данные — валидный пустой файл...OK
+530/641 tests.exhaustive_suite.test.MATH-01: таблица Белнапа-Данна B4 (Join и Meet)...OK
+531/641 tests.exhaustive_suite.test.MATH-02: законы де Моргана в порядке истинности...OK
+532/641 tests.exhaustive_suite.test.SEC-01: атака переполнения в заголовке KIMG (offset bomb)...OK
+533/641 tests.exhaustive_suite.test.SEC-02: троян в reserved-байтах (CONF-15)...OK
+534/641 tests.exhaustive_suite.test.SEC-03: path traversal и NUL-инъекция...OK
+535/641 tests.exhaustive_suite.test.AI-01: текстовый свидетель ≥8 байт НЕ отвергается (реальное поведение)...OK
+536/641 tests.exhaustive_suite.test.AI-01b: короткий свидетель без внешнего чекера не допускается...OK
+537/641 tests.exhaustive_suite.test.AI-02: устаревший сертификат (несовпадение хеша AST)...OK
+538/641 tests.exhaustive_suite.test.AI-03: вакуумное предусловие (анти-вакуумный шлюз)...OK
+539/641 tests.exhaustive_suite.test.ФИКС АТАКИ 1: ОДИН БАЙТ 0xAA НЕ даёт e=1 (уязвимость закрыта)...OK
+540/641 tests.exhaustive_suite.test.RES-01: исчерпание топлива — это N, а не F...OK
+541/641 tests.exhaustive_suite.test.B4-CLI: Bit.join (truth.zig) == Eq2.joinK (core/eq2.zig) на всех 16 парах...OK
+542/641 tests.alignment_stress.test.ALIGN comptime: заголовок .kimg — ровно 128 байт, выравнивание 8...OK
+543/641 tests.alignment_stress.test.ALIGN comptime: записи таблицы читаются как [96]u8 (alignment = 1)...OK
+544/641 tests.alignment_stress.test.ALIGN comptime: ObjectEntry — ЛОГИЧЕСКАЯ структура (72 байта), НЕ раскладка диска...OK
+545/641 tests.alignment_stress.test.ALIGN runtime: разбор при смещениях 0..7 — одинаковый результат...OK
+546/641 tests.alignment_stress.test.ALIGN runtime: записи таблицы читаются при смещениях 1,2,3,5,7...OK
+547/641 tests.alignment_stress.test.ALIGN runtime: невыровненная таблица НЕ ломает Merkle (полный образ)...OK
+548/641 tests.alignment_stress.test.ENDIAN: многобайтные поля читаются Little-Endian...OK
+549/641 tests.alignment_stress.test.ALIGN strict: isStrictlyAligned различает выровненные и нет...OK
+550/641 tests.pool_saturation.test.POOL: 128 запросов на пуле из 4 — лимит соблюдён, все выполнены...OK
+551/641 tests.pool_saturation.test.POOL: пик не превышает лимит при 8 воркерах и 128 запросах...OK
+552/641 tests.pool_saturation.test.POOL: пул из 1 сериализует (никогда не более 1)...OK
+553/641 tests.pool_saturation.test.POOL + РЕАЛЬНЫЙ Z3: 16 независимых формул через пул из 4...OK
+554/641 tests.oom_stress.test.OOM: сборка образа на 2 МБ -> error.OutOfMemory (не паника)...OK
+555/641 tests.oom_stress.test.OOM: запись образа на 2 МБ -> контролируемая ошибка...OK
+556/641 tests.oom_stress.test.OOM: парсер заголовка не аллоцирует (zero-copy) — работает при любом лимите...OK
+557/641 tests.mcdc_gates_test.test.MC/DC-1: базовый вектор — все условия T -> e=1 (Врата открыты)...OK
+558/641 tests.mcdc_gates_test.test.MC/DC-2: ТОЛЬКО ast_ok=F (остальные T) -> AstHashMismatch (условие независимо)...OK
+559/641 tests.mcdc_gates_test.test.MC/DC-3: ТОЛЬКО contract_ok=F (остальные T) -> ContractHashMismatch (независимо)...OK
+560/641 tests.mcdc_gates_test.test.MC/DC-4: ТОЛЬКО allowed=F (остальные T) -> UntrustedChecker (независимо)...OK
+561/641 tests.mcdc_gates_test.test.MC/DC-5: ТОЛЬКО вердикт=Counterexample -> e=0, F (независимо)...OK
+562/641 tests.mcdc_gates_test.test.MC/DC-6: VacuousPrecondition + require_anti_vacuity=true -> PolicyViolation...OK
+563/641 tests.mcdc_gates_test.test.MC/DC-7: анти-вакуумность ИНВЕРТИРУЕТ исход при прочих равных...OK
+564/641 tests.mcdc_gates_test.test.MC/DC-8: таблица истинности VerificationPolicy.allows (все 32 бита)...OK
+565/641 tests.z3_crash_test.test.Z3 CRASH: решатель завершается сразу -> ToolError, KERN жив...OK
+566/641 tests.z3_crash_test.test.Z3 CRASH: 1 МБ в мёртвый пайп -> нет SIGPIPE, ToolError...OK
+567/641 tests.z3_crash_test.test.Z3 CRASH: несуществующий бинарник решателя -> ToolError (spawn fail)...OK
+568/641 tests.z3_crash_test.test.Z3 CRASH: Врата НЕ открываются при мёртвом решателе (fail-closed)...OK
+569/641 tests.smt_incremental_test.test.SMT push/pop: контекст ИЗОЛИРОВАН (нет протечки между мутантами)...OK
+570/641 tests.smt_incremental_test.test.SMT push/pop: пачка из 50 «мутантов» — нет ложных proved...OK
+571/641 tests.smt_incremental_test.test.SMT push/pop: 30 запросов в ОДНОМ процессе быстрее 30 отдельных...
+[ИНКРЕМЕНТ] 30 отдельных процессов: 545 мс; один процесс: 22 мс
 OK
-567/636 tests.litmus_memory_test.test.LITMUS SB: SeqCst НЕ допускает исход r1=r2=0 (запрещён моделью SC)...
+572/641 tests.litmus_memory_test.test.LITMUS SB: SeqCst НЕ допускает исход r1=r2=0 (запрещён моделью SC)...
 [LITMUS SB/SeqCst] запрещённый исход r1=r2=0: 0 из 3000
 OK
-568/636 tests.litmus_memory_test.test.LITMUS SB: relaxed — исход возможен на слабой модели (отчёт, не приговор)...[LITMUS SB/relaxed] r1=r2=0 наблюдён: 0 из 3000 (0 на x86/TSO; >0 возможно на ARM64)
+573/641 tests.litmus_memory_test.test.LITMUS SB: relaxed — исход возможен на слабой модели (отчёт, не приговор)...[LITMUS SB/relaxed] r1=r2=0 наблюдён: 0 из 3000 (0 на x86/TSO; >0 возможно на ARM64)
 OK
-569/636 tests.litmus_memory_test.test.LITMUS MP: release/acquire НЕ допускает «флаг без данных»...[LITMUS MP/rel-acq] нарушение (flag=1, data=0): 0 из 3000
+574/641 tests.litmus_memory_test.test.LITMUS MP: release/acquire НЕ допускает «флаг без данных»...[LITMUS MP/rel-acq] нарушение (flag=1, data=0): 0 из 3000
 OK
-570/636 tests.litmus_memory_test.test.LITMUS MP: relaxed ДОПУСКАЕТ нарушение (обоснование барьеров в KERN)...[LITMUS MP/relaxed] нарушение наблюдено: 0 из 3000 (вот почему в KERN стоят acquire/release)
+575/641 tests.litmus_memory_test.test.LITMUS MP: relaxed ДОПУСКАЕТ нарушение (обоснование барьеров в KERN)...[LITMUS MP/relaxed] нарушение наблюдено: 0 из 3000 (вот почему в KERN стоят acquire/release)
 OK
-571/636 tests.litmus_memory_test.test.LITMUS: аксиоматика — допустимые исходы SC/TSO для SB...OK
-572/636 tests.os_stress_test.test.ОС-СТРЕСС 1: вывод > 64 КБ (буфер пайпа) — взаимной блокировки НЕТ...OK
-573/636 tests.os_stress_test.test.ОС-СТРЕСС 2: вывод > лимита 4 МБ — аккуратный отказ, НЕ паника...OK
-574/636 tests.os_stress_test.test.ОС-СТРЕСС 4: инъекция сбоев 5% (pipe/spawn/read) — нет паник, нет утечек FD...
+576/641 tests.litmus_memory_test.test.LITMUS: аксиоматика — допустимые исходы SC/TSO для SB...OK
+577/641 tests.os_stress_test.test.ОС-СТРЕСС 1: вывод > 64 КБ (буфер пайпа) — взаимной блокировки НЕТ...OK
+578/641 tests.os_stress_test.test.ОС-СТРЕСС 2: вывод > лимита 4 МБ — аккуратный отказ, НЕ паника...OK
+579/641 tests.os_stress_test.test.ОС-СТРЕСС 4: инъекция сбоев 5% (pipe/spawn/read) — нет паник, нет утечек FD...
   [ОС-4] запросов 200: успешно 184, отказов 16, срабатываний инъекции 16
-  [ОС-4] дескрипторов до 10, после 10
+  [ОС-4] дескрипторов до 12, после 12
 OK
-575/636 tests.os_stress_test.test.ОС-СТРЕСС 3: флуд spawn (12 потоков × 8 запросов) — без паник и утечек FD...
+580/641 tests.os_stress_test.test.ОС-СТРЕСС 3: флуд spawn (12 потоков × 8 запросов) — без паник и утечек FD...
   [ОС-3] успешно 96, отказов 0
 OK
-576/636 tests.pipe_stress_test.test.REG-017-6B: fileReadToEndAlloc на РЕАЛЬНОМ пайпе — не seekable, EndOfStream, без потери хвоста...  [OK] пайп: записано 131073 Б, прочитано 131073 Б, побайтово совпало (чанков по 64 КБ: 3)
+581/641 tests.pipe_stress_test.test.REG-017-6B: fileReadToEndAlloc на РЕАЛЬНОМ пайпе — не seekable, EndOfStream, без потери хвоста...  [OK] пайп: записано 131073 Б, прочитано 131073 Б, побайтово совпало (чанков по 64 КБ: 3)
 OK
-577/636 tests.pipe_stress_test.test.REG-017-6B: пустой пайп (немедленный EOF) — пустой срез, НЕ ошибка...OK
-578/636 tests.pipe_stress_test.test.REG-017-6B: превышение лимита на пайпе — error.StreamTooLong, не паника...OK
-579/636 concolic.test.CONCOLIC: обычный перебор НЕ находит магические байты (2^32 вариантов)...OK
-580/636 concolic.test.CONCOLIC (РЕАЛЬНЫЙ Z3): магическая строка за число шагов = длине...
+582/641 tests.pipe_stress_test.test.REG-017-6B: пустой пайп (немедленный EOF) — пустой срез, НЕ ошибка...OK
+583/641 tests.pipe_stress_test.test.REG-017-6B: превышение лимита на пайпе — error.StreamTooLong, не паника...OK
+584/641 concolic.test.CONCOLIC: обычный перебор НЕ находит магические байты (2^32 вариантов)...OK
+585/641 concolic.test.CONCOLIC (РЕАЛЬНЫЙ Z3): магическая строка за число шагов = длине...
 [CONCOLIC] найдено `KERN` за 4 обращений к Z3 (перебор: ~2^32)
 OK
-581/636 concolic.test.CONCOLIC: без решателя движок не падает (фолбэк по ветви)...OK
-582/636 tests.coverage_report_test.test.ПОКРЫТИЕ: отчёт по инструментированным решениям...=== ПОКРЫТИЕ РЕШЕНИЙ (self-instrumented) ===
+586/641 concolic.test.CONCOLIC: без решателя движок не падает (фолбэк по ветви)...OK
+587/641 tests.coverage_report_test.test.ПОКРЫТИЕ: отчёт по инструментированным решениям...=== ПОКРЫТИЕ РЕШЕНИЙ (self-instrumented) ===
   инструментированных решений: 30
   исполнено тестами:            30
   ПОКРЫТИЕ РЕШЕНИЙ:             100.0%
@@ -637,7 +642,7 @@ OK
   cache_hit                             67 
   cache_miss                            13 
   cache_evict                          900 
-  z3_tool_error                         38 
+  z3_tool_error                         37 
   z3_sat                               197 
   z3_unsat                             316 
   z3_unknown                             1 
@@ -645,66 +650,66 @@ OK
   ПОРОГ: 95%  ФАКТ: 100.0% (30/30)  -> PASS
 
 OK
-583/636 wasm_api.test.wasm: входной буфер — ёмкость 64 КБ и НЕПЕРЕСЕЧЕНИЕ с ареной...OK
-584/636 wasm_api.test.wasm: JOIN_K(T, N) = T, JOIN_K(T, F) = B, B поглощает T...OK
-585/636 wasm_api.test.wasm: допуск e=1 только для T...OK
-586/636 wasm_api.test.wasm: Хэмминг-допуск распознаёт код и отвергает искажённый...OK
-587/636 wasm_api.test.wasm: встроенный LIA решает ДВЕ задачи (unsat и sat)...OK
-588/636 wasm_api.test.wasm: verifyProof принимает валидное доказательство и отвергает подделку...OK
-589/636 wasm_api.test.wasm: вывод, НЕ заканчивающийся false, отвергается (убивает [and->or])...OK
-590/636 next.truth.test.TRUTH: один зелёный тест переводит claim в tested (N -> T)...OK
-591/636 next.truth.test.TRUTH: один красный тест переводит claim в refuted (n=1)...OK
-592/636 next.truth.test.TRUTH КЛЮЧЕВОЙ: зелёный + красный = КОНФЛИКТ B (не перезапись!)...OK
-593/636 next.truth.test.ФИКС: NaN/битая метрика exit_code не паникует...[!] exit_code вне диапазона i64 (nan) у 'claim:exec nan' — свидетельство ИГНОРИРОВАНО
+588/641 wasm_api.test.wasm: входной буфер — ёмкость 64 КБ и НЕПЕРЕСЕЧЕНИЕ с ареной...OK
+589/641 wasm_api.test.wasm: JOIN_K(T, N) = T, JOIN_K(T, F) = B, B поглощает T...OK
+590/641 wasm_api.test.wasm: допуск e=1 только для T...OK
+591/641 wasm_api.test.wasm: Хэмминг-допуск распознаёт код и отвергает искажённый...OK
+592/641 wasm_api.test.wasm: встроенный LIA решает ДВЕ задачи (unsat и sat)...OK
+593/641 wasm_api.test.wasm: verifyProof принимает валидное доказательство и отвергает подделку...OK
+594/641 wasm_api.test.wasm: вывод, НЕ заканчивающийся false, отвергается (убивает [and->or])...OK
+595/641 next.truth.test.TRUTH: один зелёный тест переводит claim в tested (N -> T)...OK
+596/641 next.truth.test.TRUTH: один красный тест переводит claim в refuted (n=1)...OK
+597/641 next.truth.test.TRUTH КЛЮЧЕВОЙ: зелёный + красный = КОНФЛИКТ B (не перезапись!)...OK
+598/641 next.truth.test.ФИКС: NaN/битая метрика exit_code не паникует...[!] exit_code вне диапазона i64 (nan) у 'claim:exec nan' — свидетельство ИГНОРИРОВАНО
 [!] exit_code вне диапазона i64 (inf) у 'claim:exec inf' — свидетельство ИГНОРИРОВАНО
 [!] exit_code вне диапазона i64 (1000000000000000000000000000000000000) у 'claim:exec huge' — свидетельство ИГНОРИРОВАНО
 [!] exit_code вне диапазона i64 (100000000000000000000000000) у 'claim:exec big2' — свидетельство ИГНОРИРОВАНО
 OK
-594/636 next.truth.test.TRUTH: SKIP (exit 2) -> N (0,0), НЕ F и НЕ T (боевой фидбек #96)...OK
-595/636 next.truth.test.AdmissionCode: дополнение 64 бита, допуск 8 бит, fail-closed за порогом...OK
-596/636 next.truth.test.СВЕЖЕСТЬ: неизменённый файл сохраняет T (e = 1)...OK
-597/636 next.truth.test.СВЕЖЕСТЬ: изменение 1 БАЙТА в файле сбрасывает T -> N (e = 0)...OK
-598/636 next.truth.test.ПУНКТ 35: рой агентов — JOIN_K(T,F)=B, поглощение B, JOIN_K(T,T)=T...OK
-599/636 next.truth.test.PBT: законы решётки Белнапа на 500 случайных входах...OK
-600/636 next.truth.test.PBT: Хэмминг-код AdmissionCode на 500 случайных искажениях...OK
-601/636 next.truth.test.ЭПОХИ: внутри одной эпохи работает JOIN_K (B поглощает T)...OK
-602/636 next.truth.test.ЭПОХИ: смена файла + новое доказательство T снимает старый F...OK
-603/636 next.truth.test.ЭПОХИ: смена файла БЕЗ нового доказательства НЕ реабилитирует...OK
-604/636 next.truth.test.Ф2: журнал и монотонное слияние дают одно состояние...OK
-605/636 next.ast.test.AST: Status.fromString знает ВСЕ объявленные статусы...OK
-606/636 next.ast.test.AST: Status.fromString отвергает неизвестное (регистр важен)...OK
-607/636 next.ast.test.AST: conflicted — часть словаря статусов (Белнап B)...OK
-608/636 next.ast.test.AST: Kind.fromString и RelationKind.fromString — круговой обход...OK
-609/636 next.ast.test.AST: nodeCount считает проект + все коллекции...OK
-610/636 next.ast.test.AST: stableId детерминирован и формата kind:name...OK
-611/636 next.ast.test.AST: stableId различает вид при том же имени...OK
-612/636 next.ast.test.AST: slugify — нижний регистр, пробелы в подчёркивания...OK
-613/636 next.ast.test.AST: slugify сохраняет длину (не расширяется в байтах)...OK
-614/636 next.ast.test.AST: slugify понижает КИРИЛЛИЦУ (дефект #54)...OK
-615/636 next.ast.test.AST: slugify идемпотентен (повторная нормализация не меняет)...OK
-616/636 next.ast.test.AST: isKnownStatus согласован со Status.fromString...OK
-617/636 next.parser.test.PARSER: полный проект из примера §6...OK
-618/636 next.parser.test.PARSER: неизвестный статус даёт диагностику, но не падает...OK
-619/636 next.parser.test.PARSER: стабильный ID не меняется при повторном разборе...OK
-620/636 next.parser.test.ФАЗЗИНГ: случайные и битые .kern не паникуют...OK
-621/636 next.parser.test.ФИКС: нечисловая метрика — ОШИБКА, а не ложный ноль...[!] метрика 'p95' имеет нечисловое значение 'abc'
+599/641 next.truth.test.TRUTH: SKIP (exit 2) -> N (0,0), НЕ F и НЕ T (боевой фидбек #96)...OK
+600/641 next.truth.test.AdmissionCode: дополнение 64 бита, допуск 8 бит, fail-closed за порогом...OK
+601/641 next.truth.test.СВЕЖЕСТЬ: неизменённый файл сохраняет T (e = 1)...OK
+602/641 next.truth.test.СВЕЖЕСТЬ: изменение 1 БАЙТА в файле сбрасывает T -> N (e = 0)...OK
+603/641 next.truth.test.ПУНКТ 35: рой агентов — JOIN_K(T,F)=B, поглощение B, JOIN_K(T,T)=T...OK
+604/641 next.truth.test.PBT: законы решётки Белнапа на 500 случайных входах...OK
+605/641 next.truth.test.PBT: Хэмминг-код AdmissionCode на 500 случайных искажениях...OK
+606/641 next.truth.test.ЭПОХИ: внутри одной эпохи работает JOIN_K (B поглощает T)...OK
+607/641 next.truth.test.ЭПОХИ: смена файла + новое доказательство T снимает старый F...OK
+608/641 next.truth.test.ЭПОХИ: смена файла БЕЗ нового доказательства НЕ реабилитирует...OK
+609/641 next.truth.test.Ф2: журнал и монотонное слияние дают одно состояние...OK
+610/641 next.ast.test.AST: Status.fromString знает ВСЕ объявленные статусы...OK
+611/641 next.ast.test.AST: Status.fromString отвергает неизвестное (регистр важен)...OK
+612/641 next.ast.test.AST: conflicted — часть словаря статусов (Белнап B)...OK
+613/641 next.ast.test.AST: Kind.fromString и RelationKind.fromString — круговой обход...OK
+614/641 next.ast.test.AST: nodeCount считает проект + все коллекции...OK
+615/641 next.ast.test.AST: stableId детерминирован и формата kind:name...OK
+616/641 next.ast.test.AST: stableId различает вид при том же имени...OK
+617/641 next.ast.test.AST: slugify — нижний регистр, пробелы в подчёркивания...OK
+618/641 next.ast.test.AST: slugify сохраняет длину (не расширяется в байтах)...OK
+619/641 next.ast.test.AST: slugify понижает КИРИЛЛИЦУ (дефект #54)...OK
+620/641 next.ast.test.AST: slugify идемпотентен (повторная нормализация не меняет)...OK
+621/641 next.ast.test.AST: isKnownStatus согласован со Status.fromString...OK
+622/641 next.parser.test.PARSER: полный проект из примера §6...OK
+623/641 next.parser.test.PARSER: неизвестный статус даёт диагностику, но не падает...OK
+624/641 next.parser.test.PARSER: стабильный ID не меняется при повторном разборе...OK
+625/641 next.parser.test.ФАЗЗИНГ: случайные и битые .kern не паникуют...OK
+626/641 next.parser.test.ФИКС: нечисловая метрика — ОШИБКА, а не ложный ноль...[!] метрика 'p95' имеет нечисловое значение 'abc'
 OK
-622/636 next.evidence_ledger.test.LEDGER: одно свидетельство за -> T, допуск e=1...OK
-623/636 next.evidence_ledger.test.LEDGER: T + F = B, и противоречие не затирается...OK
-624/636 next.evidence_ledger.test.LEDGER: retract(F) снимает конфликт -> T (пересчёт, не вычитание)...OK
-625/636 next.evidence_ledger.test.LEDGER: повторный add идемпотентен (epoch не растёт)...OK
-626/636 next.evidence_ledger.test.LEDGER: retract неизвестного id — no-op, не ошибка...OK
-627/636 next.evidence_ledger.test.LEDGER: состояние не зависит от порядка добавления...OK
-628/636 next.evidence_ledger.test.LEDGER: retract всех вкладов возвращает N (а не F)...OK
-629/636 next.state_axes.test.ОСИ: timeout — это N, а НЕ F...OK
-630/636 next.state_axes.test.ОСИ: out_of_fuel — это N, а НЕ B...OK
-631/636 next.state_axes.test.ОСИ: invalid_certificate — это N, а НЕ F...OK
-632/636 next.state_axes.test.ОСИ: ни один вердикт не производит B (только join свидетельств)...OK
-633/636 next.state_axes.test.ОСИ: T, F и N достижимы вердиктами...OK
-634/636 next.state_axes.test.ОСИ: покрытие — три состояния, и только full означает полное...OK
-635/636 next.state_axes.test.ОСИ: падение в песочнице — refuted, незавершение — timeout...OK
-636/636 next.state_axes.test.ОСИ: QueryKind различает три типа запроса...OK
-All 636 tests passed.
+627/641 next.evidence_ledger.test.LEDGER: одно свидетельство за -> T, допуск e=1...OK
+628/641 next.evidence_ledger.test.LEDGER: T + F = B, и противоречие не затирается...OK
+629/641 next.evidence_ledger.test.LEDGER: retract(F) снимает конфликт -> T (пересчёт, не вычитание)...OK
+630/641 next.evidence_ledger.test.LEDGER: повторный add идемпотентен (epoch не растёт)...OK
+631/641 next.evidence_ledger.test.LEDGER: retract неизвестного id — no-op, не ошибка...OK
+632/641 next.evidence_ledger.test.LEDGER: состояние не зависит от порядка добавления...OK
+633/641 next.evidence_ledger.test.LEDGER: retract всех вкладов возвращает N (а не F)...OK
+634/641 next.state_axes.test.ОСИ: timeout — это N, а НЕ F...OK
+635/641 next.state_axes.test.ОСИ: out_of_fuel — это N, а НЕ B...OK
+636/641 next.state_axes.test.ОСИ: invalid_certificate — это N, а НЕ F...OK
+637/641 next.state_axes.test.ОСИ: ни один вердикт не производит B (только join свидетельств)...OK
+638/641 next.state_axes.test.ОСИ: T, F и N достижимы вердиктами...OK
+639/641 next.state_axes.test.ОСИ: покрытие — три состояния, и только full означает полное...OK
+640/641 next.state_axes.test.ОСИ: падение в песочнице — refuted, незавершение — timeout...OK
+641/641 next.state_axes.test.ОСИ: QueryKind различает три типа запроса...OK
+All 641 tests passed.
 
 RC=0
-[guard] FAULTABLE без изменений (179 файлов) — прогон чист
+[guard] FAULTABLE без изменений (180 файлов) — прогон чист
