@@ -541,10 +541,10 @@
   },
   {
    "id": "main.zig",
-   "loc": 2170,
+   "loc": 2137,
    "pub_fn": 2,
    "tests": 0,
-   "kern_annotations": 3,
+   "kern_annotations": 4,
    "imports_out": 1,
    "claims": [
     "#lang/zig",
@@ -1275,9 +1275,9 @@
   },
   {
    "id": "verifier/dag_check.zig",
-   "loc": 5840,
-   "pub_fn": 2,
-   "tests": 115,
+   "loc": 6950,
+   "pub_fn": 5,
+   "tests": 145,
    "kern_annotations": 0,
    "imports_out": 1,
    "claims": [
@@ -1441,7 +1441,7 @@
   },
   {
    "id": "verifier/proof_check.zig",
-   "loc": 8839,
+   "loc": 8940,
    "pub_fn": 12,
    "tests": 108,
    "kern_annotations": 19,
