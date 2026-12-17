@@ -24,11 +24,11 @@
   "#hub": 1,
   "#internal-only": 38,
   "#lang/zig": 96,
-  "#large": 12,
+  "#large": 13,
   "#leaf": 45,
   "#no-contract": 91,
   "#public-api": 58,
-  "#small": 84,
+  "#small": 83,
   "#tested": 63,
   "#untested": 33
  },
@@ -1275,7 +1275,7 @@
   },
   {
    "id": "verifier/dag_check.zig",
-   "loc": 6950,
+   "loc": 7088,
    "pub_fn": 5,
    "tests": 145,
    "kern_annotations": 0,
@@ -1291,9 +1291,9 @@
   },
   {
    "id": "verifier/dag_lower.zig",
-   "loc": 407,
-   "pub_fn": 2,
-   "tests": 5,
+   "loc": 719,
+   "pub_fn": 4,
+   "tests": 10,
    "kern_annotations": 0,
    "imports_out": 1,
    "claims": [
@@ -1301,7 +1301,7 @@
     "#area/verifier",
     "#no-contract",
     "#tested",
-    "#small",
+    "#large",
     "#public-api"
    ]
   },

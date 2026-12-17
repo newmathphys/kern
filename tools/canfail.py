@@ -2819,16 +2819,24 @@ def case_bound_guards():
 
 
 def case_evm_fundef():
-    """ШАГ N8 SABOTAGE: `define-fun` из шапки SMT больше не загружается.
+    """ШАГ N8 SABOTAGE: `define-fun` из шапки SMT больше не разворачивается.
 
-    ЛОМАЕМ: вызов `loadFunDefs` отключён — ровно состояние до #344. Тогда Z3
-    раскрывает определения в СВОЁМ выводе, а контракт содержит ВЫЗОВ, посылка
-    не привязывается (`premises_unbound`), и `make evm-proof-check` обязан
-    покраснеть: `[PROOF VERIFIED]` не появится ни на одном из трёх тождеств.
+    ЛОМАЕМ: в DAG-пути разворачивание определений отключено — ровно состояние
+    до #344. Z3 раскрывает определения в СВОЁМ выводе, а контракт содержит
+    ВЫЗОВ, поэтому `asserted`-шаг не привязывается (`premises_unbound`), и
+    `make evm-proof-check` обязан покраснеть: `[PROOF VERIFIED]` не появится
+    ни на одном из трёх тождеств.
+
+    ИСТОРИЯ (измерено полным ci.sh 17.12.2026): до шага 1c мутация била в
+    `loadFunDefs` СТАРОГО пути. После объединения движка (DAG по умолчанию)
+    эта строка перестала влиять на `prove` — кейс стал ВАКУУМНЫМ. Мутация
+    перенесена на АКТУАЛЬНОЕ место: гейт на входе в разворачивание в
+    `verifyDagPair`. Проверено: с этой мутацией `make evm-proof-check` даёт
+    rc=2 и три `[ПРОВАЛ]`, без неё — rc=0.
     """
-    patch("src/verifier/proof_check.zig",
-          "    if (smt_text.len != 0) loadFunDefs(&c, smt_text);",
-          "    // ЛОМАЕМ (N8): определения define-fun не загружаются")
+    patch("src/verifier/dag_check.zig",
+          "    if (defs.count() != 0) {",
+          "    if (false and defs.count() != 0) {")
     return "make evm-proof-check"
 
 
