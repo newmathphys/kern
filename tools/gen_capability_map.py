@@ -52,6 +52,9 @@ EPHELONS: list[tuple[str, str, tuple[str, ...]]] = [
       "polyglot", "translation-val", "adversarial", "svcomp", "theory", "check-proof",
       # v2.9: контракт машинного вывода (--json) и гейт подделок в CI.
       "proof-tamper", "json-contract",
+      # #B1/#B4 (полевой прогон RII VPN): конъюнкция аннотаций контракта
+      # и 9/9 инструментов MCP в упакованном дистрибьютиве.
+      "multi-ensures-check", "mcp-all-tools-check",
       # ОКНО №6: нативное ядро несовместности на ПРОИЗВОЛЬНОМ файле (L4).
       "unsat-core")),
     ("E2", "Решётка Белнапа B4 (L3) и KERN-Next",

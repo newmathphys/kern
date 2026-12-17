@@ -11,7 +11,7 @@ Columns: **target** — what runs; **canfail case** — proof the target CAN go 
 **protects** — defect numbers taken FROM THE CASE DESCRIPTION ITSELF;
 **command** — how to reproduce.
 
-## E1. Formal core L4 and proof certificates (54)
+## E1. Formal core L4 and proof certificates (56)
 
 | Target (CHECK) | canfail case | Protects | Command |
 |:--|:--|:--|:--|
@@ -40,6 +40,8 @@ Columns: **target** — what runs; **canfail case** — proof the target CAN go 
 | `lang-semantics-check` | `lang-fields`, `lang-semantics` | — | `make lang-semantics-check` |
 | `lia-diff` | `lia-soundness` | — | `make lia-diff` |
 | `localize` | `localize-core` | — | `make localize` |
+| `mcp-all-tools-check` | `mcp-all-tools` | — | `make mcp-all-tools-check` |
+| `multi-ensures-check` | `multi-ensures` | — | `make multi-ensures-check` |
 | `native-theories-file-check` | `native-theories-file-drop` | — | `make native-theories-file-check` |
 | `native-zig-ast-check` | `native-zig-ast-drop` | — | `make native-zig-ast-check` |
 | `nra` | `nra-theory` | — | `make nra` |
@@ -272,8 +274,8 @@ Columns: **target** — what runs; **canfail case** — proof the target CAN go 
 
 ## Registry parity
 
-Targets in the map: **229**; class CHECK in `registry.py`: **229**;
-`CASE_TARGET` records: **275** (make-executable **271**); without a case outside `NO_CASE_OK`: **0**.
+Targets in the map: **231**; class CHECK in `registry.py`: **231**;
+`CASE_TARGET` records: **277** (make-executable **273**); without a case outside `NO_CASE_OK`: **0**.
 
 
 core <!-- fact:core_tests -->636 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->667 ·

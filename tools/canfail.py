@@ -573,6 +573,7 @@ FAULTABLE = [
     "src/binlevel_probe.zig",
     "src/verifier/admission_gate.zig",
     "src/verifier/array_theory.zig",
+    "src/verifier/dag_check.zig",
     "src/tests/litmus_memory_test.zig",
     "src/smt_bench.zig",
     "src/smt_stress.zig",
@@ -1563,12 +1564,23 @@ def case_grep_vacuity():
     Теперь цель ходит через `tools/run_filtered.py`, который ТРЕБУЕТ
     наличия тестов по фильтру.
     """
-    p = ROOT / "src" / "verifier" / "array_theory.zig"
-    touch("src/verifier/array_theory.zig")
-    s = p.read_text(encoding="utf-8")
-    if 'test "ARRAY' not in s:
+    # ИЗМЕРЕНО (2026-12-17): кейс ломал ТОЛЬКО `array_theory.zig`, а фильтр
+    # `ARRAY` находил ещё 6 тестов в `dag_check.zig` (ROW-hit/ROW-else и их
+    # саботажи, добавленные в v2.10) — цель оставалась ЗЕЛЁНОЙ, и кейс стал
+    # ВАКУУМНЫМ. Теперь переименовываются ARRAY-тесты во ВСЕХ файлах src/:
+    # кейс доказывает именно то, что заявлено — «если ARRAY-тестов не осталось,
+    # цель обязана покраснеть».
+    targets = sorted(ROOT.glob("src/**/*.zig"))
+    hit = 0
+    for p in targets:
+        if 'test "ARRAY' not in p.read_text(encoding="utf-8", errors="replace"):
+            continue
+        touch(str(p.relative_to(ROOT)))
+        s = p.read_text(encoding="utf-8")
+        p.write_text(s.replace('test "ARRAY', 'test "ZZZ_'), encoding="utf-8")
+        hit += 1
+    if hit == 0:
         return None
-    p.write_text(s.replace('test "ARRAY', 'test "ZZZ_'), encoding="utf-8")
     return "make arrays"
 
 
@@ -3313,7 +3325,11 @@ def case_smtlib_proof_depth():
           "pub const MAX_SEXP_DEPTH: u32 = if (builtin.target.cpu.arch.isWasm()) 4096 else 16384;",
           "pub const MAX_SEXP_DEPTH: u32 = if (builtin.target.cpu.arch.isWasm()) 4096 else 4096;"
           "   // ЛОМАЕМ (#371 B / #479)")
-    return ("zig build && KERN_SMTLIB4_ONLY=QF_BV "
+    # ИЗМЕРЕНО (2026-12-17, шаг 1c): после перевода `prove` на DAG СТАРЫЙ
+    # парсер (и его предел 4096) по умолчанию НЕ используется — кейс стал
+    # ВАКУУМНЫМ. Предел принадлежит старому пути, который остаётся доступным
+    # (`KERN_OLD_ENGINE=1`) и обязан быть звучивым; кейс проверяет ИМЕННО его.
+    return ("zig build && KERN_OLD_ENGINE=1 KERN_SMTLIB4_ONLY=QF_BV "
             "KERN_SMTLIB4_PROOF_TIMEOUT=120 make smtlib-proof-check")
 
 

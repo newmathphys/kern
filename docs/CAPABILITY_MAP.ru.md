@@ -10,7 +10,7 @@
 **защищает** — номера дефектов, взятые ИЗ ОПИСАНИЯ САМОГО КЕЙСА; **команда** —
 как воспроизвести.
 
-## E1. Формальное ядро L4 и сертификаты доказательств (54)
+## E1. Формальное ядро L4 и сертификаты доказательств (56)
 
 | Цель (CHECK) | Кейс canfail | Защищает | Команда |
 |:--|:--|:--|:--|
@@ -39,6 +39,8 @@
 | `lang-semantics-check` | `lang-fields`, `lang-semantics` | — | `make lang-semantics-check` |
 | `lia-diff` | `lia-soundness` | — | `make lia-diff` |
 | `localize` | `localize-core` | — | `make localize` |
+| `mcp-all-tools-check` | `mcp-all-tools` | — | `make mcp-all-tools-check` |
+| `multi-ensures-check` | `multi-ensures` | — | `make multi-ensures-check` |
 | `native-theories-file-check` | `native-theories-file-drop` | — | `make native-theories-file-check` |
 | `native-zig-ast-check` | `native-zig-ast-drop` | — | `make native-zig-ast-check` |
 | `nra` | `nra-theory` | — | `make nra` |
@@ -271,8 +273,8 @@
 
 ## Паритет с реестром
 
-Целей в карте: **229**; класс CHECK в `registry.py`: **229**;
-записей `CASE_TARGET`: **275** (make-исполнимых **271**); без кейса вне `NO_CASE_OK`: **0**.
+Целей в карте: **231**; класс CHECK в `registry.py`: **231**;
+записей `CASE_TARGET`: **277** (make-исполнимых **273**); без кейса вне `NO_CASE_OK`: **0**.
 
 
 ядро <!-- fact:core_tests -->636 · next <!-- fact:next_tests -->53 · каталог <!-- fact:catalog -->667 ·
