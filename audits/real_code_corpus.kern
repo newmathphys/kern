@@ -290,7 +290,7 @@ claim "audit:binary_search_mid_safe" {
 }
 
 claim "audit:binary_search_safe_mid_safe_int" {
-  status unknown
+  status proven
   evidence "contract:audits/smt2/binary_search_safe_mid_safe_int.smt2"
   context "audits/smt2/binary_search_safe_mid_safe_int.smt2"
 }
@@ -422,7 +422,7 @@ claim "audit:kernel_align_deepjit_align_unguarded" {
 }
 
 claim "audit:midpoint_midpoint" {
-  status proven
+  status unknown
   evidence "contract:audits/smt2/midpoint_midpoint.smt2"
   context "audits/smt2/midpoint_midpoint.smt2"
 }

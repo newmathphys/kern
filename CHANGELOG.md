@@ -27,7 +27,7 @@ Every number below is produced by a command in the repository — see
 
 ### Зависимости (Dependabot, применено вручную на актуальном main)
 
-Все четыре PR базировались на состоянии от 2026-11-28 (отставание 493–829 коммитов,
+Три PR приняты, один отклонён. Все они базировались на состоянии от 2026-11-28 (отставание 493–829 коммитов,
 `@dependabot rebase` не выполнился), поэтому merge принёс бы откат. Каждое изменение
 применено одной строкой/несколькими строками на актуальном main и проверено:
 
@@ -37,15 +37,18 @@ Every number below is produced by a command in the repository — see
   без `restore-keys` — API совместим). YAML провалидирован, `action-check` OK.
 - **`actions/upload-artifact` 4 → 7** (9 вхождений; `benchmark.yml` уже был на v7;
   `if-no-files-found: warn` сохранён явно). YAML провалидирован, `action-check` OK.
-- **`z3-solver` 5.3.1.0 → 5.4.1.0** — решатель входит в цепочку свидетельств, поэтому
-  перепроверено адверсариально: `zig build test` rc=0, `proof-tamper` 40 подделок / 0
-  принято, `translator-diff-check` 137/137 (0 SKIP), `cwe-twins-check` 12/12 (J=1.00,
-  36/36), `deal` 4/4, `audits` 30 доказано / 15 контрпримеров / **0 расхождений**,
-  `evm-proof-check` 3/3 `trusted 0`.
-  **Перепроверка вердиктов (обязательное условие смены решателя):** PROVEN **20 = 20**;
-  два перехода компенсируются — `bloch/mid_safe_int` PROVEN → **UNKNOWN**, `rust-core/midpoint`
-  UNKNOWN → **PROVEN**; witness-значения контрпримеров изменились (5 строк), сами вердикты
-  (REFUTED) — нет.
+- **`z3-solver` 5.3.1.0 → 5.4.1.0 — ОТКЛОНЁН после адверсариальной проверки.** Первый
+  прогон (tests, proof-tamper 40/0, translator 137/137, cwe-twins 12/12, deal 4/4,
+  audits 30/15/0, evm 3/3, PROVEN 20 = 20) выглядел зелёным, но `proven_regressions`
+  поймал регресс, которого в этом наборе не было: **`--diff-equiv` на ЭКВИВАЛЕНТНОМ
+  рефакторинге** (`tests/fixtures/proven/eq_old.py` vs `eq_new.py`) на 5.4.1 даёт
+  `[EQUIVALENT?]` — пруф-чекер отвергает вывод, — и глубже: **паника**
+  `index out of bounds: index 2863311530, len 374` в `verifyWithDag`
+  (`index 0xAAAAAAAA…` — признак чтения неинициализированной памяти).
+  На 5.3.1 те же файлы дают `[EQUIVALENT] clamp` и `proven_regressions` 42/0.
+  Поэтому версия ВОЗВРАЩЕНА на 5.3.1.0, PR #23 закрыт как отклонённый.
+  Долг: DAG-чекер не должен ПАНИКОВАТЬ ни на каком валидном выводе — это
+  отдельный дефект (воспроизведение: `/tmp/real_eq.smt2`, Z3 5.4.1).
 
 
 
