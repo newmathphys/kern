@@ -1,6 +1,6 @@
 {
  "schema": "kern.evidence-index/1",
- "generated_at": "2026-12-17T18:43:08Z",
+ "generated_at": "2026-12-18T09:37:52Z",
  "generator": "tools/gen_evidence_index.py",
  "sources": {
   "registry": "tools/registry.py",
@@ -9,14 +9,14 @@
   "evidence_dir": "docs/evidence/"
  },
  "counts": {
-  "targets": 321,
-  "check_targets": 230,
-  "guarded": 230,
+  "targets": 322,
+  "check_targets": 231,
+  "guarded": 231,
   "unguarded": 0,
   "with_evidence": 81,
   "evidence_files": 153,
-  "canfail_cases": 277,
-  "cases_linked": 272,
+  "canfail_cases": 278,
+  "cases_linked": 273,
   "stale_class_entries": 1
  },
  "unguarded_targets": [],
@@ -1163,6 +1163,19 @@
    ],
    "witness": [
     "cwe-twins"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "dag-budget-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "dag-budget-check"
+   ],
+   "witness": [
+    "dag-budget-check"
    ],
    "evidence": [],
    "status": "guarded"

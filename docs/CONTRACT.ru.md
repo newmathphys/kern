@@ -1,6 +1,6 @@
 # KERN — контракт проекта (СГЕНЕРИРОВАНО, не редактировать)
 
-Сгенерировано `tools/gen_contract.py` в 2026-12-18T09:32:35Z из источников, перечисленных ниже. Каждое число и каждое имя
+Сгенерировано `tools/gen_contract.py` в 2026-12-18T09:37:53Z из источников, перечисленных ниже. Каждое число и каждое имя
 здесь прочитаны из репозитория; вручную не написано ничего. Правите источники — запускаете
 `make contract`; CI запускает `make contract-check`, который падает на расхождении.
 
@@ -27,7 +27,7 @@
 | `core_tests` | 641 |
 | `next_tests` | 53 |
 | `catalog` | 675 |
-| `check_targets` | 230 |
+| `check_targets` | 231 |
 | `canfail_cases` | 278 |
 | `mutation_sites` | 1871 |
 | `registry_targets` | 322 |
@@ -59,7 +59,7 @@
 
 ## 5. Записи о возможностях
 
-В `docs/CAPABILITY_STATUS.md` сейчас **902** строк таблицы. Тот файл — повествование,
+В `docs/CAPABILITY_STATUS.md` сейчас **905** строк таблицы. Тот файл — повествование,
 этот контракт — машинный вид того же.
 
 ## 6. Что можно перепроверить (квитанции)
@@ -97,8 +97,8 @@
 
 | Источник | sha256 |
 |---|---|
-| `docs/facts.json` | `d6995213887745d4` |
-| `docs/CAPABILITY_STATUS.md` | `d55dc88abca71462` |
+| `docs/facts.json` | `e48df5e280283b1d` |
+| `docs/CAPABILITY_STATUS.md` | `d3c5378f5ddc93fe` |
 | `formal/certification/KNOWN_LIMITATIONS.md` | `9f08347bdab41dfd` |
 | `docs/evidence/` | `—` |
 | `src/` | `—` |

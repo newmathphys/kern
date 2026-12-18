@@ -1,15 +1,15 @@
 {
  "schema": "kern.contract/1",
- "generated_at": "2026-12-18T09:32:35Z",
+ "generated_at": "2026-12-18T09:37:53Z",
  "generator": "tools/gen_contract.py",
  "sources": [
   {
    "path": "docs/facts.json",
-   "sha256": "d6995213887745d40d7759d252079f2e3201ba1f35e44dedea30e1ce921e4117"
+   "sha256": "e48df5e280283b1d4d9253dbbfed4a6ee24278d55b434a86051d75206abed56b"
   },
   {
    "path": "docs/CAPABILITY_STATUS.md",
-   "sha256": "d55dc88abca71462913d255cffec92617fbea2a6822a465c3ab0f27d3ee6a29c"
+   "sha256": "d3c5378f5ddc93fe2314e2b0c6599f24903a0cf41e02a6e3a1c35e29b44eede2"
   },
   {
    "path": "formal/certification/KNOWN_LIMITATIONS.md",
@@ -47,7 +47,7 @@
   "core_tests": 641,
   "next_tests": 53,
   "catalog": 675,
-  "check_targets": 230,
+  "check_targets": 231,
   "canfail_cases": 278,
   "mutation_sites": 1871,
   "mutation_files": 21,
@@ -57,7 +57,7 @@
   "cross_arch_passed": 443,
   "cross_arch_skipped": 8,
   "anchors": 231,
-  "max_defect": 688,
+  "max_defect": 763,
   "lean_theorems": 147,
   "quixbugs": {
    "smt": 6,
@@ -68,7 +68,7 @@
    "explored": 0
   }
  },
- "capability_rows": 902,
+ "capability_rows": 905,
  "trust_boundaries": [
   "8.1 Дефект, найденный при снятии этого дампа",
   "8.2 Характерные примеры (дословно из условий)",
@@ -486,11 +486,11 @@
   },
   {
    "file": "index.json",
-   "bytes": 83007
+   "bytes": 83264
   },
   {
    "file": "index.md",
-   "bytes": 28012
+   "bytes": 28095
   },
   {
    "file": "juliet_real_cwe190.log",

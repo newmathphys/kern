@@ -5,6 +5,29 @@ this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Every number below is produced by a command in the repository — see
 [`docs/METRICS.md`](docs/METRICS.md) and [`docs/evidence/`](docs/evidence/).
+## [Unreleased] — после v2.10.0 — чистка у корня, инвариант графа, бюджет DAG
+### Гейты и честность отчёта
+
+- **Утечки `/tmp` закрыты у корня (#761).** За одну сессию в `/tmp` (tmpfs = ОЗУ)
+  накапливалось 4.4 ГБ: 12×`kern-disasm-*`, 18×`kern-tel-bomb-*`, 21×`kern-tel-gap-*`,
+  `/tmp/stress_1m.kimg`, `kern_asset_v*`. Причина одна — каталог прогона без уборки,
+  и `finally` не исполнялся при убийстве процесса. Теперь: `try/finally`+`rmtree`
+  (`diff_disasm`), реестр каталогов с `atexit` + `SIGTERM/SIGINT/SIGHUP` (`measure_all_kern`,
+  `artifact_check`), `TMPDIR` вместо жёсткого пути (`kimg_stress`). `temp-isolation-check`
+  видит осиротевшее наследие старше 30 мин (12 префиксов) — раньше этот класс был слеп.
+- **Инвариант целостности графа (#762).** `DagPool.integrityViolation()` — один проход O(n)
+  после `build`; `verifyDagPair` возвращает НАЗВАННЫЙ отказ вместо паники
+  `index 0xAAAAAAAA`. Фикстура `dag_broken_ref.*` + 3 теста, включая прямую инъекцию
+  повреждённой ссылки в пул.
+- **Бюджет проверки DAG (#345/#763).** `KERN_DAG_MAX_STEPS` (детерминированный лимит шагов,
+  покрывает и предпроход `intro-def`) + `KERN_DAG_MAX_MS` (страховка; в MCP 20 с по умолчанию,
+  в CLI — без лимита). Выход по бюджету — названный отказ, а не вердикт. Новый гейт
+  `make dag-budget-check` (три исхода) в конвейере, невакуумность доказана canfail-кейсом
+  `dag-budget-check`. Прибор `KERN_DAG_TIMING` печатает разбор и прогресс.
+- **ИЗМЕРЕНО, а не догадка:** `audits/smt2/midpoint_midpoint` — разбор 104 мс, 14 115 шагов,
+  ~85 шагов/с (≈165 с), пул узлов не растёт; родительский коммит ведёт себя так же.
+
+
 ## [2.10.0] — 2026-12-17 — единый DAG-движок, P0 `@kern:ensures`, `define-fun`, 9/9 MCP
 ### Звуковость и честность отчёта (найдено полевым прогоном RII VPN)
 
