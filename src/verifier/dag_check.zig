@@ -4886,6 +4886,15 @@ pub fn runProof(
     // цикл шагов). Основной лимит — шаги, он заводится ниже.
     var budget_timer = @import("compat").Timer.start();
     const root_val = try chk.build(proof_text);
+    // #345 (B1: ПРОФИЛЬ, а не догадка). Измерено на `audits/smt2/midpoint_midpoint`
+    // 2026-12-18: `prove` печатает вердикт и ЗАВИСАЕТ, наращивая RSS ~1.2 МБ/с
+    // при 99% CPU. Прибор называет, ГДЕ именно: разбор (`build`) или проверка
+    // шагов. Без него бюджет шагов мог бы «работать» и не помогать — потому что
+    // зависание живёт до цикла.
+    if (@import("compat").envVar("KERN_DAG_TIMING") != null)
+        dbgPrint("  [DAG-TIMING] разбор {d} мс | шагов {d} | термов {d}\n", .{
+            budget_timer.read() / std.time.ns_per_ms, chk.stepCount(), pool.len(),
+        });
     // A2 (#762): граф построен -> ДО первого чтения проверяем его ЦЕЛОСТНОСТЬ.
     // ЗАЧЕМ ИМЕННО ЗДЕСЬ: `build` — единственное место, где пул РАСТЁТ; дальше
     // `node()`/`argSlice()` только читают, поэтому один проход O(n) покрывает
@@ -4902,10 +4911,9 @@ pub fn runProof(
     var sum = Summary{ .steps = chk.stepCount(), .terms = pool.len() };
     if (chk.stepCount() == 0) return sum;
 
-    // #345: БЮДЖЕТ ПРОВЕРКИ. Основной лимит — ШАГИ (`KERN_DAG_MAX_STEPS`):
-    // вердикт не должен зависеть от загрузки машины. Время
-    // (`KERN_DAG_MAX_MS`) — только СТРАХОВКА для MCP, где зависший запрос хуже
-    // отказа; в CLI по умолчанию 0 (без лимита). Оба лимита названы в отказе.
+    // #345: БЮДЖЕТ ПРОВЕРКИ. Основной лимит — ШАГИ (`KERN_DAG_MAX_STEPS`): вердикт
+    // не должен зависеть от загрузки машины. Время (`KERN_DAG_MAX_MS`) — только
+    // СТРАХОВКА для MCP, где зависший запрос хуже отказа.
     const max_steps: usize = envUsize("KERN_DAG_MAX_STEPS");
     const max_ms: u64 = @intCast(envUsize("KERN_DAG_MAX_MS"));
     sum.budget_max_steps = max_steps;
@@ -4917,9 +4925,44 @@ pub fn runProof(
     // читает диагностика `KERN_DAG_LIST`. Без сброса там был бы мусор, и
     // непроверенные шаги могли бы «выглядеть» проверенными.
     @memset(proven, false);
+    // ПРЕДПРОХОД `intro-def`: от их меток зависят остальные шаги, поэтому он
+    // идёт ПЕРВЫМ. ИЗМЕРЕНО (2026-12-18, `audits/smt2/midpoint_midpoint`,
+    // 14 115 шагов): зависание `prove` живёт ИМЕННО ЗДЕСЬ — разбор занимает
+    // 104 мс, а этот проход наращивает RSS ~1.2 МБ/с при 99% CPU. Бюджет,
+    // проверяемый только в основном цикле, был бы декоративным на этом входе.
+    var worked: usize = 0;
+    var pre_stopped = false;
     for (0..chk.stepCount()) |i| {
         if (!std.mem.eql(u8, chk.step(@intCast(i)).rule, "intro-def")) continue;
+        // Тот же лимит `>=`, что и в основном цикле (см. пояснение там).
+        if (max_steps != 0 and worked >= max_steps) {
+            sum.budget_stopped = true;
+            sum.budget_by_ms = false;
+            pre_stopped = true;
+            break;
+        }
+        if (max_ms != 0 and (worked & 15) == 0 and
+            budget_timer.read() / std.time.ns_per_ms >= max_ms)
+        {
+            sum.budget_stopped = true;
+            sum.budget_by_ms = true;
+            pre_stopped = true;
+            break;
+        }
+        worked += 1;
+        // Прибор (#345/B1): какой шаг проверяется и сколько узлов уже в пуле.
+        // Нужен, чтобы отличить «много шагов» от «один шаг, растущий без конца».
+        if (@import("compat").envVar("KERN_DAG_TIMING") != null)
+            dbgPrint("  [DAG-STEP] sid={d} rule={s} узлов={d}\n", .{
+                i, chk.step(@intCast(i)).rule, pool.len(),
+            });
         proven[i] = (try chk.verifyStep(@intCast(i))) == .proven;
+    }
+    if (pre_stopped) {
+        // Ни один шаг ещё не зачтён: честно называем НЕПРОВЕРЕННЫМИ все.
+        sum.steps_done = worked;
+        sum.unverified = sum.steps;
+        return sum;
     }
     for (0..chk.stepCount()) |i| {
         // #345: СТОП по бюджету — ДО проверки шага, чтобы отказ был быстрым.
@@ -4944,6 +4987,11 @@ pub fn runProof(
             break;
         }
         const sid: StepId = @intCast(i);
+        // Прибор (#345/B1): прогресс основного цикла. Нужен, чтобы различить
+        // «медленно, но идёт» и «застрял внутри одного шага»: бюджет между
+        // шагами лечит только первое.
+        if (@import("compat").envVar("KERN_DAG_TIMING") != null and (i % 500) == 0)
+            dbgPrint("  [DAG-PROGRESS] sid={d}/{d} узлов={d}\n", .{ i, chk.stepCount(), pool.len() });
         if (std.mem.eql(u8, chk.step(sid).rule, "intro-def")) {
             if (proven[i]) {
             sum.proven += 1;
