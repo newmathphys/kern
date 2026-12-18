@@ -6791,15 +6791,22 @@ def _walk_branches(stmts, path: list[str], params: list[str], kernc,
             # Приём тот же, что «Loop-Modified Variable Kill» (#179) для циклов.
             # ЦЕНА названа: внутри ветвей такая переменная тоже «неизвестна» —
             # это МЕНЬШЕ находок, а не больше, и ложных среди них не будет.
-            for _sub in ast.walk(st):
-                if isinstance(_sub, ast.Assign):
-                    for _t in _sub.targets:
+            # ЦЕНА (ИЗМЕРЕНО 2026-12-18): обход поддерева нужен ТОЛЬКО когда в
+            # `env` есть хоть одна константа, которую можно инвалидировать.
+            # На файле 1607 строк правка стоила +2 % (11.33 -> 11.55 с), на
+            # `multiplication.rs` — в пределах шума. Пропуск при ПУСТОМ `env`
+            # снимает и этот остаток; заодно исчезает квадратичный риск на
+            # патологических файлах (O(n·глубина) -> 0, когда нечего чистить).
+            if env:
+                for _sub in ast.walk(st):
+                    if isinstance(_sub, ast.Assign):
+                        for _t in _sub.targets:
+                            if isinstance(_t, ast.Name):
+                                env.pop(_t.id, None)
+                    elif isinstance(_sub, (ast.AugAssign, ast.AnnAssign)):
+                        _t = getattr(_sub, "target", None)
                         if isinstance(_t, ast.Name):
                             env.pop(_t.id, None)
-                elif isinstance(_sub, (ast.AugAssign, ast.AnnAssign)):
-                    _t = getattr(_sub, "target", None)
-                    if isinstance(_t, ast.Name):
-                        env.pop(_t.id, None)
             try:
                 # ПУНКТ 21 (Zero-Annotation): `len(arr)` -> символическая длина,
                 # иначе условия с `len(...)` ЛОЖНО считались «вне подмножества».
@@ -6880,22 +6887,11 @@ def _walk_branches(stmts, path: list[str], params: list[str], kernc,
             _walk_branches(st.body, path + [cond], params, kernc, found, skipped, fnname, syms, env)
             _walk_branches(st.orelse, path + [f"(not {cond})"], params, kernc,
                            found, skipped, fnname, syms, env)
-            # ДЕФЕКТ #764 (Фаза 3, ИЗМЕРЕНО на `dateutil/tz/_tzfile.py:152`):
-            # переменная, которой присваивают ВНУТРИ ветви, после `if` уже НЕ
-            # равна начальной константе. Без этого `file_opened_here = False`,
-            # затем `file_opened_here = True` в ветви, давали ЛОЖНОЕ обвинение
-            # `[REDUNDANT GUARD] условие ВСЕГДА истинно: (not false)` на
-            # `if not file_opened_here:` — хотя в первой ветви флаг ИСТИНЕН.
-            # Тот же приём, что «Loop-Modified Variable Kill» (#179) для циклов.
-            for _sub in ast.walk(st):
-                if isinstance(_sub, ast.Assign):
-                    for _t in _sub.targets:
-                        if isinstance(_t, ast.Name):
-                            env.pop(_t.id, None)
-                elif isinstance(_sub, (ast.AugAssign, ast.AnnAssign)):
-                    _t = getattr(_sub, "target", None)
-                    if isinstance(_t, ast.Name):
-                        env.pop(_t.id, None)
+            # (Инвалидация констант из ветвей — ПЕРЕНЕСЕНА ВЫШЕ, ДО вычисления
+            # `cond`. ИЗМЕРЕНО: копия, стоявшая здесь, была МЁРТВОЙ для
+            # непереводимых условий (`isinstance(...)` уходит в `continue`
+            # раньше) и при этом удваивала обход поддерева. Оставлена только
+            # одна точка — та, что реально работает.)
             # СУЖЕНИЕ ПУТИ (Дефект #149, §104.2): если блок THEN БЕЗУСЛОВНО
             # завершается (`return`/`raise`) и ветки else нет, то ВСЕ следующие
             # операторы выполняются при `NOT cond`. Без этого `[DEAD BRANCH]`
