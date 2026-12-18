@@ -1130,8 +1130,21 @@ pub fn main(init: std.process.Init) !void {
                 });
             }
             // СТРОГО: подтверждено только если НЕ ОСТАЛОСЬ непроверенных шагов,
-            // все @-ссылки разрешены и вывод заканчивается `false`.
-            const ok = sum.unverified == 0 and sum.unresolved == 0 and sum.open_hyps == 0 and sum.concludes_false;
+            // все @-ссылки разрешены, вывод заканчивается `false`, граф НЕ
+            // повреждён (#762) и проверка НЕ остановлена бюджетом (#345).
+            const ok = sum.unverified == 0 and sum.unresolved == 0 and sum.open_hyps == 0 and
+                sum.concludes_false and sum.integrity == null and !sum.budget_stopped;
+            // Отказ обязан быть НАЗВАН: иначе читатель видит «НЕ ПОДТВЕРЖДЕНО»
+            // без причины (класс #89 — «отказ без причины»).
+            if (sum.integrity) |why| {
+                std.debug.print("  [ОТКАЗ] {s}\n", .{why});
+            } else if (sum.budget_stopped) {
+                if (sum.budget_by_ms) {
+                    std.debug.print("  [ОТКАЗ] dag: бюджет проверки исчерпан ({d} мс, шагов: {d})\n", .{ sum.budget_max_ms, sum.steps_done });
+                } else {
+                    std.debug.print("  [ОТКАЗ] dag: бюджет проверки исчерпан (шагов: {d})\n", .{sum.steps_done});
+                }
+            }
             if (want_json) {
                 emitFmt("{{\"schema_version\":1,\"verdict\":\"{s}\",\"steps\":{d},\"proven\":{d}," ++
                     "\"unverified\":{d},\"open_hyps\":{d},\"trusted\":0,\"holes\":0," ++
@@ -1162,7 +1175,7 @@ pub fn main(init: std.process.Init) !void {
             // СТРОКА ВЕРДИКТА СОХРАНЕНА В ИСХОДНОЙ ФОРМЕ: на неё стоит литеральный
             // якорь can-fail (`case_proof_tamper`), который ЛОМАЕТ её и требует,
             // чтобы гейт это поймал. Меняя форму, сломаешь кейс (#113).
-            if (sum.unverified == 0 and sum.unresolved == 0 and sum.open_hyps == 0 and sum.concludes_false) {
+            if (ok) {
                 std.debug.print("  [PROOF VERIFIED: dag] trusted 0 | holes 0\n", .{});
             } else {
                 std.debug.print(

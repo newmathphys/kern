@@ -29,6 +29,13 @@ fn dbgPrint(comptime fmt: []const u8, args: anytype) void {
     std.debug.print(fmt, args);
 }
 
+/// Числовой параметр из окружения: нет/мусор -> 0 («без ограничения»).
+/// Ноль назван явно: `KERN_DAG_MAX_STEPS=0` читается как «лимита нет».
+fn envUsize(name: []const u8) usize {
+    const v = @import("compat").envVar(name) orelse return 0;
+    return std.fmt.parseInt(usize, v, 10) catch 0;
+}
+
 const dag = @import("dag_pool.zig");
 const lower = @import("dag_lower.zig");
 const fm = @import("fm_solver.zig");
@@ -4840,6 +4847,22 @@ pub const Summary = struct {
     /// `th-lemma` НЕ входит в таблицу `rules` (это не имя-атом, а `(_ th-lemma …)`)
     /// и стоит отдельным слотом; последний слот — правила вне таблицы.
     census: [rules.len + 2]usize = @splat(0),
+    /// ЦЕЛОСТНОСТЬ ГРАФА (#762): причина отказа или `null`. Проверяется ОДИН раз
+    /// сразу после разбора; дальше пул только ЧИТАЕТСЯ (интерн шагов закончен),
+    /// поэтому одна проверка покрывает все последующие обращения.
+    integrity: ?[]const u8 = null,
+    /// БЮДЖЕТ ПРОВЕРКИ (#345): остановились ли и почему. Выход по бюджету — это
+    /// НАЗВАННЫЙ ОТКАЗ, а не «доказано»: иначе зависание превращалось бы в
+    /// молчаливый успех.
+    budget_stopped: bool = false,
+    /// `true` — остановились по ВРЕМЕНИ (страховка MCP), `false` — по ШАГАМ
+    /// (детерминированный лимит: вердикт не должен зависеть от загрузки машины).
+    budget_by_ms: bool = false,
+    /// Сколько шагов успели проверить до останова.
+    steps_done: usize = 0,
+    /// Какие лимиты действовали (для честной формулировки отказа).
+    budget_max_steps: usize = 0,
+    budget_max_ms: u64 = 0,
 };
 
 /// Прогнать вывод ЦЕЛИКОМ: разбор -> проверка -> сводка.
@@ -4858,7 +4881,19 @@ pub fn runProof(
 
     DagCheck.unresolved_refs = 0;
     chk.asserts = asserted;
+    // #345: отсчёт страховки по ВРЕМЕНИ начинается ЗДЕСЬ — она покрывает весь
+    // разбор и проверку (заказчика волнует полная задержка запроса, а не только
+    // цикл шагов). Основной лимит — шаги, он заводится ниже.
+    var budget_timer = @import("compat").Timer.start();
     const root_val = try chk.build(proof_text);
+    // A2 (#762): граф построен -> ДО первого чтения проверяем его ЦЕЛОСТНОСТЬ.
+    // ЗАЧЕМ ИМЕННО ЗДЕСЬ: `build` — единственное место, где пул РАСТЁТ; дальше
+    // `node()`/`argSlice()` только читают, поэтому один проход O(n) покрывает
+    // все последующие обращения — включая рекурсию `substDefs`, где паника
+    // `index 0xAAAAAAAA` и наблюдалась. Нарушение -> названный отказ, не паника.
+    if (pool.integrityViolation()) |why| {
+        return Summary{ .steps = chk.stepCount(), .terms = pool.len(), .integrity = why };
+    }
     try chk.initMarks();
     // ВНИМАНИЕ: `chk.deinit()` уже освобождает `mark` — отдельный free здесь давал
     // ДВОЙНОЕ освобождение (найдено тестом INTRO-DEF-7 через GPA; в бинаре
@@ -4867,13 +4902,47 @@ pub fn runProof(
     var sum = Summary{ .steps = chk.stepCount(), .terms = pool.len() };
     if (chk.stepCount() == 0) return sum;
 
+    // #345: БЮДЖЕТ ПРОВЕРКИ. Основной лимит — ШАГИ (`KERN_DAG_MAX_STEPS`):
+    // вердикт не должен зависеть от загрузки машины. Время
+    // (`KERN_DAG_MAX_MS`) — только СТРАХОВКА для MCP, где зависший запрос хуже
+    // отказа; в CLI по умолчанию 0 (без лимита). Оба лимита названы в отказе.
+    const max_steps: usize = envUsize("KERN_DAG_MAX_STEPS");
+    const max_ms: u64 = @intCast(envUsize("KERN_DAG_MAX_MS"));
+    sum.budget_max_steps = max_steps;
+    sum.budget_max_ms = max_ms;
+
     const proven = try alloc.alloc(bool, chk.stepCount());
     defer alloc.free(proven);
+    // ОБЯЗАТЕЛЬНО: при остановке по бюджету хвост массива НЕ заполняется, а его
+    // читает диагностика `KERN_DAG_LIST`. Без сброса там был бы мусор, и
+    // непроверенные шаги могли бы «выглядеть» проверенными.
+    @memset(proven, false);
     for (0..chk.stepCount()) |i| {
         if (!std.mem.eql(u8, chk.step(@intCast(i)).rule, "intro-def")) continue;
         proven[i] = (try chk.verifyStep(@intCast(i))) == .proven;
     }
     for (0..chk.stepCount()) |i| {
+        // #345: СТОП по бюджету — ДО проверки шага, чтобы отказ был быстрым.
+        // Сравнение `>=` (а НЕ `>`): проверяем ровно `max_steps` шагов и ни
+        // одного лишнего. Can-fail кейс `dag-budget` ломает ИМЕННО это
+        // сравнение — и гейт `make dag-budget-check` обязан покраснеть.
+        if (max_steps != 0 and i >= max_steps) {
+            sum.budget_stopped = true;
+            sum.budget_by_ms = false;
+            sum.steps_done = i;
+            break;
+        }
+        // Время — раз в 16 шагов: чтение часов на каждом шаге это syscall,
+        // который сам стал бы узким местом (измерено на 18k-шаговом выводе),
+        // а раз в 16 шагов страховка срабатывает с точностью до шага.
+        if (max_ms != 0 and (i & 15) == 0 and
+            budget_timer.read() / std.time.ns_per_ms >= max_ms)
+        {
+            sum.budget_stopped = true;
+            sum.budget_by_ms = true;
+            sum.steps_done = i;
+            break;
+        }
         const sid: StepId = @intCast(i);
         if (std.mem.eql(u8, chk.step(sid).rule, "intro-def")) {
             if (proven[i]) {
@@ -4935,6 +5004,14 @@ pub fn runProof(
                 DagCheck.unproven_n += 1;
             }
         }
+    }
+    // Бюджет остановил проверку: незавершённый хвост считается НЕПРОВЕРЕННЫМ —
+    // так держится инвариант #432 (`Σ проверено + доверенных + дыр + прочих ==
+    // шагов`), а ПРИЧИНА останова названа в `Summary`.
+    if (sum.budget_stopped) {
+        sum.unverified += chk.stepCount() - sum.steps_done;
+    } else {
+        sum.steps_done = chk.stepCount();
     }
     sum.unresolved = DagCheck.unresolved_refs;
     if (@import("compat").envVar("KERN_DEFAX_STATS") != null) {
@@ -7077,6 +7154,72 @@ test "РЕГРЕСС RII: rii_d6_scales_dimensions — 35/35 шагов, trusted
     try testing.expectEqual(@as(usize, 0), r.sum.unverified);
     try testing.expect(r.sum.concludes_false);
 }
+
+// ===========================================================================
+//  A2/A4 (#762): ЦЕЛОСТНОСТЬ ГРАФА — отказ вместо паники
+//  ИЗМЕРЕНО 2026-12-17: `panic: index out of bounds: index 2863311530
+//  (0xAAAAAAAA), len 374` в `dag_pool.node()` из `substDefs`. Первопричина
+//  исправлена отдельно; здесь доказывается, что САМ ИНВАРИАНТ проверяется и что
+//  повреждённый вход даёт НАЗВАННЫЙ отказ, а не панику.
+// ===========================================================================
+
+test "A2 (#762): повреждённый args -> integrityViolation называет причину" {
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    const text = "(and p q)";
+    pool.text = text;
+    const p = try pool.atomByName(text[5..6]);
+    const q = try pool.atomByName(text[7..8]);
+    _ = try pool.intern(.and_, &.{ p, q });
+
+    // Целый граф обязан проходить проверку (иначе инвариант ловил бы всё).
+    try testing.expectEqual(@as(?[]const u8, null), pool.integrityViolation());
+
+    // ТЕПЕРЬ воспроизводим ровно то, что уронило чекер: `undefined` NodeId.
+    pool.args.items[0] = 0xAAAAAAAA;
+    const why = pool.integrityViolation();
+    try testing.expect(why != null);
+    try testing.expect(std.mem.indexOf(u8, why.?, "повреждённый граф") != null);
+    try testing.expect(std.mem.indexOf(u8, why.?, "ссылка вне диапазона узлов") != null);
+}
+
+test "A2 (#762): битые смещения имени/аргументов ловятся отдельными причинами" {
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    const text = "(x)";
+    pool.text = text;
+    _ = try pool.atomByName(text[1..2]);
+
+    // (1) имя за пределами текста.
+    const name_off0 = pool.nodes.items[0].name_off;
+    pool.nodes.items[0].name_off = 1000;
+    try testing.expectEqual(@as(?[]const u8, "dag: повреждённый граф (имя узла вне текста)"),
+        pool.integrityViolation());
+    pool.nodes.items[0].name_off = name_off0;
+
+    // (2) аргументы за пределами плоского пула.
+    pool.nodes.items[0].arg_len = 5;
+    try testing.expectEqual(@as(?[]const u8, "dag: повреждённый граф (аргументы вне пула)"),
+        pool.integrityViolation());
+    pool.nodes.items[0].arg_len = 0;
+    try testing.expectEqual(@as(?[]const u8, null), pool.integrityViolation());
+}
+
+test "A4 (#762): вывод с битой @-ссылкой -> НЕ PROVEN и НЕ паника" {
+    const smt = @embedFile("dag_broken_ref.smt2");
+    const proof = @embedFile("dag_broken_ref.proof");
+    if (verifyDagPair(testing.allocator, smt, proof)) |r| {
+        // ВАЖНО: отсутствие паники — уже факт (тест дошёл сюда). Требуем ещё и
+        // честный вердикт: либо названная причина (граф/целостность), либо
+        // непроверенные шаги — но НИКОГДА не «вывод заканчивается false».
+        try testing.expect(!r.sum.concludes_false);
+        try testing.expect(r.sum.integrity != null or r.sum.unverified > 0 or
+            r.sum.unresolved > 0 or r.sum.steps == 0);
+    } else |_| {
+        // Ошибка разбора — тоже законный ОТКАЗ (не паника и не «доказано»).
+    }
+}
+
 
 test "РЕФЛЕКСИВНОСТЬ: (= (f x) (f x)) -> true ДОКАЗАНО" {
     try testing.expectEqual(DagCheck.Verdict.proven,

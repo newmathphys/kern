@@ -137,6 +137,34 @@ pub const DagPool = struct {
         return self.args.items[n.arg_start .. n.arg_start + n.arg_len];
     }
 
+    /// ЦЕЛОСТНОСТЬ ГРАФА (#762): ОДИН проход O(n) по узлам и плоскому пулу args.
+    ///
+    /// ЗАЧЕМ (измерено 2026-12-17). Чекер обязан ОТКАЗАТЬ на любом входе, а не
+    /// упасть: в `args` попал `undefined` NodeId (0xAAAAAAAA), и `node()` упал
+    /// «index out of bounds: index 2863311530, len 374». Первопричина (срез
+    /// `args`, удерживаемый через рекурсию `substDefs`, становился висячим при
+    /// реаллокации) исправлена отдельно, но САМ инвариант тоже обязан
+    /// проверяться: без него любая будущая ошибка интерна снова даёт панику
+    /// вместо названного отказа.
+    ///
+    /// Возвращает ГОТОВУЮ К ПЕЧАТИ причину или `null`. Fail-closed: нарушение
+    /// означает «граф повреждён» (вердикт — отказ), а НЕ «доказано».
+    pub fn integrityViolation(self: *const DagPool) ?[]const u8 {
+        if (self.widths.items.len != self.nodes.items.len)
+            return "dag: повреждённый граф (ширины не совпадают с узлами)";
+        for (self.nodes.items) |n| {
+            if (@as(u64, n.name_off) + @as(u64, n.name_len) > self.text.len)
+                return "dag: повреждённый граф (имя узла вне текста)";
+            if (@as(u64, n.arg_start) + @as(u64, n.arg_len) > self.args.items.len)
+                return "dag: повреждённый граф (аргументы вне пула)";
+        }
+        for (self.args.items) |a| {
+            if (a >= self.nodes.items.len)
+                return "dag: повреждённый граф (ссылка вне диапазона узлов)";
+        }
+        return null;
+    }
+
     /// Ширина BV-узла; `null` — не вывелась (НЕ угадываем).
     pub fn widthOf(self: *const DagPool, id: NodeId) ?u16 {
         return self.widths.items[id];

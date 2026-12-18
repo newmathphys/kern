@@ -763,6 +763,13 @@ state-inv-check: build
 proven-regressions-check:
 	@bash tests/proven_regressions.sh
 
+# #345: БЮДЖЕТ ПРОВЕРКИ DAG-движка обязан ОСТАНАВЛИВАТЬ и НАЗЫВАТЬ отказ.
+# Три исхода, все обязательны: стоп ровно в лимите шагов (`KERN_DAG_MAX_STEPS`),
+# доказательство БЕЗ лимита, срабатывание страховки по времени
+# (`KERN_DAG_MAX_MS`). Can-fail кейс `dag-budget` ломает сравнение `>=` -> `>`.
+dag-budget-check: build
+	@"$(PYTHON)" tools/dag_budget_check.py
+
 # САМОПРОВЕРКА ЗАКОНОВ НА СВОИХ ФУНКЦИЯХ (#623).
 # Гейты проверяли ПОВЕДЕНИЕ инструментов, а законы `@kern:` внутри `tools/`
 # не прогонял НИКТО: `self-verify` берёт только Zig-пример, `contracts` —

@@ -4513,6 +4513,25 @@ def case_proven_regressions_check():
     return "make proven-regressions-check"
 
 
+def case_dag_budget():
+    """#345. ЛОМАЕМ сравнение бюджета ШАГОВ (`>=` -> `>`): проверка выполнит на
+    один шаг больше разрешённого, и отказ назовёт НЕВЕРНОЕ число шагов ->
+    `make dag-budget-check` обязан покраснеть.
+
+    ПОЧЕМУ ИМЕННО ЭТО СРАВНЕНИЕ. Лимит, который «почти работает», выглядит
+    зелёным в обычном прогоне (доказательство проходит) и включается только на
+    тяжёлом выводе — то есть ровно там, где от него зависит вердикт. Гейт
+    `dag-budget-check` требует ТОЧНОГО числа проверенных шагов, поэтому сдвиг
+    границы на единицу виден сразу, без 18-тысячешаговой фикстуры.
+    """
+    patch(
+        "src/verifier/dag_check.zig",
+        "        if (max_steps != 0 and i >= max_steps) {",
+        "        if (max_steps != 0 and i > max_steps) {",
+    )
+    return "make dag-budget-check"
+
+
 def case_loop_check():
     """ПУНКТ 20. ЛОМАЕМ: вердикт SAT объявляем UNSAT -> нарушение инварианта и
     незавершающийся цикл перестают ловиться -> цель обязана покраснеть.
@@ -5402,6 +5421,7 @@ CASES = [
     ("dst-check", "DST: сериализуемые сбои",                    case_dst_check),
     ("homeostatic-heal-check", "Гомеостаз: F -> патч -> T",         case_homeostatic_heal_check),
     ("proven-regressions-check", "Регрессии: длина/ветви/lockstep",   case_proven_regressions_check),
+    ("dag-budget-check", "DAG #345: бюджет останавливает и называет",  case_dag_budget),
     ("opt-diff-check", "OPT: Debug == RS == Small",              case_opt_diff_check),
     ("concolic-check", "CONCOLIC: живые запуски + Z3",            case_concolic_check),
     ("translation-val-check", "TV: asm -O2 == spec",                    case_translation_val_check),
