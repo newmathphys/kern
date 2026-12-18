@@ -24,11 +24,11 @@
   "#hub": 1,
   "#internal-only": 38,
   "#lang/zig": 96,
-  "#large": 13,
+  "#large": 14,
   "#leaf": 45,
   "#no-contract": 91,
   "#public-api": 58,
-  "#small": 83,
+  "#small": 82,
   "#tested": 63,
   "#untested": 33
  },
@@ -510,7 +510,7 @@
   },
   {
    "id": "kimg_stress.zig",
-   "loc": 105,
+   "loc": 114,
    "pub_fn": 1,
    "tests": 0,
    "kern_annotations": 0,
@@ -541,7 +541,7 @@
   },
   {
    "id": "main.zig",
-   "loc": 2137,
+   "loc": 2150,
    "pub_fn": 2,
    "tests": 0,
    "kern_annotations": 4,
@@ -1275,9 +1275,9 @@
   },
   {
    "id": "verifier/dag_check.zig",
-   "loc": 7088,
+   "loc": 7290,
    "pub_fn": 5,
-   "tests": 145,
+   "tests": 148,
    "kern_annotations": 0,
    "imports_out": 1,
    "claims": [
@@ -1307,7 +1307,7 @@
   },
   {
    "id": "verifier/dag_pool.zig",
-   "loc": 480,
+   "loc": 508,
    "pub_fn": 0,
    "tests": 8,
    "kern_annotations": 0,
@@ -1318,7 +1318,7 @@
     "#no-contract",
     "#tested",
     "#leaf",
-    "#small",
+    "#large",
     "#internal-only"
    ]
   },
@@ -1441,7 +1441,7 @@
   },
   {
    "id": "verifier/proof_check.zig",
-   "loc": 8940,
+   "loc": 8957,
    "pub_fn": 12,
    "tests": 108,
    "kern_annotations": 19,

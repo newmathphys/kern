@@ -104,6 +104,9 @@ OVERRIDES: dict[str, str] = {
                           "hero-path", "hero-path-check",
                           "matrix", "matrix-check",
                           "tools-laws-check", "proven-regressions-check",
+                          # #345/#763: бюджет DAG-движка — тоже самозащита
+                          # контура (невакуумность доказана canfail-кейсом).
+                          "dag-budget-check",
                           # #652: тег без релиза / релиз без ассетов — 21 мёртвый тег
                           # подряд прошли молча; теперь это отдельный гейт.
                           "release-assets-check", "release-assets-online",
