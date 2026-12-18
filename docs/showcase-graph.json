@@ -510,7 +510,7 @@
   },
   {
    "id": "kimg_stress.zig",
-   "loc": 114,
+   "loc": 120,
    "pub_fn": 1,
    "tests": 0,
    "kern_annotations": 0,
