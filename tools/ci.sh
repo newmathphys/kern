@@ -365,7 +365,14 @@ if [ "$FAST" = "0" ]; then
   # вердикты не меняются — меняется только время. 8 ядер, свободно ~9 ГБ RAM,
   # `/tmp` (tmpfs) 15 ГБ, кэш Zig ~0.9 ГБ на worktree → 4 воркера укладываются
   # с запасом. `CANFAIL_JOBS` позволяет поднять/снизить без правки файла.
-  stage "canfail (полный контур, ${CANFAIL_JOBS:-4} воркера)" python3 tools/canfail.py --jobs "${CANFAIL_JOBS:-4}"
+  stage "canfail (полный контур, ${CANFAIL_JOBS:-4} воркера)" bash -c '
+    log=$(mktemp "${TMPDIR:-/tmp}/kern-canfail-out-XXXXXX")
+    trap "rm -f \"$log\"" EXIT
+    python3 tools/canfail.py --jobs "${CANFAIL_JOBS:-4}" >"$log" 2>&1
+    rc=$?
+    python3 tools/canfail_summary.py "$log"
+    if [ $rc -ne 0 ]; then tail -40 "$log"; fi
+    exit $rc'
 
   # --- 8c. ДОКУМЕНТАЦИЯ ПОСЛЕ ХАРНЕССА: ПОВТОРНЫЙ КОНТРОЛЬ ВИТРИНЫ ----------
   # Все файловые гейты витрины (`каталог тестов`, `числа`, `sync`, `docs-parity`,
