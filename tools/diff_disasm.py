@@ -35,6 +35,8 @@ from __future__ import annotations
 
 import os
 import re
+import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -125,12 +127,36 @@ def metrics(body: str) -> dict:
     }
 
 
+def _exit_on_signal(signum, _frame):
+    """SIGTERM/SIGINT/SIGHUP -> `SystemExit`, чтобы `finally` РЕАЛЬНО выполнился.
+
+    ⚠️ ДЕФЕКТ #761 (измерено 2026-12-17): если процесс убит сигналом «по
+    умолчанию», Python умирает ВНУТРИ обработчика ОС и `finally` НЕ исполняется.
+    Так за одну сессию накопилось 12 каталогов `kern-disasm-*` (475 МБ в /tmp,
+    то есть в ОЗУ). SIGKILL не перехватывается принципиально — для него есть
+    второй рубеж: гейт `temp-isolation-check` видит осиротевший каталог старше
+    30 минут. Тот же приём отработан в `tools/canfail.py`.
+    """
+    raise SystemExit(128 + signum)
+
+
 def main() -> int:
     if not PROBE.exists():
         print(f"[!] нет {PROBE}")
         return 1
 
+    for _sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        signal.signal(_sig, _exit_on_signal)
     tmp = Path(tempfile.mkdtemp(prefix="kern-disasm-"))
+    try:
+        return _report(tmp)
+    finally:
+        # Каталог живёт РОВНО столько, сколько прогон (дефект #761).
+        # `ignore_errors=True`: уборка не имеет права менять вердикт гейта.
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+def _report(tmp: Path) -> int:
     dbg, rel = tmp / "dbg.s", tmp / "rel.s"
 
     if not emit_asm("Debug", dbg):

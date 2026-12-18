@@ -23,8 +23,11 @@ HEAD на несколько коммитов — пользователь ск�
 from __future__ import annotations
 
 import argparse
+import atexit
 import hashlib
 import re
+import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -32,6 +35,41 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
+
+# --- УБОРКА ВРЕМЕННЫХ ФАЙЛОВ ПРОГОНА (дефект #761) --------------------------
+# ЗАЧЕМ. Здесь были ДВА ЖЁСТКИХ пути (`/tmp/kern_asset_vX.Y.Z` и
+# `/tmp/kern_sha256sums_vX.Y.Z`): два параллельных прогона перетирали файл друг
+# друга, а после прогона он оставался навсегда (за сессию 2026-12-17 накопилось
+# ~40 МБ). Теперь у каждого прогона СВОЙ каталог, который убирается на любом
+# выходе: `atexit` (обычный выход) + SIGTERM/SIGINT/SIGHUP -> `SystemExit`.
+# SIGKILL не перехватывается — его ловит гейт `make temp-isolation-check`.
+_RUN_DIRS: list[Path] = []
+
+
+def _drop_run_dir(d: Path) -> None:
+    shutil.rmtree(d, ignore_errors=True)
+
+
+def _on_signal(signum, _frame):
+    for d in list(_RUN_DIRS):
+        _drop_run_dir(d)
+    _RUN_DIRS.clear()
+    raise SystemExit(128 + signum)
+
+
+atexit.register(lambda: [_drop_run_dir(d) for d in list(_RUN_DIRS)])
+
+
+def run_tmpdir(prefix: str) -> Path:
+    """Каталог прогона, убираемый на ЛЮБОМ выходе (дефект #761)."""
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        try:
+            signal.signal(sig, _on_signal)
+        except (ValueError, OSError):
+            pass          # не главный поток: остаётся `atexit`
+    d = Path(tempfile.mkdtemp(prefix=prefix))
+    _RUN_DIRS.append(d)
+    return d
 README = ROOT / "README.md"
 LOCAL_BIN = ROOT / "zig-out" / "bin" / "kernc-hermetic"
 ASSET_NAME = "kernc-x86_64-linux-musl"
@@ -63,7 +101,7 @@ def declared_size(text: str) -> int | None:
 def fetch_asset(version: str) -> Path | None:
     url = (f"https://github.com/newmathphys/kern/releases/download/"
            f"{version}/{ASSET_NAME}")
-    tmp = Path(tempfile.gettempdir()) / f"kern_asset_{version}"
+    tmp = run_tmpdir("kern-asset-") / f"kern_asset_{version}"
     # `?cb=` обходит CDN-кеш GitHub: сразу после перезаливки он отдаёт старую
     # копию (наблюдалось при разборе #82).
     r = subprocess.run(["curl", "-fsSL", "-o", str(tmp), url + f"?cb={time.time_ns()}"],
@@ -107,7 +145,7 @@ def release_sha256(version: str) -> str | None:
     объявленный sha256». Но объявление НЕ исчезло: релиз публикует `SHA256SUMS`,
     который и связывает байты артефакта. Читаем его оттуда.
     """
-    tmp = Path(tempfile.gettempdir()) / f"kern_sha256sums_{version}"
+    tmp = run_tmpdir("kern-sums-") / f"kern_sha256sums_{version}"
     url = (f"https://github.com/newmathphys/kern/releases/download/"
            f"{version}/SHA256SUMS")
     r = subprocess.run(["curl", "-fsSL", "-o", str(tmp),

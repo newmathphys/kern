@@ -24,6 +24,7 @@ KERN: ТЕЛЕМЕТРИЧЕСКИЙ СТЕНД (metrology harness).
 from __future__ import annotations
 
 import argparse
+import atexit
 import hashlib
 import json
 import os
@@ -31,6 +32,7 @@ _ZIG_BIN = os.environ.get("ZIG") or "zig"   # ДЕФЕКТ #448: уважать 
 import re
 import resource
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -39,6 +41,44 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
 ZIG_DIR = os.environ.get("ZIG_DIR", str(Path.home() / "opt/zig-x86_64-linux-0.17.0"))
+
+# --- УБОРКА ВРЕМЕННЫХ КАТАЛОГОВ ПРОГОНА (дефект #761) -----------------------
+# ЗАЧЕМ (измерено 2026-12-17). `tempfile.mkdtemp` БЕЗ уборки оставлял в /tmp
+# (а это tmpfs, то есть ОЗУ) 18 каталогов `kern-tel-bomb-*` и 21
+# `kern-tel-gap-*` за одну сессию — их пришлось удалять руками.
+#   * `atexit` покрывает обычный выход и `sys.exit`;
+#   * обработчики SIGTERM/SIGINT/SIGHUP -> `SystemExit` покрывают убийство
+#     прогона (без них Python умирает ВНУТРИ обработчика ОС и уборка не идёт);
+#   * SIGKILL перехватить нельзя — его ловит второй рубеж: гейт
+#     `make temp-isolation-check` считает осиротевший каталог старше 30 минут
+#     дефектом.
+_RUN_DIRS: list[Path] = []
+
+
+def _drop_run_dir(d: Path) -> None:
+    shutil.rmtree(d, ignore_errors=True)
+
+
+def _on_signal(signum, _frame):
+    for d in list(_RUN_DIRS):
+        _drop_run_dir(d)
+    _RUN_DIRS.clear()
+    raise SystemExit(128 + signum)
+
+
+atexit.register(lambda: [_drop_run_dir(d) for d in list(_RUN_DIRS)])
+
+
+def run_tmpdir(prefix: str) -> Path:
+    """Каталог прогона, убираемый на ЛЮБОМ выходе (дефект #761)."""
+    for sig in (signal.SIGTERM, signal.SIGINT, signal.SIGHUP):
+        try:
+            signal.signal(sig, _on_signal)
+        except (ValueError, OSError):
+            pass          # не главный поток: остаётся `atexit`
+    d = Path(tempfile.mkdtemp(prefix=prefix))
+    _RUN_DIRS.append(d)
+    return d
 
 # --- Матрица весов (сумма = 100) -------------------------------------------
 # Критичность: целостность/безопасность весит больше «косметики».
@@ -267,7 +307,7 @@ def check_z3_bridge_stress() -> tuple[int, dict, str]:
     w = WEIGHTS["z3_bridge_stress"]
     if not have("z3"):
         return 0, {"z3_available": False}, "NOT RUN: z3 не найден в PATH"
-    bomb = Path(tempfile.mkdtemp(prefix="kern-tel-bomb-")) / "bomb.smt2"
+    bomb = run_tmpdir("kern-tel-bomb-") / "bomb.smt2"
     bomb.write_text(
         "(set-logic NIA)\n(declare-const a Int)\n(declare-const b Int)\n(declare-const c Int)\n"
         "(assert (= (+ (* a a a) (* b b b) (* c c c)) 42))\n"
@@ -335,7 +375,7 @@ def check_semantic_gap() -> tuple[int, dict, str]:
     w = WEIGHTS["semantic_gap"]
     if not have("z3"):
         return 0, {"z3_available": False}, "NOT RUN: z3 не найден"
-    d = Path(tempfile.mkdtemp(prefix="kern-tel-gap-"))
+    d = run_tmpdir("kern-tel-gap-")
     int_f = d / "int.smt2"
     bv_f = d / "bv32.smt2"
     int_f.write_text("(set-logic QF_LIA)\n(declare-const x Int)\n(assert (> x 0))\n"

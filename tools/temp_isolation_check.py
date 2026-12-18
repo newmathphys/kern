@@ -130,14 +130,39 @@ def check_worktrees_and_stale_tmp(root: Path | None = None) -> list[str]:
                         f"выполните `git worktree prune --expire=now`")
     stale_min = 30
     now = time.time()
-    for d in Path(tempfile.gettempdir()).glob("kern-canfail-*"):
-        try:
-            age = now - d.stat().st_mtime
-        except OSError:
-            continue
-        if age > stale_min * 60:
-            errs.append(f"брошенный каталог прогона {d} ({int(age / 60)} мин, "
-                        f"порог {stale_min}) — уборка canfail не сработала, удалить")
+    tmp_root = Path(tempfile.gettempdir())
+    # НАСЛЕДИЕ ПРОГОНА (#761). Это НЕ рабочие пути и НЕ повод разрешить их в
+    # SHARED: SHARED делает путь «законным» для сканера текста, а здесь наоборот
+    # — каждый создатель ОБЯЗАН убрать за собой, и осиротевший объект старше
+    # 30 минут считается дефектом уборки (SIGKILL перехватить нельзя, поэтому
+    # нужен внешний наблюдатель). Измерено 2026-12-17: 12 каталогов
+    # `kern-disasm-*` (475 МБ), 18 `kern-tel-bomb-*`, 21 `kern-tel-gap-*`,
+    # `/tmp/stress_1m.kimg` (100 МБ) — и гейт этого НЕ видел.
+    LEGACY = (
+        "kern-canfail-*",      # tools/canfail.py — worktree прогона
+        "kern-disasm-*",       # tools/diff_disasm.py — ассемблер Debug/ReleaseFast
+        "kern-parity-*",       # tools/proof_parity.py — дампы паритета
+        "kern-mutants-*",      # tools/mutate_zig.py — копии мутатора
+        "kern-tel-bomb-*",     # tools/measure_all_kern.py — «бомба» Z3
+        "kern-tel-gap-*",      # tools/measure_all_kern.py — семантический разрыв
+        "kern-asset-*",        # tools/artifact_check.py — скачанный asset
+        "kern-sums-*",         # tools/artifact_check.py — SHA256SUMS релиза
+        "stress_1m.kimg",      # src/kimg_stress.zig — образ 1e6 объектов
+        "kern_proof_parity",   # НАСЛЕДИЕ: жёсткий путь parity до изоляции
+        "kern_asset_v*",       # НАСЛЕДИЕ: жёсткий путь asset до изоляции
+        "kern_sha256sums_v*",  # НАСЛЕДИЕ: жёсткий путь SHA256SUMS до изоляции
+    )
+    for pat in LEGACY:
+        for p in sorted(tmp_root.glob(pat)):
+            try:
+                age = now - p.stat().st_mtime
+            except OSError:
+                continue
+            if age > stale_min * 60:
+                kind = "каталог" if p.is_dir() else "файл"
+                errs.append(f"брошенный {kind} прогона {p} ({int(age / 60)} мин, "
+                            f"порог {stale_min}) — уборка создателя не сработала "
+                            f"(дефект #761), удалить")
     return errs
 
 

@@ -10,7 +10,7 @@ const compat = @import("compat");
 
 pub fn main(init: std.process.Init) !void {
     // БАГ-ФИКС 0.17: файловый I/O требует setIo() до первого вызова,
-    // иначе compat паникует (этот стресс читает /tmp/stress_1m.kimg).
+    // иначе compat паникует (этот стресс читает образ .kimg, см. ниже).
     compat.setIo(init.io);
     var gpa = std.heap.DebugAllocator(.{}){};
     defer _ = gpa.deinit();
@@ -30,13 +30,22 @@ pub fn main(init: std.process.Init) !void {
     }
     const t_build = t.read();
 
+    // ДЕФЕКТ #761: путь образа больше НЕ прибит к "/tmp/stress_1m.kimg".
+    // Жёсткий путь (а) упирался в маленький tmpfs (образ ~100 МБ), (б) оставлял
+    // сироту, если процесс убит между `write` и `deleteFile`, и (в) перетирал
+    // файл параллельного прогона. Теперь — `TMPDIR`, как во всех `tools/*.py`
+    // (fallback "/tmp" сохранён: на системах без TMPDIR поведение прежнее).
+    const tmp_dir = compat.envVar("TMPDIR") orelse "/tmp";
+    const img_path = try std.fmt.allocPrint(alloc, "{s}/stress_1m.kimg", .{tmp_dir});
+    defer alloc.free(img_path);
+
     t = compat.Timer.start();
-    try b.write("/tmp/stress_1m.kimg");
+    try b.write(img_path);
     const t_write = t.read();
 
-    const data = try compat.readFileAlloc(alloc, "/tmp/stress_1m.kimg", 1 << 30);
+    const data = try compat.readFileAlloc(alloc, img_path, 1 << 30);
     defer alloc.free(data);
-    defer compat.deleteFile("/tmp/stress_1m.kimg") catch {};
+    defer compat.deleteFile(img_path) catch {};
 
     var hb: [128]u8 = undefined;
     @memcpy(&hb, data[0..128]);
