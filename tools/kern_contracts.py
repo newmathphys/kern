@@ -6779,6 +6779,27 @@ def _walk_branches(stmts, path: list[str], params: list[str], kernc,
             _walk_branches(st.body, path, params, kernc, found, skipped, fnname, syms, env)
             continue
         if isinstance(st, ast.If):
+            # ДЕФЕКТ #764 (Фаза 3, ИЗМЕРЕНО на `dateutil/tz/_tzfile.py:152`):
+            # переменная, которой присваивают ВНУТРИ ветви, ни ДО, ни ПОСЛЕ `if`
+            # не равна начальной константе — её значение зависит от ветви.
+            # Без этого `file_opened_here = False`, затем `= True` в ветви, давали
+            # ЛОЖНОЕ обвинение `[REDUNDANT GUARD] условие ВСЕГДА истинно:
+            # (not false)` на `if not file_opened_here:` — хотя в первой ветви
+            # флаг ИСТИНЕН. Очистка стоит ПЕРВОЙ намеренно: непереводимое условие
+            # (`isinstance(...)`) уходит в `continue` ниже, и очистка после ветвей
+            # до неё бы не доехала (на этом первая версия фикса и провалилась).
+            # Приём тот же, что «Loop-Modified Variable Kill» (#179) для циклов.
+            # ЦЕНА названа: внутри ветвей такая переменная тоже «неизвестна» —
+            # это МЕНЬШЕ находок, а не больше, и ложных среди них не будет.
+            for _sub in ast.walk(st):
+                if isinstance(_sub, ast.Assign):
+                    for _t in _sub.targets:
+                        if isinstance(_t, ast.Name):
+                            env.pop(_t.id, None)
+                elif isinstance(_sub, (ast.AugAssign, ast.AnnAssign)):
+                    _t = getattr(_sub, "target", None)
+                    if isinstance(_t, ast.Name):
+                        env.pop(_t.id, None)
             try:
                 # ПУНКТ 21 (Zero-Annotation): `len(arr)` -> символическая длина,
                 # иначе условия с `len(...)` ЛОЖНО считались «вне подмножества».
@@ -6859,6 +6880,22 @@ def _walk_branches(stmts, path: list[str], params: list[str], kernc,
             _walk_branches(st.body, path + [cond], params, kernc, found, skipped, fnname, syms, env)
             _walk_branches(st.orelse, path + [f"(not {cond})"], params, kernc,
                            found, skipped, fnname, syms, env)
+            # ДЕФЕКТ #764 (Фаза 3, ИЗМЕРЕНО на `dateutil/tz/_tzfile.py:152`):
+            # переменная, которой присваивают ВНУТРИ ветви, после `if` уже НЕ
+            # равна начальной константе. Без этого `file_opened_here = False`,
+            # затем `file_opened_here = True` в ветви, давали ЛОЖНОЕ обвинение
+            # `[REDUNDANT GUARD] условие ВСЕГДА истинно: (not false)` на
+            # `if not file_opened_here:` — хотя в первой ветви флаг ИСТИНЕН.
+            # Тот же приём, что «Loop-Modified Variable Kill» (#179) для циклов.
+            for _sub in ast.walk(st):
+                if isinstance(_sub, ast.Assign):
+                    for _t in _sub.targets:
+                        if isinstance(_t, ast.Name):
+                            env.pop(_t.id, None)
+                elif isinstance(_sub, (ast.AugAssign, ast.AnnAssign)):
+                    _t = getattr(_sub, "target", None)
+                    if isinstance(_t, ast.Name):
+                        env.pop(_t.id, None)
             # СУЖЕНИЕ ПУТИ (Дефект #149, §104.2): если блок THEN БЕЗУСЛОВНО
             # завершается (`return`/`raise`) и ветки else нет, то ВСЕ следующие
             # операторы выполняются при `NOT cond`. Без этого `[DEAD BRANCH]`

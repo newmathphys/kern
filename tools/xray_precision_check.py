@@ -73,7 +73,7 @@ EXT = Path.home() / ".cache" / "kern" / "repos" / "QuixBugs" / "correct_python_p
 # ДЕФЕКТ #684 (CALLER-DOMAIN): +4 — четыре fail-closed стороны сужения домена:
 # `cd_public` (не static), `cd_addr` (адрес взят), `cd_nocall` (вызовов нет),
 # `cd_wide` (вызов передаёт ШИРОКИЙ `int` -> домен не уже объявленного).
-EXPECTED_BUGGY = 36
+EXPECTED_BUGGY = 37
 REQUIRED_FOUND = ("div_unguarded", "idx_unguarded_literal", "mod_unguarded",
                   "div_unguarded_rs", "mod_unguarded_rs",
                   "const_num_div_rs", "const_num_mod_rs",

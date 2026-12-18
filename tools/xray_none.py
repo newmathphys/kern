@@ -63,12 +63,43 @@ def _none_literal(node) -> bool:
 def _join_env(a, b):
     return {k: _join_state(a.get(k, NON_NULL), b.get(k, NON_NULL)) for k in set(a) | set(b)}
 
+
+# ВИД ПАДЕНИЯ -> тип исключения, который его ЛОВИТ.
+# ЗАЧЕМ (найдено Фазой 3, 2026-12-18, корпус из 5 живых репозиториев): обход тела
+# `try` шёл как обычного блока, поэтому `try: stdoffset.total_seconds()
+# except (TypeError, AttributeError): pass` в `dateutil/tz/tz.py:394` давал
+# ЛОЖНОЕ обвинение `[CRASH PATH] разыменование None`. Исключение поймано — это не
+# падение. Ложное обвинение вреднее пропуска: ему не верят и перестают верить
+# остальным находкам.
+_EXC_OF_KIND = {
+    "TypeError (арифметика)": "TypeError",
+    "TypeError (сравнение порядка)": "TypeError",
+    "TypeError (подписка)": "TypeError",
+    "AttributeError": "AttributeError",
+}
+# Имена, которые ловят ВСЁ, что нам интересно.
+_CATCH_ALL = frozenset({"*", "Exception", "BaseException", "BaseExceptionGroup"})
+
+
 class Analyzer:
     def __init__(self, params, nullable, smt):
         self.params, self.nullable, self.smt, self.out = params, nullable, smt, []
+        # Стек наборов имён исключений, пойманных объемлющими `try`.
+        self.caught_stack: list[frozenset[str]] = []
+
+    def _is_caught(self, kind: str) -> bool:
+        exc = _EXC_OF_KIND.get(kind, "")
+        if not exc:
+            return False
+        for caught in self.caught_stack:
+            if _CATCH_ALL & caught or exc in caught:
+                return True
+        return False
 
     def _deref(self, line, name, kind, env, facts):
         if name not in self.params or env.get(name, NON_NULL) == NON_NULL:
+            return
+        if self._is_caught(kind):
             return
         if self.smt(self.params, list(facts) + ["(= %s %s)" % (name, SENTINEL)]) is True:
             self.out.append((line, name, kind))
@@ -196,12 +227,32 @@ class Analyzer:
                     env, facts = (_join_env(r1[0], r2[0]),
                                   [f for f in r1[1] if f in r2[1]])
                 continue
-            if isinstance(st, (ast.Try, ast.With)):
-                self.walk(getattr(st, "body", []) or [], dict(env), list(facts))
+            if isinstance(st, ast.Try):
+                # ТЕЛО `try` видит набор ЛОВИМЫХ исключений (см. `_EXC_OF_KIND`):
+                # гард здесь — сам обработчик. `orelse` и `finalbody` НЕ ловятся
+                # (их падение никто не перехватывает) — поэтому стек снимается
+                # ДО их обхода.
+                caught: set[str] = set()
+                for h in getattr(st, "handlers", []) or []:
+                    t = h.type
+                    if t is None:
+                        caught.add("*")
+                    elif isinstance(t, ast.Name):
+                        caught.add(t.id)
+                    elif isinstance(t, ast.Tuple):
+                        caught |= {e.id for e in t.elts if isinstance(e, ast.Name)}
+                self.caught_stack.append(frozenset(caught))
+                try:
+                    self.walk(st.body, dict(env), list(facts))
+                finally:
+                    self.caught_stack.pop()
                 for h in getattr(st, "handlers", []) or []:
                     self.walk(h.body, dict(env), list(facts))
                 self.walk(getattr(st, "orelse", []) or [], dict(env), list(facts))
                 self.walk(getattr(st, "finalbody", []) or [], dict(env), list(facts))
+                continue
+            if isinstance(st, ast.With):
+                self.walk(getattr(st, "body", []) or [], dict(env), list(facts))
                 continue
             for ch in ast.iter_child_nodes(st):
                 if isinstance(ch, ast.expr):
