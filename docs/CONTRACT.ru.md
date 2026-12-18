@@ -1,6 +1,6 @@
 # KERN — контракт проекта (СГЕНЕРИРОВАНО, не редактировать)
 
-Сгенерировано `tools/gen_contract.py` в 2026-12-18T09:37:53Z из источников, перечисленных ниже. Каждое число и каждое имя
+Сгенерировано `tools/gen_contract.py` в 2026-12-18T11:29:12Z из источников, перечисленных ниже. Каждое число и каждое имя
 здесь прочитаны из репозитория; вручную не написано ничего. Правите источники — запускаете
 `make contract`; CI запускает `make contract-check`, который падает на расхождении.
 
@@ -24,7 +24,7 @@
 | Счётчик | Значение |
 |---|--:|
 | `version` | v2.10.0 |
-| `core_tests` | 641 |
+| `core_tests` | 644 |
 | `next_tests` | 53 |
 | `catalog` | 675 |
 | `check_targets` | 231 |
@@ -97,8 +97,8 @@
 
 | Источник | sha256 |
 |---|---|
-| `docs/facts.json` | `e48df5e280283b1d` |
-| `docs/CAPABILITY_STATUS.md` | `d3c5378f5ddc93fe` |
+| `docs/facts.json` | `4f5c6631443a6b0f` |
+| `docs/CAPABILITY_STATUS.md` | `5de12921b8d96e9d` |
 | `formal/certification/KNOWN_LIMITATIONS.md` | `9f08347bdab41dfd` |
 | `docs/evidence/` | `—` |
 | `src/` | `—` |

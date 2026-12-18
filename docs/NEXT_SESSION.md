@@ -8,7 +8,7 @@
 > **Open technical defects: 0** — none block v2.9.0 (a8: 7128 and 7121 are
 > completeness debt, not soundness; diagnosed in `KNOWN_LIMITATIONS.md`).
 
-> **Facts (EN/RU, synced by `make sync`):** core <!-- fact:core_tests -->641 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->675 · CHECK <!-- fact:check_targets -->231 · cases <!-- fact:canfail_cases -->278 · anchors <!-- fact:anchors -->231 · registry <!-- fact:registry_targets -->322 · META <!-- fact:meta_targets -->68 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff
+> **Facts (EN/RU, synced by `make sync`):** core <!-- fact:core_tests -->644 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->675 · CHECK <!-- fact:check_targets -->231 · cases <!-- fact:canfail_cases -->278 · anchors <!-- fact:anchors -->231 · registry <!-- fact:registry_targets -->322 · META <!-- fact:meta_targets -->68 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff
 
 ### MEASURED 2026-12-08: `add_three.4_bit` reached `trusted: 0` — and the can-fail case went VACUOUS (#751)
 

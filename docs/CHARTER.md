@@ -92,7 +92,7 @@ kernel cross-check to notice.
 
 ## 6. Facts referenced by this document
 
-<!-- fact:core_tests -->641 core tests · <!-- fact:next_tests -->53 next ·
+<!-- fact:core_tests -->644 core tests · <!-- fact:next_tests -->53 next ·
 <!-- fact:catalog -->675 catalog · <!-- fact:check_targets -->231 CHECK ·
 <!-- fact:canfail_cases -->278 can-fail cases · <!-- fact:anchors -->231 anchors ·
 <!-- fact:registry_targets -->322 targets · <!-- fact:meta_targets -->68 META ·

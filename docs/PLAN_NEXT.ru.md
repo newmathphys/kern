@@ -167,7 +167,7 @@ xray-overflow-check rc=0, xray-precision rc=0 (ловушки 0/1/1, buggy 5/5, 
 
 ## Проверяемые факты (сверяются гейтом `make docs-parity`)
 
-- тесты ядра <!-- fact:core_tests -->641
+- тесты ядра <!-- fact:core_tests -->644
 - тесты next <!-- fact:next_tests -->53
 - каталог <!-- fact:catalog -->675
 - CHECK-цели <!-- fact:check_targets -->231

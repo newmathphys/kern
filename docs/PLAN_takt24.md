@@ -75,7 +75,7 @@ for QF_BV a `[PROOF PARTIAL]` with a named count of trusted steps.
 
 ## 7. Facts of the tact (machine-checked)
 
-core <!-- fact:core_tests -->641 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->675 ·
+core <!-- fact:core_tests -->644 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->675 ·
 CHECK targets <!-- fact:check_targets -->231 · can-fail cases <!-- fact:canfail_cases -->278 ·
 anchors <!-- fact:anchors -->231 · registry targets <!-- fact:registry_targets -->322 ·
 META <!-- fact:meta_targets -->68 · Lean theorems <!-- fact:lean_theorems -->147 ·
