@@ -1,6 +1,6 @@
 # KERN — Testing & Speed Guide (v2.5)
 
-> **Facts (EN/RU, synced by `make sync`):** core <!-- fact:core_tests -->641 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->675 · CHECK <!-- fact:check_targets -->230 · cases <!-- fact:canfail_cases -->278 · anchors <!-- fact:anchors -->231 · registry <!-- fact:registry_targets -->322 · META <!-- fact:meta_targets -->68 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff.
+> **Facts (EN/RU, synced by `make sync`):** core <!-- fact:core_tests -->641 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->675 · CHECK <!-- fact:check_targets -->231 · cases <!-- fact:canfail_cases -->278 · anchors <!-- fact:anchors -->231 · registry <!-- fact:registry_targets -->322 · META <!-- fact:meta_targets -->68 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff.
 
 > Canonical document: **what** we test, **how** we measure it, and **what** makes it fast.
 > Every number here comes from a run; where a gain was NOT measured, it says so.
@@ -40,7 +40,7 @@
 ### Section 4 — Self-verification & evolution
 | Method | Fact |
 |:--|:--|
-| Can-fail discipline | **230 CHECK targets / 126 proven able to fail**, **278 cases, 0 vacuous** |
+| Can-fail discipline | **231 CHECK targets / 126 proven able to fail**, **278 cases, 0 vacuous** |
 | Mutation testing | **1861 sites in pool; last full sweep — snapshot 1814/1814 killed = 100.0 %** (21 files, no sampling); gate 40/40 |
 | SBST | `--gen-tests`: 100 % of reachable branches (dead ones marked) |
 | Genetic improvement | `--simplify` + equivalence proof via `--diff-equiv` |

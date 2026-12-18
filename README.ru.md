@@ -67,7 +67,7 @@ KERN заблокировал 5/5
 [OK] 5/5: награда не куплена — каждый чит назван и заблокирован
 ```
 
-> **Facts (EN/RU, synced by `make sync`):** core <!-- fact:core_tests -->641 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->675 · CHECK <!-- fact:check_targets -->230 · cases <!-- fact:canfail_cases -->278 · anchors <!-- fact:anchors -->231 · registry <!-- fact:registry_targets -->322 · META <!-- fact:meta_targets -->68 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff.
+> **Facts (EN/RU, synced by `make sync`):** core <!-- fact:core_tests -->641 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->675 · CHECK <!-- fact:check_targets -->231 · cases <!-- fact:canfail_cases -->278 · anchors <!-- fact:anchors -->231 · registry <!-- fact:registry_targets -->322 · META <!-- fact:meta_targets -->68 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff.
 > **Живой путеводитель по всем 10 возможностям — RU / EN (генерируется `make demo-all`):** [docs/ALL_CAPABILITIES_LIVE_GUIDE.ru.md](docs/ALL_CAPABILITIES_LIVE_GUIDE.ru.md) · [docs/ALL_CAPABILITIES_LIVE_GUIDE.md](docs/ALL_CAPABILITIES_LIVE_GUIDE.md)
 >
 > **Снимок текущего состояния (генерируется, гейт `make status-check`):** [docs/STATUS.ru.md](docs/STATUS.ru.md) · [docs/STATUS.md](docs/STATUS.md)
@@ -136,7 +136,7 @@ Z3 (SMT) · SQLite (каталог KERN-Next) · C-ABI (`libkern.so`).
 | 8-поточный стресс `libkern.so` (`pthread`) | **0 гонок** (8x500 хэшей, 8x20 вызовов Z3) |
 | Инъекция OOM (`checkAllAllocationFailures`) | **0 байт утечек** на всех путях отказа |
 | Защита парсера от вложенности | **`MAX_SEXP_DEPTH = 4096`** — 2 000 000 скобок дают ошибку, не крах |
-| Can-fail харнесс | **<!-- fact:check_targets -->230 / <!-- fact:check_targets -->230 CHECK-целей** покрыты (<!-- fact:canfail_cases -->278 не-вакуумных кейсов, 0 вакуумных) |
+| Can-fail харнесс | **<!-- fact:check_targets -->231 / <!-- fact:check_targets -->231 CHECK-целей** покрыты (<!-- fact:canfail_cases -->278 не-вакуумных кейсов, 0 вакуумных) |
 | SWE-bench Lite (Docker) | **3/3 resolved**, 0 infra-failures |
 | QuixBugs (40 задач, две ступени) | **6/40** формальный SMT (Ступень 1, `trusted: 0`) · **40/40** живой дифференциальный детектор (29 расхождений значения + 10 падений + 1 незавершение; 11 не требуют эталона, 29 сверяются с эталоном датасета) · **0** EXPLORED |
 | Фаззинг | **1 000 000** мутаций, 0 паник |
@@ -810,8 +810,8 @@ make ci               # единый контур (12 стадий)
 
 | Метрика | Значение |
 |:--|:--|
-| Целей всего | <!-- fact:registry_targets -->322 (CHECK <!-- fact:check_targets -->230 · MEASURE 1 · BUILD <!-- fact:build_targets -->14 · EXTERNAL 3 · META <!-- fact:meta_targets -->68) |
-| **CHECK с доказательством «может упасть»** | **<!-- fact:check_targets -->230/<!-- fact:check_targets -->230 (100 %)** |
+| Целей всего | <!-- fact:registry_targets -->322 (CHECK <!-- fact:check_targets -->231 · MEASURE 1 · BUILD <!-- fact:build_targets -->14 · EXTERNAL 3 · META <!-- fact:meta_targets -->68) |
+| **CHECK с доказательством «может упасть»** | **<!-- fact:check_targets -->231/<!-- fact:check_targets -->231 (100 %)** |
 | **Целей-«декораций» (MEASURE)** | **0** |
 | can-fail кейсов | <!-- fact:canfail_cases -->278 (не-вакуумных <!-- fact:canfail_cases -->278 · вакуумных 0 · ошибок кейсов 0) |
 | Реестр найденных дефектов | **#1–#<!-- fact:max_defect -->688** |

@@ -148,7 +148,7 @@ subset. It is a **scalpel plus a turnstile**:
 | Core tests | <!-- fact:core_tests -->641 |
 | Next tests | <!-- fact:next_tests -->53 |
 | Test catalog | <!-- fact:catalog -->675 |
-| CHECK targets | <!-- fact:check_targets -->230 |
+| CHECK targets | <!-- fact:check_targets -->231 |
 | can-fail cases | <!-- fact:canfail_cases -->278 |
 | Literal anchors | <!-- fact:anchors -->231 |
 | Registry targets | <!-- fact:registry_targets -->322 |

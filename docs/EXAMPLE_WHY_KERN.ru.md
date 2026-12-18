@@ -153,7 +153,7 @@ KERN — не сканер. Он не найдёт баги в репозито�
 | Тесты ядра | <!-- fact:core_tests -->641 |
 | Тесты next | <!-- fact:next_tests -->53 |
 | Каталог тестов | <!-- fact:catalog -->675 |
-| CHECK-целей | <!-- fact:check_targets -->230 |
+| CHECK-целей | <!-- fact:check_targets -->231 |
 | can-fail кейсов | <!-- fact:canfail_cases -->278 |
 | Литеральных якорей | <!-- fact:anchors -->231 |
 | Целей в реестре | <!-- fact:registry_targets -->322 |

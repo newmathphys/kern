@@ -224,6 +224,9 @@ CLASS = {
     "sabotage-guard": "CHECK",          # #628: маркеры диверсии canfail не в src/
     "tools-laws-check": "CHECK",        # #623: законы @kern: на своих функциях доказаны
     "proven-regressions-check": "CHECK",
+    # #345: бюджет DAG-движка — CHECK (три исхода, невакуумность доказана
+    # canfail-кейсом `dag-budget-check`).
+    "dag-budget-check": "CHECK",
     "presets-check": "CHECK",
     "arbitrage-check": "CHECK",
     "double-spend-check": "CHECK",
@@ -594,6 +597,9 @@ CASE_TARGET = {
     "loop-check": "loop-check",
     "state-inv-check": "state-inv-check",
     "proven-regressions-check": "proven-regressions-check",
+    # #345: бюджет DAG-движка — CHECK с доказательством «может упасть»
+    # (кейс `dag-budget-check`: `>=` -> `>` сдвигает границу лимита).
+    "dag-budget-check": "dag-budget-check",
     "presets-check": "presets-check",
     "arbitrage-check": "arbitrage-check",
     "double-spend-check": "double-spend-check",

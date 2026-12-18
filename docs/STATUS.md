@@ -11,14 +11,14 @@
 | Class | Count | Meaning |
 | --- | --- | --- |
 | Targets, total | <!-- fact:registry_targets -->322 | every goal this repository claims to verify |
-| CHECK | <!-- fact:check_targets -->230 | must be able to fail |
+| CHECK | <!-- fact:check_targets -->231 | must be able to fail |
 | MEASURE | 4 | cannot fail — therefore not a proof |
 | BUILD | <!-- fact:build_targets -->14 | L0 only: it compiles |
 | EXTERNAL | 5 | third-party / cross-architecture |
 | META | <!-- fact:meta_targets -->68 | harness, generators, guards |
 
 Can-fail cases: **<!-- fact:canfail_cases -->278**, of which
-**230/230** CHECK targets have a non-vacuous "can fail" proof.
+**231/231** CHECK targets have a non-vacuous "can fail" proof.
 
 ## Measured facts
 
