@@ -1552,6 +1552,17 @@ artifacts:
 	@"$(PYTHON)" tools/gen_transfer_bundle.py
 	@echo "[OK] артефакты перегенерированы: sync -> evidence -> matrix -> contract -> transfer"
 
+# ПОРЯДОК ПЕЧАТИ, ИЗМЕРЕННЫЙ НА СЕБЕ (2026-12-18, три прогона по часу):
+#   код -> коммит -> `make seal` (ЧИСТОЕ дерево) -> `make artifacts` -> коммит
+#   -> `make gen_transfer_bundle` (ПОСЛЕ коммита) -> ci.sh
+# ПРИЧИНЫ, все три наблюдались как красный гейт на 55-й минуте:
+#   * `seal` пишет ОТСЛЕЖИВАЕМЫЙ `kern.intoto.jsonl` -> `scorecard.code_hash`,
+#     посчитанный ДО seal, отстаёт (`scorecard-check` красный);
+#   * `gen_transfer_bundle` пишет `project.json` с ХЕШЕМ КОММИТА -> после любого
+#     нового коммита пакет устаревает (`transfer-check` красный);
+#   * аттестат принимает только `attests_commit ∈ {HEAD, HEAD~1}` -> ещё один
+#     коммит после seal требует перепечатки (`verify-attestation` красный).
+
 # Симметричная ПРОВЕРКА: ничего не пишет, только сверяет дерево с артефактами.
 .PHONY: artifacts-check
 artifacts-check:
