@@ -32,6 +32,26 @@ def parse(text: str) -> list[tuple[int, int, int, int, int]]:
     return [tuple(int(g) for g in m.groups()) for m in RE_TOTAL.finditer(text)]  # type: ignore[misc]
 
 
+# `[SKIP] <имя> <описание> (предусловие не выполнено)` — имя кейса и причина.
+RE_SKIP = re.compile(r"^\s*\[SKIP\]\s+(\S+)\s*(.*)$", re.M)
+
+
+def skipped_cases(text: str) -> list[tuple[str, str]]:
+    """ИМЕНА пропущенных кейсов.
+
+    ЗАЧЕМ (дефект #766, измерено 2026-12-18): счётчик `пропущено N` без имён
+    прячет РАЗНИЦУ между прогонами — последовательный давал «277 | 1», шардовый
+    «276 | 2», и по числам нельзя было понять, какой кейс выпал и почему.
+    Пропуск без имени — это молчание, а не отчёт.
+    """
+    out = []
+    for m in RE_SKIP.finditer(text):
+        name, why = m.group(1), m.group(2).strip()
+        if name != "canfail":            # служебные строки самого харнесса
+            out.append((name, why[:120]))
+    return out
+
+
 def main(argv: list[str]) -> int:
     if len(argv) < 2:
         print("употребление: canfail_summary.py <лог>")
@@ -50,6 +70,8 @@ def main(argv: list[str]) -> int:
         n, v, g, e, s = rows[0]
         print(f"[i] canfail: не-вакуумных {n} | ВАКУУМНЫХ {v} | ГРЯЗНЫХ {g} | "
               f"ОШИБОК КЕЙСОВ {e} | пропущено {s}")
+        for nm, why in skipped_cases(text):
+            print(f"      · пропущен {nm}: {why or 'без причины'}")
         return 0
     for i, (n, v, g, e, s) in enumerate(rows, 1):
         print(f"[i] шард {i}/{len(rows)}: не-вакуумных {n} | ВАКУУМНЫХ {v} | "
@@ -61,6 +83,11 @@ def main(argv: list[str]) -> int:
     s = sum(r[4] for r in rows)
     print(f"[i] АГРЕГАТ по {len(rows)} шардам: не-вакуумных {n} | ВАКУУМНЫХ {v} | "
           f"ГРЯЗНЫХ {g} | ОШИБОК КЕЙСОВ {e} | пропущено {s}")
+    sk = skipped_cases(text)
+    if sk:
+        print(f"[i] ПРОПУЩЕННЫЕ КЕЙСЫ ({len(sk)}) — имя и причина:")
+        for nm, why in sk:
+            print(f"      · {nm}: {why or 'без причины'}")
     return 0
 
 

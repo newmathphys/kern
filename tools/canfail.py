@@ -1539,7 +1539,12 @@ def slsa_subject_path() -> str:
 
 def case_slsa_hash():
     """SLSA. ЛОМАЕМ: подменяем АТТЕСТУЕМЫЙ бинарник ПОСЛЕ аттестации."""
-    rc, _ = sh_out("zig build && python3 tools/slsa_provenance.py --no-build", 300)
+    # #767: собираем ИМЕННО АТТЕСТУЕМЫЙ артефакт. ИЗМЕРЕНО шардовым прогоном
+    # 2026-12-18: `zig build` даёт `kernc`, а `slsa_provenance --no-build`
+    # сверяет `kernc-hermetic`; в свежем worktree шарда его нет -> кейс молча
+    # уходил в SKIP (покрытие 277 -> 276 при нулевых провалах). Связь с порядком
+    # («кто-то раньше собрал hermetic») убрана: кейс собирает своё сам.
+    rc, _ = sh_out("zig build hermetic && python3 tools/slsa_provenance.py --no-build", 300)
     if rc != 0:
         return None
     # touch(): кейс РЕАЛЬНО меняет этот файл -> Fault.__exit__ обязан его вернуть.
@@ -4764,8 +4769,16 @@ def case_hero_path_guard():
         print("       [SKIP] нет z3 — hero-path-check в этом окружении не судит")
         return None
     if not (ROOT / "zig-out" / "bin" / "kernc").is_file():
-        print("       [SKIP] нет kernc — hero-path-check в этом окружении не судит")
-        return None
+        # #767: КЕЙС ОБЯЗАН БЫТЬ САМОДОСТАТОЧНЫМ. ИЗМЕРЕНО шардовым прогоном
+        # 2026-12-18 (`--jobs 4`): в worktree шарда `zig-out` ещё нет, и кейс
+        # молча уходил в SKIP — покрытие 277 -> 276 при нулевых провалах.
+        # Раньше он «работал» только потому, что ДРУГОЙ кейс в том же
+        # последовательном прогоне уже собирал `kernc`: скрытая связь по порядку.
+        # Теперь собираем сами ровно то, о чём судит гейт.
+        rc_b, _ = sh_out("zig build", 300)
+        if rc_b != 0 or not (ROOT / "zig-out" / "bin" / "kernc").is_file():
+            print("       [SKIP] kernc не собрался — hero-path-check в этом окружении не судит")
+            return None
     touch(rel)
     # Подсадка и гейт — ОДНОЙ командой: тогда запись гарантированно попадает в то
     # дерево, где исполняется проверка.
