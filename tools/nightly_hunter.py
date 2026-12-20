@@ -371,6 +371,7 @@ def hunt_repo(repo: str, work_root: Path, max_files: int = 40) -> dict:
              and is_public_path(p.relative_to(dest))]
     files.sort(key=lambda p: p.stat().st_size)
     items, errors, artifacts, suppressed, misattributed = [], 0, 0, 0, 0
+    illegal = 0  # #768: вход нарушил простую аннотацию -> не трофей
     for p in files[:max_files]:
         try:
             findings = _scan_file(p)
@@ -394,6 +395,14 @@ def hunt_repo(repo: str, work_root: Path, max_files: int = 40) -> dict:
                     # он попадал в отчёт как SMT_CANDIDATE, человек шёл читать
                     # несуществующую строку. Считаем отдельно и НЕ публикуем.
                     misattributed += 1
+                    continue
+                if row["verdict"] == "ILLEGAL_INPUT":
+                    # #768. ИЗМЕРЕНО на `babel.core.get_locale_identifier`
+                    # (`tup: tuple[str]`, а построитель подавал `(1, 2)`):
+                    # падение на входе, НАРУШАЮЩЕМ контракт типов, — не трофей.
+                    # Раньше такие строки уходили в CONFIRMED и были готовым
+                    # ложным обвинением upstream. Считаем и называем причину.
+                    illegal += 1
                     continue
                 if row["verdict"] == "CONFIRMED":
                     # Раньше здесь стояло безусловное `CONFIRMED`: живой прогон шёл ВЫШЕ
@@ -503,7 +512,7 @@ def hunt_repo(repo: str, work_root: Path, max_files: int = 40) -> dict:
     (work_root / repo.replace("/", "__") / "w").mkdir(parents=True, exist_ok=True)
     return {"repo": repo, "sha": sha, "error": "", "items": items,
             "errors": errors, "artifacts": artifacts, "suppressed": suppressed,
-            "misattributed": misattributed, "deps": deps}
+            "misattributed": misattributed, "illegal_input": illegal, "deps": deps}
 
 
 def _fetch_policy(repo: str) -> str:
@@ -603,6 +612,7 @@ def render(results: list, outdir: Path) -> dict:
     outdir.mkdir(parents=True, exist_ok=True)
     supp = sum(r.get("suppressed", 0) for r in results)
     mis = sum(r.get("misattributed", 0) for r in results)
+    ill = sum(r.get("illegal_input", 0) for r in results)
     errs = sum(r.get("errors", 0) for r in results)
     (outdir / "report.json").write_text(json.dumps(
         {"targets": len(results), "counts": dict(cnt),
@@ -610,16 +620,17 @@ def render(results: list, outdir: Path) -> dict:
          # ИЗМЕРЕНО на разборе ночи 2026-11-30: `suppressed` считался, но НЕ попадал
          # ни в JSON, ни в markdown — число было, причины не было. «Не нашли» и «нашли,
          # но не понесли людям» обязаны различаться В АРТЕФАКТЕ, а не в голове читателя.
-         "suppressed_caller_contract": supp, "misattributed": mis, "errors": errs,
+         "suppressed_caller_contract": supp, "misattributed": mis,
+         "illegal_input": ill, "errors": errs,
          "items": flat},
         ensure_ascii=False, indent=1), encoding="utf-8")
     lines = ["# Nightly hunt report", "",
              "targets: %d | findings: %d | CONFIRMED: %d | RUNTIME_CONFIRMED: %d | "
              "DEGENERATE_INPUT: %d | SMT_CANDIDATE: %d | suppressed (caller contract): %d | "
-             "misattributed: %d | errors: %d"
+             "misattributed: %d | ILLEGAL_INPUT (нарушена аннотация): %d | errors: %d"
              % (len(results), len(flat), cnt.get("CONFIRMED", 0),
                 cnt.get("RUNTIME_CONFIRMED", 0), cnt.get("DEGENERATE_INPUT", 0),
-                cnt.get("SMT_CANDIDATE", 0), supp, mis, errs), ""]
+                cnt.get("SMT_CANDIDATE", 0), supp, mis, ill, errs), ""]
     for r in results:
         if r["error"]:
             lines.append(f"## {r['repo']} — {r['error']}")

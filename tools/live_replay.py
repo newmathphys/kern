@@ -426,6 +426,145 @@ def _is_type_artifact(got, msg, kwargs):
     return any(m in (msg or "") for m in ART_MSGS)
 
 
+# ============================================================================
+# ЗАКОН ЛЕГАЛЬНОСТИ ПО АННОТАЦИЯМ (#768)
+#
+# ИЗМЕРЕНО (Фаза 3, охота по `python-babel/babel`): `get_locale_identifier`
+# объявлена как `tup: tuple[str] | tuple[str, str | None] | ...`, а построитель
+# входов подставлял `FILL["tuple"] = (1, 2)` — ЧИСЛА. Функция честно падала
+# `TypeError: sequence item 0: expected str instance, int found`, и охотник
+# помечал это `CONFIRMED`. То есть «доказанный баг» держался на входе,
+# нарушающем контракт типов: отчёт upstream был бы ЛОЖНЫМ ОБВИНЕНИЕМ.
+#
+# Существующий `_is_type_artifact` этот класс НЕ ловил: он ищет скаляр int/float
+# на верхнем уровне kwargs, а здесь числа лежат ВНУТРИ кортежа.
+#
+# ПРАВИЛО. Значение, несовместимое с ПРОСТОЙ аннотацией, — не край, а нарушение
+# контракта: вердикт `ILLEGAL_INPUT`, трофеем не становится. Сложные и
+# неизвестные аннотации не судим (`None` = «не знаю»), чтобы не выдумывать.
+# ============================================================================
+
+_SIMPLE_TYPES = {
+    "str": lambda v: isinstance(v, str),
+    # bool — подкласс int: `True` вместо `2` не должен считаться законным int
+    "int": lambda v: isinstance(v, int) and not isinstance(v, bool),
+    # numeric tower: int законен там, где ждут float
+    "float": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
+    "bool": lambda v: isinstance(v, bool),
+    "bytes": lambda v: isinstance(v, (bytes, bytearray)),
+    "None": lambda v: v is None,
+    "NoneType": lambda v: v is None,
+    "list": lambda v: isinstance(v, list),
+    "tuple": lambda v: isinstance(v, tuple),
+    "dict": lambda v: isinstance(v, dict),
+    "set": lambda v: isinstance(v, (set, frozenset)),
+}
+_CONTAINERS = {"list", "tuple", "set", "List", "Tuple", "Set", "Sequence",
+               "Iterable", "MutableSequence"}
+
+
+def _split_top(text: str, sep: str) -> list[str]:
+    """Разбить по `sep` на ВЕРХНЕМ уровне (не внутри [] ())."""
+    out, depth, cur = [], 0, []
+    for ch in text:
+        if ch in "([":
+            depth += 1
+        elif ch in ")]":
+            depth -= 1
+        if ch == sep and depth == 0:
+            out.append("".join(cur))
+            cur = []
+        else:
+            cur.append(ch)
+    out.append("".join(cur))
+    return [x.strip() for x in out if x.strip()]
+
+
+def _ann_alternatives(ann: str) -> list[str]:
+    """Варианты union: `a | b`, `Optional[x]`, `Union[a, b]` (верхний уровень)."""
+    a = (ann or "").strip()
+    if not a:
+        return []
+    if a.startswith(("Optional[", "typing.Optional[")) and a.endswith("]"):
+        inner = a[a.index("[") + 1:-1]
+        return _ann_alternatives(inner) + ["None"]
+    if a.startswith(("Union[", "typing.Union[")) and a.endswith("]"):
+        return [x for part in _split_top(a[a.index("[") + 1:-1], ",") for x in _ann_alternatives(part)]
+    parts = _split_top(a, "|")
+    if len(parts) > 1:
+        return [x for part in parts for x in _ann_alternatives(part)]
+    return [a]
+
+
+def _elem_checkers(ann: str) -> list[list]:
+    """Проверки ЭЛЕМЕНТОВ для параметризованного контейнера; [] = не судим."""
+    a = ann.strip()
+    if "[" not in a or not a.endswith("]"):
+        return []
+    base = a.split("[")[0].split(".")[-1].strip()
+    if base not in _CONTAINERS:
+        return []
+    inner = a[a.index("[") + 1:-1]
+    parts = _split_top(inner, ",")
+    if not parts:
+        return []
+    if len(parts) >= 2 and parts[-1] == "...":      # tuple[X, ...]
+        return [_checker_of(parts[0])]
+    return [_checker_of(p) for p in parts]           # фиксированная длина
+
+
+def _checker_of(ann: str):
+    """Проверка значения по аннотации; None = «не знаю».
+
+    ВАЖНО (нашёл мой же `--selftest`): union — это «ЛЮБОЙ из вариантов», а не
+    первый. Первая версия возвращала проверку первого варианта, и `Optional[str]`
+    с `None` считался нарушением, хотя `None` — законный член union.
+    """
+    checks = []
+    for alt in _ann_alternatives(ann):
+        name = alt.split("[")[0].split(".")[-1].strip()
+        if name in _SIMPLE_TYPES:
+            checks.append(_SIMPLE_TYPES[name])
+        elif name in _CONTAINERS:          # вложенный контейнер — проверяем класс
+            base = {"List": "list", "Tuple": "tuple", "Set": "set"}.get(name, name)
+            if base in _SIMPLE_TYPES:
+                checks.append(_SIMPLE_TYPES[base])
+    if not checks:
+        return None
+    return lambda v: any(c(v) for c in checks)
+
+
+def illegal_by_ann(kwargs: dict, anns: dict) -> str | None:
+    """Несовместимость аргументов с ПРОСТЫМИ аннотациями -> причина или None.
+
+    Двусторонность проверяется в `--selftest`: `tuple[str]` + `(1, 2)` -> причина,
+    `tuple[str]` + `('a', 'b')` -> None; неизвестная аннотация -> None (не судим).
+    """
+    for name, val in kwargs.items():
+        ann = (anns or {}).get(name) or ""
+        if not ann:
+            continue
+        # контейнер с параметрами: судим ПО ЭЛЕМЕНТАМ
+        checks = _elem_checkers(ann)
+        if checks and isinstance(val, (list, tuple, set, frozenset)):
+            seq = list(val)
+            for i, chk in enumerate(checks):
+                if chk is None:
+                    continue                      # элемент не судим
+                if i >= len(seq):
+                    break                         # короче — не наша забота
+                if not chk(seq[i]):
+                    return (f"{name}[{i}]={seq[i]!r} не соответствует аннотации "
+                            f"`{ann}`")
+            continue                              # контейнер проверен целиком
+        chk = _checker_of(ann)
+        if chk is None:
+            continue                              # сложная аннотация — не судим
+        if not chk(val):
+            return f"{name}={val!r} не соответствует аннотации `{ann}`"
+    return None
+
+
 def invoke(obj, kwargs, target=""):
     """Вызов + (тип, строка, кадров В ЦЕЛИ, текст исключения).
 
@@ -486,6 +625,12 @@ def replay_one(finding, mod, sig):
         blocked += [x for x in blk if x not in blocked]
         if blk:
             continue
+        # #768: аргумент, нарушающий ПРОСТУЮ аннотацию (например `(1, 2)` при
+        # `tuple[str]`), — не край, а нарушение контракта вызывающего. Трофеем
+        # быть не может: иначе отчёт upstream держится на нелегальном входе.
+        _ill = illegal_by_ann(kwargs, (sig or {}).get("anns") or {})
+        if _ill:
+            return "ILLEGAL_INPUT", _ill
         tried.append(kwargs)
         got, tb_line, inside, msg = invoke(obj, kwargs, {"path": finding["path"], "fn": finding["fn"], "lineno": sig["lineno"], "end_lineno": sig["end_lineno"]})
         if _is_type_artifact(got, msg, kwargs):
@@ -600,6 +745,44 @@ def selftest_resolver(work):
     return bad
 
 
+def selftest_illegal_by_ann() -> int:
+    """#768: ДВУСТОРОННЯЯ проверка законности по аннотациям (без исполнения).
+
+    ИЗМЕРЕНО на `babel.core.get_locale_identifier` (`tup: tuple[str] | …`):
+    построитель подставлял `(1, 2)`, функция падала `TypeError`, охотник писал
+    `CONFIRMED`. Здесь фиксируется правило: несовместимость с ПРОСТОЙ аннотацией —
+    нарушение контракта, а не край; неизвестная аннотация — «не судим».
+    """
+    bad = 0
+    cases = [
+        # (аннотация, значение, должно_быть_нарушением)
+        ("tuple[str]", (1, 2), True),
+        ("tuple[str]", ("a", "b"), False),
+        ("tuple[str, str | None]", ("a", None), False),
+        ("tuple[str, str | None]", (1, None), True),
+        ("tuple[str, ...]", ("a", "b", "c"), False),
+        ("list[int]", [1, 2], False),
+        ("list[int]", ["a"], True),
+        ("str", 5, True),
+        ("str", "abc", False),
+        ("float", 3, False),        # numeric tower: int законен для float
+        ("int", True, True),        # bool — подкласс int, но НЕ int по смыслу
+        ("Optional[str]", None, False),
+        ("tuple[str] | tuple[str, str | None]", ("a",), False),
+        ("MyClass", 0, False),      # свой класс — не судим
+        ("", 123, False),           # без аннотации — не судим
+    ]
+    for ann, val, must in cases:
+        got = illegal_by_ann({"p": val}, {"p": ann})
+        if bool(got) != must:
+            print("[FAIL] illegal_by_ann %r=%r -> %r, ожидалось нарушение=%s"
+                  % (ann, val, got, must))
+            bad += 1
+    if bad == 0:
+        print("[OK] illegal_by_ann: %d двусторонних проб (#768)" % len(cases))
+    return bad
+
+
 def selftest():
     """5 точек: край из модели, закон легальности типа, штатный отказ, норма."""
     import tempfile
@@ -608,6 +791,7 @@ def selftest():
         (work / name).write_text(src, encoding="utf-8")
     bad = 0
     bad += selftest_resolver(work)
+    bad += selftest_illegal_by_ann()
     for name, fn, text, model, want in CASES:
         f = {"path": str(work / name), "kind": ("div0" if "деление" in text else "bounds"),
              "fn": fn, "line": 1, "text": text, "model": model}
