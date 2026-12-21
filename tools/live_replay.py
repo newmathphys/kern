@@ -401,6 +401,13 @@ def resolve(mod, sig):
         except Exception:
             return None, "no_instance:%s" % sig["qualname"]
         obj = getattr(inst, sig["qualname"].split(".")[-1])
+    # ДЕФЕКТ #770 (ИЗМЕРЕНО на `gruns/furl`: 3 из 3 находок уходили с ПУСТОЙ
+    # причиной «NOT_REPLAYABLE :: »): `getattr` для PROPERTY исполняет её тело и
+    # может вернуть `None` на неинициализированном объекте. Тогда «не нашли» и
+    # «нашли пустоту» были неразличимы — отчёт молчал о причине, а по нашему
+    # правилу причина обязана быть названа.
+    if obj is None:
+        return None, "resolved_none:%s" % sig["qualname"]
     return obj, ""
 
 
@@ -610,7 +617,9 @@ def replay_one(finding, mod, sig):
         return "NOT_REPLAYABLE", "no_body_on_line"
     obj, err = resolve(mod, sig)
     if obj is None:
-        return "NOT_REPLAYABLE", err
+        # #770: причина обязана быть названа ВСЕГДА (пустая строка = неотличимо
+        # от «не проверяли»).
+        return "NOT_REPLAYABLE", (err or "unresolved:" + str(sig.get("qualname", "?")))
     # ЗАМОК 4 (Окно №28): нет края из Z3 — нет трофея. Шаблонные 'abc'/{'a':1}
     # дают падения, которые к делу не относятся. 0-аргументные вызовы и модели
     # с kern_len_*/len_self (boltons IndexedSet.pop) остаются законными.
@@ -647,7 +656,7 @@ def replay_one(finding, mod, sig):
             return "CONFIRMED", "%s kwargs=%s tb=%d" % (
                 sig["qualname"], _short(kwargs), tb_line)
     if not tried:
-        return "NOT_REPLAYABLE", "needs " + ",".join(blocked)
+        return "NOT_REPLAYABLE", "needs " + (",".join(blocked) or "unknown_reason")
     got, tb_line, inside, msg = invoke(obj, tried[0], {"path": finding["path"], "fn": finding["fn"], "lineno": sig["lineno"], "end_lineno": sig["end_lineno"]})
     if _is_type_artifact(got, msg, tried[0]):
         return "TYPE_ARTIFACT", "%s kwargs=%s: %s" % (
@@ -796,6 +805,7 @@ def selftest():
     bad += selftest_resolver(work)
     bad += selftest_illegal_by_ann()
     bad += selftest_parse_bilingual()
+    bad += selftest_reason_named()
     for name, fn, text, model, want in CASES:
         f = {"path": str(work / name), "kind": ("div0" if "деление" in text else "bounds"),
              "fn": fn, "line": 1, "text": text, "model": model}
@@ -817,7 +827,7 @@ def selftest():
     else:
         print("[FAIL] artifact: классификатор ошибся (%s, %s)" % (_art, _not_art))
         bad += 1
-    print("[LIVE-REPLAY-SELFTEST] точек %d | провалов %d" % (len(CASES) + 5, bad))
+    print("[LIVE-REPLAY-SELFTEST] точек %d | провалов %d" % (len(CASES) + 6, bad))
     return 0 if bad == 0 else 1
 
 
@@ -863,6 +873,37 @@ def selftest_parse_bilingual() -> int:
     if bad == 0:
         print("[OK] parser: RU/EN -> одна находка, модель из обоих маркеров, "
               "без причины -> other")
+    return bad
+
+
+def selftest_reason_named() -> int:
+    """#770: `NOT_REPLAYABLE` обязана нести ИМЯ причины (пустая = «не проверяли»).
+
+    ИЗМЕРЕНО на `gruns/furl`: три находки уходили как `NOT_REPLAYABLE :: ` —
+    пустая причина, и по отчёту нельзя было понять, чего именно не хватило.
+    Корень: `getattr` по PROPERTY исполняет её тело и на неинициализированном
+    объекте возвращает `None`, а `resolve` отдавал `(None, "")`.
+    """
+    class _Holder:
+        @property
+        def val(self):        # property, которая законно отдаёт None
+            return None
+
+    sig = {"qualname": "val", "lineno": 1, "first_lineno": 1, "end_lineno": 1,
+           "static": False, "classm": False, "names": ["val"], "anns": {}}
+    bad = 0
+    obj, err = resolve(_Holder(), sig)
+    if obj is not None or not err:
+        print(f"[FAIL] resolved_none: obj={obj!r}, причина={err!r}")
+        bad += 1
+    finding = {"kind": "none_type", "fn": "val", "line": 1,
+               "path": "<selftest>", "text": ""}
+    verdict, detail = replay_one(finding, _Holder(), sig)
+    if verdict != "NOT_REPLAYABLE" or not str(detail).strip():
+        print(f"[FAIL] пустая причина: {verdict!r} :: {detail!r}")
+        bad += 1
+    if bad == 0:
+        print("[OK] reason: NOT_REPLAYABLE несёт имя причины (#770)")
     return bad
 
 

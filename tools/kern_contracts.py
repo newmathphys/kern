@@ -12575,6 +12575,20 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
             var, cap = m3.group(1), m3.group(2)
             if not re.search(rf"\b{re.escape(var)}\s*(?:\+\+|\[+\-\]=)", body_mask):
                 continue
+            # ДЕФЕКТ #770 (ИЗМЕРЕНО на `microsoft/mimalloc` v3: 3 находки из 3 ЛОЖНЫЕ).
+            # Счётчик обхода связного списка сравнивают с ёмкостью как ЗАЩИТУ ОТ ЦИКЛА:
+            #     while (list != NULL && count <= max_count) { …; count++; }
+            #     if (count > max_count) { _mi_error_message(EFAULT, "corrupted …"); }
+            # Здесь `count == max_count` ЛЕГИТИМЕН (список ровно полон), а по `count`
+            # НИЧЕГО не индексируется — «запись за границу» была выдумана.
+            # Обвиняем ТОЛЬКО когда тот же счётчик реально индексирует буфер.
+            if not re.search(rf"\[\s*{re.escape(var)}\s*[+\-]?\s*\]", body_mask):
+                if skip_why is not None:
+                    _why770 = (f"`{var} <= {cap}` — счётчик обхода, а не индекс: "
+                               f"`{var}[…]` в теле нет, обвинение не выносится (#770)")
+                    if _why770 not in skip_why:
+                        skip_why.append(_why770)
+                continue
             _subj_d.add(f"{var} <= {cap}")
             found.append(
                 f"[BOUNDS PATH] {name}: off-by-one: `{var} <= {cap}` разрешает "
@@ -12733,6 +12747,10 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
             r"|[A-Za-z_]*_capacity|MAX_(?:SIZE|LEN|LENGTH|CAPACITY|DELIMS))", _full_src):
         var, cap = m3.group(1), m3.group(2)
         if (var + "++") not in _full_src and (var + "+=") not in _full_src:
+            continue
+        # ДЕФЕКТ #770, файловый уровень: та же проверка, что в функции — счётчик
+        # обхода (защита от цикла double-free) не индексирует буфер => не обвиняем.
+        if not re.search(rf"\[\s*{re.escape(var)}\s*[+\-]?\s*\]", _full_src):
             continue
         # ДЕФЕКТ #413: не дублировать то, что уже заявлено правилом в цикле
         # (точный уровень называет ФУНКЦИЮ). Файловый уровень остаётся для

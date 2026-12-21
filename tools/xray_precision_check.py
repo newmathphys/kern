@@ -73,8 +73,12 @@ EXT = Path.home() / ".cache" / "kern" / "repos" / "QuixBugs" / "correct_python_p
 # ДЕФЕКТ #684 (CALLER-DOMAIN): +4 — четыре fail-closed стороны сужения домена:
 # `cd_public` (не static), `cd_addr` (адрес взят), `cd_nocall` (вызовов нет),
 # `cd_wide` (вызов передаёт ШИРОКИЙ `int` -> домен не уже объявленного).
-EXPECTED_BUGGY = 37
-REQUIRED_FOUND = ("div_unguarded", "idx_unguarded_literal", "mod_unguarded",
+# ДЕФЕКТ #770: +1 — `loop_index_write` (БЛИЗНЕЦ к precision_clean/count_guard.c):
+# `buf[i] = x` при `i <= max_size` — настоящая запись за границу. Правило
+# теперь требует ИНДЕКСАЦИИ, и этот близнец доказывает, что оно не ослепло.
+EXPECTED_BUGGY = 38
+REQUIRED_FOUND = ("fill_capacity",
+                  "div_unguarded", "idx_unguarded_literal", "mod_unguarded",
                   "div_unguarded_rs", "mod_unguarded_rs",
                   "const_num_div_rs", "const_num_mod_rs",
                   "const_num_div_c", "const_num_mod_c",

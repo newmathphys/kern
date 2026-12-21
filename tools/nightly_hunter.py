@@ -74,11 +74,20 @@ def is_library(root: Path) -> bool:
     `rnckp/awesome-ogd-switzerland` прошёл раньше, потому что в awesome-списках
     лежит служебный Makefile без единого исходника. Теперь `awesome`/`leetcode`
     в имени отсекаются сразу, а один Makefile не считается манифестом.
+
+    ДЕФЕКТ #770 (ИЗМЕРЕНО на `microsoft/markitdown`): манифест искался ТОЛЬКО в
+    корне, поэтому монорепо с `packages/<lib>/pyproject.toml` отбрасывался
+    целиком как `not_a_library` — одна из целей ночи выпадала молча. Теперь
+    корневой манифест ищется и в подкаталогах (`packages/*`, `crates/*`,
+    `src/*`, глубина ≤ 3), но ЗАМОК на «настоящий код» остаётся: манифест без
+    исходников по-прежнему не библиотека.
     """
     name = root.name.lower()
     if "awesome" in name or "leetcode" in name:
         return False
     has_manifest = any((root / m).exists() for m in LIB_MANIFESTS)
+    if not has_manifest:
+        has_manifest = _manifest_below(root)
     if not has_manifest:
         return False
     src = [p for p in root.rglob("*")
@@ -93,6 +102,27 @@ def is_library(root: Path) -> bool:
         except OSError:
             pass
     return total >= MIN_SRC_BYTES
+
+
+def _manifest_below(root: Path, max_depth: int = 3) -> bool:
+    """Манифест в ПОДКАТАЛОГЕ (монорепо: `packages/*`, `crates/*`, `src/*`).
+
+    Глубина ограничена: полный `rglob` по гигантскому монорепо — это минуты на
+    обход `.git`/`node_modules`, а нам нужен ровно один уровень упаковки.
+    """
+    skip = {x.lower() for x in SKIP_SEGMENTS} | {".git", "node_modules", "vendor"}
+    seen = 0
+    for dirpath, dirnames, filenames in os.walk(root):
+        depth = len(Path(dirpath).relative_to(root).parts)
+        dirnames[:] = [d for d in dirnames if d.lower() not in skip]
+        if depth >= max_depth:
+            dirnames[:] = []
+        if any(m in filenames for m in LIB_MANIFESTS):
+            return True
+        seen += 1
+        if seen > 4000:          # предохранитель от обхода всего монорепо
+            break
+    return False
 
 sys.path.insert(0, str(TOOLS))
 import live_replay as LR  # noqa: E402  — запечатанный контур из окна №16
