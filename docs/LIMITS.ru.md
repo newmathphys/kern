@@ -175,6 +175,6 @@ refinement-пруф (или машинно-проверяемая трансля
 
 ядро <!-- fact:core_tests -->644 · next <!-- fact:next_tests -->53 · каталог <!-- fact:catalog -->675 ·
 CHECK-цели <!-- fact:check_targets -->232 · can-fail кейсы <!-- fact:canfail_cases -->279 ·
-якоря <!-- fact:anchors -->231 · цели реестра <!-- fact:registry_targets -->323 ·
+якоря <!-- fact:anchors -->232 · цели реестра <!-- fact:registry_targets -->323 ·
 META <!-- fact:meta_targets -->68 · теоремы Lean <!-- fact:lean_theorems -->147 ·
 QuixBugs SMT <!-- fact:quixbugs.smt -->6 · QuixBugs differential <!-- fact:quixbugs.differential -->40
