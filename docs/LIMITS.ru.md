@@ -173,7 +173,7 @@ refinement-пруф (или машинно-проверяемая трансля
 
 ## 7. Факты (проверяются машинно)
 
-ядро <!-- fact:core_tests -->644 · next <!-- fact:next_tests -->53 · каталог <!-- fact:catalog -->676 ·
+ядро <!-- fact:core_tests -->645 · next <!-- fact:next_tests -->53 · каталог <!-- fact:catalog -->676 ·
 CHECK-цели <!-- fact:check_targets -->232 · can-fail кейсы <!-- fact:canfail_cases -->279 ·
 якоря <!-- fact:anchors -->232 · цели реестра <!-- fact:registry_targets -->323 ·
 META <!-- fact:meta_targets -->68 · теоремы Lean <!-- fact:lean_theorems -->147 ·

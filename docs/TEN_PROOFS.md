@@ -13,7 +13,7 @@
 > every `[КОНТРПРИМЕР] …`, `[ОТКАЗ] …`, `[OK] …` line below is quoted exactly as the
 > tool emitted it — translating a quote would make it a lie. All prose is English.
 
-> **Facts (EN/RU, kept in sync by `make sync`):** core <!-- fact:core_tests -->644 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->676 · CHECK <!-- fact:check_targets -->232 · cases <!-- fact:canfail_cases -->279 · anchors <!-- fact:anchors -->232 · registry <!-- fact:registry_targets -->323 · META <!-- fact:meta_targets -->68 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff
+> **Facts (EN/RU, kept in sync by `make sync`):** core <!-- fact:core_tests -->645 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->676 · CHECK <!-- fact:check_targets -->232 · cases <!-- fact:canfail_cases -->279 · anchors <!-- fact:anchors -->232 · registry <!-- fact:registry_targets -->323 · META <!-- fact:meta_targets -->68 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff
 
 ## 1. Hardware `i32` overflow (Rust)
 
