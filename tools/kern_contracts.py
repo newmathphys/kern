@@ -67,6 +67,15 @@ def _ce_tag() -> str:
     """
     return kern_lang.t("[КОНТРПРИМЕР]", "[COUNTEREXAMPLE]")
 
+
+def _relabel_ce(text: str) -> str:
+    """Маркер контрпримера в тексте решателя — на языке ВЫВОДА (#769).
+
+    RU-дефолт не меняется (`[КОНТРПРИМЕР]`), EN печатает `[COUNTEREXAMPLE]`.
+    Меняется только маркер: числа и имена переменных — данные, не проза.
+    """
+    return text.replace("[КОНТРПРИМЕР]", _ce_tag())
+
 # СПЕЦИФИКАЦИЯ ВОРОНКИ ПОД КОНТРАКТОМ САМОГО KERN (дефекты #405/#407.2).
 # Живёт в `tools/funnel_accounting.py`: её доказывает ТОТ ЖЕ движок (Z3) и стережёт
 # `tools/funnel_contract_check.py`, запечатано в `docs/contracts.lock.json`.
@@ -4183,7 +4192,7 @@ def cmd_diff_equiv(old_file: str, new_file: str, kernc, premises_spec: str = "")
                         continue
                     print(f"  [DIVERGED] {name}: расходятся на пути с НУЛЁМ итераций "
                           f"цикла — реальный путь исполнения, развёртки нет (#723)"
-                          + (f"; [КОНТРПРИМЕР] {_ce}" if _ce else ""))
+                          + (f"; {_ce_tag()} {_ce}" if _ce else ""))
                     diverged += 1
                     continue
             print(f"  [UNKNOWN] {name}: обычный разбор отбросил тело "
@@ -4246,7 +4255,7 @@ def cmd_diff_equiv(old_file: str, new_file: str, kernc, premises_spec: str = "")
                     _ce = parse_counterexample(_out_z)
                     print(f"  [DIVERGED] {name}: расходятся на пути с НУЛЁМ итераций "
                           f"цикла (это реальный путь исполнения, #723)"
-                          + (f"; [КОНТРПРИМЕР] {_ce}" if _ce else ""))
+                          + (f"; {_ce_tag()} {_ce}" if _ce else ""))
                     diverged += 1
                     continue
         if (re.sub(r"\s+", " ", ba).strip()
@@ -6136,9 +6145,9 @@ def _demo(args) -> int:
                     f_funcs.append(fn_entry)
                     violations.append({
                         "file": str(p), "line": ln, "rule": "KERN004",
-                        "message": (f"{name}: возможно деление на ноль "
-                                    f"(делитель: {', '.join(_divnames)})"
-                                    + (f"; контрпример: {fmt_ce(ce)}" if ce else ""))})
+                        "message": (f"{name}: " + kern_lang.t("возможно деление на ноль", "possible division by zero")
+                                    + f" (" + kern_lang.t("делитель", "divisor") + f": {', '.join(_divnames)})"
+                                    + ((kern_lang.t("; контрпример: ", "; counterexample: ") + fmt_ce(ce)) if ce else ""))})
                     # ДЕФЕКТ #546: контрпример БЕЗОПАСНОСТИ в примеры для pytest
                     # НЕ попадал (собирались только нарушения `ensures`), поэтому
                     # `--emit-pytest` при реальном делении на ноль писал
@@ -6697,8 +6706,9 @@ def _crash_collect(n, nguards, params, kernc, found, fnname, syms, env) -> None:
     if not _could_be_zero(div) or not _mentions_param(div, params):
         return
     if _smt_sat(kernc, params, nguards + [f"(= {div} 0)"]) is True:
-        found.append(f"[CRASH PATH] {fnname}: строка {n.lineno} — "
-                     f"возможно деление на ноль: {div} == 0")
+        found.append(f"[CRASH PATH] {fnname}: " + kern_lang.t(
+            f"строка {n.lineno} — возможно деление на ноль: {div} == 0",
+            f"line {n.lineno} — possible division by zero: {div} == 0"))
 
 
 def _walk_branches(stmts, path: list[str], params: list[str], kernc,
@@ -6845,12 +6855,15 @@ def _walk_branches(stmts, path: list[str], params: list[str], kernc,
                 found.append(f"[DEAD BRANCH] {fnname}: строка {st.lineno} — "
                              f"ветка НЕДОСТИЖИМА (UNSAT): {cond}")
             elif sat_then is None:
-                skipped.append(f"{fnname}: ветка {st.lineno} не решена решателем")
+                skipped.append(f"{fnname}: " + kern_lang.t(
+                    f"ветка {st.lineno} не решена решателем",
+                    f"branch {st.lineno} was not decided by the solver"))
             # ИЗБЫТОЧНА ли проверка (всегда истинна)?
             sat_not = _smt_sat(kernc, params, path + [f"(not {cond})"])
             if sat_not is False:
-                found.append(f"[REDUNDANT GUARD] {fnname}: строка {st.lineno} — "
-                             f"условие ВСЕГДА истинно: {cond}")
+                found.append(f"[REDUNDANT GUARD] {fnname}: " + kern_lang.t(
+                    f"строка {st.lineno} — условие ВСЕГДА истинно: {cond}",
+                    f"line {st.lineno} — condition is ALWAYS true: {cond}"))
             # Краш-пути в теле.
             # ДЕФЕКТ #471a: обход ОБЯЗАН идти по ТЕЛУ ветви THEN, а не по всему
             # `ast.If`. ИЗМЕРЕНО на `QuixBugs/python_programs/gcd.py`:
@@ -6882,8 +6895,9 @@ def _walk_branches(stmts, path: list[str], params: list[str], kernc,
                     if sat_dz is True and _is_path_like_name(n.right):
                         continue
                     if sat_dz is True:
-                        found.append(f"[CRASH PATH] {fnname}: строка {n.lineno} — "
-                                     f"возможно деление на ноль: {div} == 0")
+                        found.append(f"[CRASH PATH] {fnname}: " + kern_lang.t(
+                            f"строка {n.lineno} — возможно деление на ноль: {div} == 0",
+                            f"line {n.lineno} — possible division by zero: {div} == 0"))
             _walk_branches(st.body, path + [cond], params, kernc, found, skipped, fnname, syms, env)
             _walk_branches(st.orelse, path + [f"(not {cond})"], params, kernc,
                            found, skipped, fnname, syms, env)
@@ -6919,8 +6933,9 @@ def _walk_branches(stmts, path: list[str], params: list[str], kernc,
                     if sat_dz is True and _is_path_like_name(n.right):
                         continue
                     if sat_dz is True:
-                        found.append(f"[CRASH PATH] {fnname}: строка {n.lineno} — "
-                                     f"возможно деление на ноль: {div} == 0")
+                        found.append(f"[CRASH PATH] {fnname}: " + kern_lang.t(
+                            f"строка {n.lineno} — возможно деление на ноль: {div} == 0",
+                            f"line {n.lineno} — possible division by zero: {div} == 0"))
 
 
 # =============================================================================
@@ -7010,8 +7025,9 @@ def _smt_verdict(kernc, params, asserts) -> tuple[str, str | None]:
     if "КОНТРПРИМЕР" in out:
         for ln in out.splitlines():
             if "КОНТРПРИМЕР" in ln:
-                _SMT_VERDICT_CACHE[smt] = ("sat", ln.strip()[:110])
-                return ("sat", ln.strip()[:110])
+                _ce_txt = _relabel_ce(ln.strip()[:110])
+                _SMT_VERDICT_CACHE[smt] = ("sat", _ce_txt)
+                return ("sat", _ce_txt)
         _SMT_VERDICT_CACHE[smt] = ("sat", "SAT (модель не извлечена)")
         return ("sat", "SAT (модель не извлечена)")
     if "ДОКАЗАНО" in out:
@@ -8212,7 +8228,7 @@ def _bounds_one(sub, path, params, lens, kernc, found, fname, syms, in_while,
         return
     if arr in lens:
         n = lens[arr]                      # (а) литерал списка из AST
-        human = f"0..{int(n) - 1} (из литерала)"
+        human = f"0..{int(n) - 1} " + kern_lang.t("(из литерала)", "(from the literal)")
         # ДЕФЕКТ #476a: гард `0 <= i < len(data)` переписывается в
         # СИМВОЛИЧЕСКУЮ `kern_len_data`, а границы берутся ИЗ ЛИТЕРАЛА — два
         # представления одной длины не связывались, и решатель выбирал
@@ -8305,8 +8321,9 @@ def _bounds_one(sub, path, params, lens, kernc, found, fname, syms, in_while,
                 f"`while`: инвариант цикла НЕ моделируется, поэтому свидетельство "
                 f"{ce} может быть недостижимо — НЕ считается ни находкой, ни безопасным")
         else:
-            found.append(f"[BOUNDS PATH] {fname}: `{arr}[{idx}]` (строка {sub.lineno}) — "
-                         f"возможен выход за границы {human}; контрпример: {ce}")
+            found.append(f"[BOUNDS PATH] {fname}: `{arr}[{idx}]` " + kern_lang.t(
+                f"(строка {sub.lineno}) — возможен выход за границы {human}; контрпример: {ce}",
+                f"(line {sub.lineno}) — possible out-of-bounds {human}; counterexample: {ce}"))
     elif v == "unknown":
         _note(f"[BOUNDS UNKNOWN] {fname}: `{arr}[{idx}]` (строка {sub.lineno}) — "
               f"НЕ решено ({ce}) — НЕ считается безопасным")
@@ -10646,7 +10663,7 @@ def _clike_incdec_findings(name: str, body: str, var_ranges: dict,
         if new < lo or new > hi:
             op = "++" if "++" in m.group(0) else "--"
             out.append(
-                f"[OVERFLOW PATH] {name}: переполнение типа "
+                f"[OVERFLOW PATH] {name}: {kern_lang.t('переполнение типа', 'type overflow')} "
                 f"([{lo}, {hi}]): `{nm}{op}` при `{nm} = {consts[nm]}` "
                 f"даёт {new} — UB до возврата")
     return out
@@ -10905,7 +10922,7 @@ def _clike_overflow_findings(name: str, params, body: str, ranges: dict,
                           ast.Div: "/", ast.FloorDiv: "/",
                           ast.Mod: "%"}.get(type(node.op), "?")
                     out.append(
-                        f"[OVERFLOW PATH] {name}: переполнение типа `{tyname}` "
+                        f"[OVERFLOW PATH] {name}: {kern_lang.t('переполнение типа', 'type overflow')} `{tyname}` "
                         f"([{lo}, {hi}]): `{ast.unparse(node)}` = {val} "
                         f"({op} вне диапазона) — UB до возврата")
                 continue
@@ -10990,8 +11007,9 @@ def _clike_overflow_findings(name: str, params, body: str, ranges: dict,
                             skip_why.append(_r)
                     continue
                 out.append(
-                    f"[OVERFLOW PATH] {name}: переполнение типа `{tyname}` "
-                    f"([{lo}, {hi}]) в `{ast.unparse(node)}` — UB до возврата; "
+                    f"[OVERFLOW PATH] {name}: {kern_lang.t('переполнение типа', 'type overflow')} `{tyname}` "
+                    f"([{lo}, {hi}]) {kern_lang.t('в', 'in')} `{ast.unparse(node)}` "
+                    f"{kern_lang.t('— UB до возврата', '— UB before return')}; "
                     f"{ce or 'SAT'}")
     for _id_msg in _clike_incdec_findings(name, body, var_ranges, consts):
         if _id_msg not in out:
@@ -12005,7 +12023,9 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
                     _bump_note("JS/TS: Int-модель схлопывает null/undefined/false "
                                "в 0 — недостижимость не доказуема (#666)")
                 else:
-                    found.append(f"[DEAD BRANCH] {name}: условие НЕДОСТИЖИМО (UNSAT): {cond}")
+                    found.append(f"[DEAD BRANCH] {name}: " + kern_lang.t(
+                        f"условие НЕДОСТИЖИМО (UNSAT): {cond}",
+                        f"condition is UNREACHABLE (UNSAT): {cond}"))
             # REDUNDANT GUARD для C-like НЕ заявляется: без полного моделирования
             # потока это давало ЛОЖНЫЕ срабатывания (найдено на std Zig
             # `math/pow.zig`: `else if (y > 0)` после ветки с `return`).
@@ -12259,7 +12279,9 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
                         "диапазон пуст и тело не выполняется "
                         "(проверено rustc: neighbours(rows, 0) -> [] без паники)")
                     continue
-                found.append(f"[CRASH PATH] {name}: возможно деление на ноль: {d} == 0")
+                found.append(f"[CRASH PATH] {name}: " + kern_lang.t(
+                    f"возможно деление на ноль: {d} == 0",
+                    f"possible division by zero: {d} == 0"))
 
         # ===== B2: [BOUNDS PATH] и [OVERFLOW PATH] для C-like =====
         # ПОЧЕМУ ИМЕННО ТАК (и почему так узко). На неразмеченном C/C++ полный
@@ -12537,8 +12559,11 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
                 continue
             _subj_c.add(fld)
             found.append(
-                f"[OVERFLOW PATH] {name}: поле `{fld}` ({ty}) инкрементируется без "
-                f"проверки границы 65535 -> счётчик переполнится (CVE-класс ac80f7b)")
+                f"[OVERFLOW PATH] {name}: {kern_lang.t('поле', 'field')} `{fld}` ({ty}) "
+                f"{kern_lang.t('инкрементируется без ', 'is incremented without ')}"
+                f"{kern_lang.t('проверки границы', 'a bound check')} 65535 -> "
+                f"{kern_lang.t('счётчик переполнится', 'the counter will overflow')} "
+                f"(CVE{kern_lang.t('-класс', ' class')} ac80f7b)")
 
         # --- D: 198669d (off-by-one vs capacity) — ДЕФЕКТ #194 --------------
         # `numdelims <= max_delims` разрешает `numdelims == max_delims`, т.е.
@@ -12749,7 +12774,8 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
         if fld in _subj_c:
             continue
         msg = (f"[OVERFLOW PATH] {path.name}: поле `{fld}` ({ty}) инкрементируется "
-               f"без проверки границы 65535 -> счётчик переполнится")
+               f"{kern_lang.t('без проверки границы', 'without a bound check')} 65535 -> "
+               f"{kern_lang.t('счётчик переполнится', 'the counter will overflow')}")
         if msg not in found:
             found.append(msg)
     # Файловый итог вызовов решателя (дефект #411): раньше наружу уходило
@@ -13320,9 +13346,13 @@ def cmd_xray(path: str, kernc, show_all: bool = False, json_mode: bool = False,
         # Поэтому эти строки — КАНДИДАТЫ для человека, а не баги: заявлять их
         # чужому проекту нельзя.
         if fd:
-            print("  [!] C-like findings выше — КАНДИДАТЫ, а не баги: управление "
-                  "потоком (ранние return, break, итерации циклов) не "
-                  "моделируется. Проверять вручную по коду.")
+            print(kern_lang.t(
+                "  [!] C-like findings выше — КАНДИДАТЫ, а не баги: управление "
+                "потоком (ранние return, break, итерации циклов) не "
+                "моделируется. Проверять вручную по коду.",
+                "  [!] C-like findings above are CANDIDATES, not bugs: control "
+                "flow (early return, break, loop iterations) is not modelled. "
+                "Verify by hand in the code."))
         print("-" * 74)
         _domain_notice()
         print(f"[XRAY SUMMARY] checked {ck} / {tot} functions (trivial {triv}), "
@@ -13383,7 +13413,7 @@ def cmd_xray(path: str, kernc, show_all: bool = False, json_mode: bool = False,
         # без обязательств — в `trivial`. Считать её «проверенной» или
         # «пропущенной» значило бы врать о покрытии в любую сторону.
         if show_all or cc > 1:
-            print(f"  [FN] {fn.name}: CC={cc} параметров={len(params)}")
+            print(f"  [FN] {fn.name}: CC={cc} " + kern_lang.t("параметров", "params") + f"={len(params)}")
         for s in smells:
             found.append(f"[SMELL] {fn.name}: {s}")
         lens = _declared_lengths_for(src_lines, fn.lineno)  # опциональное переопределение
@@ -13439,7 +13469,8 @@ def cmd_xray(path: str, kernc, show_all: bool = False, json_mode: bool = False,
         print(f"    [!] пропусков БЕЗ записанной причины: {_unexplained} — "
               f"это дефект инструмента, а не свойство проверяемого кода")
     if not found:
-        print("[OK] рентген не нашёл мёртвых веток, избыточных проверок и краш-путей")
+        print(kern_lang.t("[OK] рентген не нашёл мёртвых веток, избыточных проверок и краш-путей",
+                          "[OK] xray found no dead branches, redundant guards or crash paths"))
     return 0
 
 

@@ -10,6 +10,7 @@
 """
 from __future__ import annotations
 import ast
+import kern_lang   # #769: язык ВЫВОДА (RU по умолчанию, EN по флагу)
 from pathlib import Path
 
 SENTINEL = "-4611686018427387904"
@@ -283,7 +284,11 @@ def analyze(src, smt):
 def run(path, smt):
     src = Path(path).read_text(encoding="utf-8", errors="replace")
     hits, checked = analyze(src, smt)
-    lines = ["  [CRASH PATH] %s: строка %d — разыменование None (%s): %s" % h for h in hits]
+    lines = [kern_lang.t(
+        "  [CRASH PATH] %s: строка %d — разыменование None (%s): %s" % h,
+        "  [CRASH PATH] %s: line %d — None dereference (%s): %s" % h) for h in hits]
     lines.append("-" * 74)
-    lines.append("[XRAY-NONE] функций с nullable-параметрами %d | находок %d" % (checked, len(hits)))
+    lines.append(kern_lang.t(
+        "[XRAY-NONE] функций с nullable-параметрами %d | находок %d" % (checked, len(hits)),
+        "[XRAY-NONE] functions with nullable params %d | findings %d" % (checked, len(hits))))
     return (1 if hits else 0), lines

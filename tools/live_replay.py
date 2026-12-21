@@ -36,13 +36,13 @@ WANT = {"div0": "ZeroDivisionError", "bounds": "IndexError",
         "none_attr": "AttributeError", "none_type": "TypeError"}
 
 LINE_CRASH = re.compile(
-    r"^(.*?):\s*\[(CRASH|BOUNDS) PATH\]\s+(\w+):\s+строка\s+(\d+)\s+—\s+(.*)$")
+    r"^(.*?):\s*\[(CRASH|BOUNDS) PATH\]\s+(\w+):\s+(?:строка|line)\s+(\d+)\s+—\s+(.*)$")
 LINE_CRASH_BARE = re.compile(
-    r"^\s*\[(CRASH|BOUNDS) PATH\]\s+(\w+):\s+строка\s+(\d+)\s+—\s+(.*)$")
+    r"^\s*\[(CRASH|BOUNDS) PATH\]\s+(\w+):\s+(?:строка|line)\s+(\d+)\s+—\s+(.*)$")
 LINE_BOUNDS_BARE = re.compile(
-    r"^\s*\[BOUNDS PATH\]\s+(\w+):\s+`(.*?)`\s+\(строка\s+(\d+)\)\s+—\s+(.*)$")
+    r"^\s*\[BOUNDS PATH\]\s+(\w+):\s+`(.*?)`\s+\((?:строка|line)\s+(\d+)\)\s+—\s+(.*)$")
 LINE_BOUNDS = re.compile(
-    r"^(.*?):\s*\[BOUNDS PATH\]\s+(\w+):\s+`(.*?)`\s+\(строка\s+(\d+)\)\s+—\s+(.*)$")
+    r"^(.*?):\s*\[BOUNDS PATH\]\s+(\w+):\s+`(.*?)`\s+\((?:строка|line)\s+(\d+)\)\s+—\s+(.*)$")
 MODEL = re.compile(r"([A-Za-z_][A-Za-z_0-9]*)\s*=\s*(-?\d+)")
 
 
@@ -72,15 +72,18 @@ def parse_findings(text: str, default_path: str = "") -> list:
                     path = default_path
         if cls == "BOUNDS":
             kind = "bounds"
-        elif "деление на ноль" in text:
+        elif "деление на ноль" in text or "division by zero" in text:
             kind = "div0"
-        elif "разыменование None" in text:
+        elif "разыменование None" in text or "None dereference" in text:
             kind = "none_attr" if "AttributeError" in text else "none_type"
         else:
             kind = "other"
         model = {}
-        if "КОНТРПРИМЕР" in text:
-            body = text.split("КОНТРПРИМЕР", 1)[1]
+        # Маркер двуязычен: RU-дефолт `[КОНТРПРИМЕР]`, EN-режим `[COUNTEREXAMPLE]`
+        # (#769/б). Парсер обязан понимать оба: иначе прогон в EN терял бы модели.
+        _tag = "КОНТРПРИМЕР" if "КОНТРПРИМЕР" in text else "COUNTEREXAMPLE"
+        if _tag in text:
+            body = text.split(_tag, 1)[1]
             model = {k: int(v) for k, v in MODEL.findall(body)}
         key = (path.strip(), fn, int(line), kind)
         if key in seen:
@@ -792,6 +795,7 @@ def selftest():
     bad = 0
     bad += selftest_resolver(work)
     bad += selftest_illegal_by_ann()
+    bad += selftest_parse_bilingual()
     for name, fn, text, model, want in CASES:
         f = {"path": str(work / name), "kind": ("div0" if "деление" in text else "bounds"),
              "fn": fn, "line": 1, "text": text, "model": model}
@@ -813,8 +817,53 @@ def selftest():
     else:
         print("[FAIL] artifact: классификатор ошибся (%s, %s)" % (_art, _not_art))
         bad += 1
-    print("[LIVE-REPLAY-SELFTEST] точек %d | провалов %d" % (len(CASES) + 4, bad))
+    print("[LIVE-REPLAY-SELFTEST] точек %d | провалов %d" % (len(CASES) + 5, bad))
     return 0 if bad == 0 else 1
+
+
+def selftest_parse_bilingual() -> int:
+    """ДВУСТОРОННЯЯ проверка парсера: RU и EN дают ОДНУ находку (#769/б).
+
+    ЗАЧЕМ. MCP по умолчанию говорит по-английски, и `kern_guard` разбирает ВЫВОД
+    ядра. Когда print-сайты стали двуязычными, русскоязычные регулярки
+    (`строка (\\d+) —`, `деление на ноль`) перестали матчить EN-строки, и
+    `kern_guard -> ZeroDivisionError` отдавал `[CLEAN]`. Поймал `mcp_selftest`,
+    а не гейт вывода: вывод был чистым, сломался ПОТРЕБИТЕЛЬ вывода.
+    Здесь стерегутся оба направления и негативный контроль: строка без причины
+    НЕ должна выдавать себя за div0.
+    """
+    ru_div = ("  [CRASH PATH] div_unguarded: строка 5 — возможно деление на ноль: b == 0")
+    en_div = ("  [CRASH PATH] div_unguarded: line 5 — possible division by zero: b == 0")
+    ru_bo = ("  [BOUNDS PATH] idx: `data[i]` (строка 18) — возможен выход за границы "
+             "0..2; контрпример: [КОНТРПРИМЕР] i = -1, kern_len_data = 3")
+    en_bo = ("  [BOUNDS PATH] idx: `data[i]` (line 18) — possible out-of-bounds "
+             "0..2; counterexample: [COUNTEREXAMPLE] i = -1, kern_len_data = 3")
+    other = "  [CRASH PATH] f: line 3 — переполнение типа `i32` в `-x`"
+    bad = 0
+
+    def one(text, path="t.py"):
+        rows = parse_findings(text, path)
+        return rows[0] if rows else None
+
+    a, b = one(ru_div), one(en_div)
+    if not (a and b and a["kind"] == b["kind"] == "div0"
+            and a["fn"] == b["fn"] == "div_unguarded" and a["line"] == b["line"] == 5):
+        print(f"[FAIL] bilingual div0: RU={a} EN={b}")
+        bad += 1
+    a, b = one(ru_bo), one(en_bo)
+    if not (a and b and a["kind"] == b["kind"] == "bounds"
+            and a["line"] == b["line"] == 18 and a["model"] == b["model"]
+            and a["model"] == {"i": -1, "kern_len_data": 3}):
+        print(f"[FAIL] bilingual bounds/model: RU={a} EN={b}")
+        bad += 1
+    c = one(other)
+    if not (c and c["kind"] == "other"):
+        print(f"[FAIL] негативный контроль: строка без причины дала {c}")
+        bad += 1
+    if bad == 0:
+        print("[OK] parser: RU/EN -> одна находка, модель из обоих маркеров, "
+              "без причины -> other")
+    return bad
 
 
 def scan(target):
