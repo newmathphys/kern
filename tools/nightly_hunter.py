@@ -53,7 +53,12 @@ SKIP_SEGMENTS = {"tests", "test", "testing", "scripts", "examples", "benchmarks"
 # Публичного API это не касается, значит каталоги сборки/инструментов надо отсеивать:
 # каталог `bin` в списке отсутствовал, остальные присутствовали.
 SKIP_SEGMENTS |= {"bin", "ci", "dev", "hack", "contrib", "vendor", "third_party"}
-SKIP_NAMES = ("conftest.py",)
+# ДЕФЕКТ #771 (ИЗМЕРЕНО на `linebender/kurbo`): каталоги `benches`/`bench` и файлы
+# `build.rs` в списке отсутствовали — из 51 отобранного файла ПЕРВЫЕ 12 были
+# бенчмарками (0.6–2.5 КБ), и бюджет `--max-files` уходил на них, а не на
+# библиотеку (`kurbo/src/bezpath.rs` 84 КБ, `common.rs` 41 КБ не достигались).
+SKIP_NAMES = ("conftest.py", "build.rs", "setup.py")
+SKIP_SEGMENTS |= {"benches", "bench_results", "fuzz", "fuzzing"}
 LIB_MANIFESTS = ("pyproject.toml", "setup.py", "setup.cfg", "Cargo.toml",
                  "build.zig", "CMakeLists.txt", "Makefile", "meson.build")
 
@@ -380,6 +385,33 @@ def _load_probes(path: str) -> dict:
     return {k.lower(): v for k, v in raw.items() if isinstance(v, dict)}
 
 
+_FN_RE = {
+    ".py": re.compile(r"^\s*(?:async\s+)?def\s+\w+", re.M),
+    ".rs": re.compile(r"\bfn\s+\w+"),
+    ".zig": re.compile(r"\bfn\s+\w+"),
+}
+# C/C++/ObjC: тело функции — строка «тип имя(аргументы) {», а не прототип с «;».
+_C_FN_RE = re.compile(r"^[A-Za-z_][\w\s\*]*\([^;{}]*\)\s*\{", re.M)
+
+
+def _fn_count(path: Path) -> int:
+    """Сколько ОПРЕДЕЛЕНИЙ функций в файле (0 = таблицы/амальгама/заголовок).
+
+    Читаем не всё: файл больше `MAX_FILE_BYTES` нам не нужен, а `--max-files` и так
+    ограничивает бюджет. Ошибки чтения не валят ночь — файл просто уходит в конец.
+    """
+    rx = _FN_RE.get(path.suffix)
+    try:
+        if path.stat().st_size > MAX_FILE_BYTES:
+            return 0
+        text = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return 0
+    if rx is None:
+        return len(_C_FN_RE.findall(text))
+    return len(rx.findall(text))
+
+
 def hunt_repo(repo: str, work_root: Path, max_files: int = 40) -> dict:
     """Один репозиторий: клон -> рентген -> подтверждение. Возвращает результат."""
     _blocked = HF.is_blocked(repo, HF.load_blocklist())
@@ -399,7 +431,15 @@ def hunt_repo(repo: str, work_root: Path, max_files: int = 40) -> dict:
     files = [p for p in dest.rglob("*")
              if p.suffix in SRC_EXT and p.is_file() and ".git" not in p.parts
              and is_public_path(p.relative_to(dest))]
-    files.sort(key=lambda p: p.stat().st_size)
+    # ДЕФЕКТ #771: СОРТИРОВКА ПО РАЗМЕРУ ОТБИРАЛА ХУДШИЕ ФАЙЛЫ.
+    # `files.sort(key=size)` + `files[:max_files]` сканировал САМЫЕ МАЛЕНЬКИЕ
+    # файлы: на `mimalloc` это была амальгама `src/static.c` (одни `#include`,
+    # `checked 0/0`), на `kurbo` — бенчмарки, на `image` — мелкие модули.
+    # Библиотека при этом не сканировалась ВООБЩЕ, и «0 находок» читалось как
+    # «код чист» — худший вид лжи отчёта.
+    # Теперь приоритет — ПЛОТНОСТЬ ФУНКЦИЙ (где живёт логика), а размер —
+    # лишь тай-брейк: файл без функций (амальгама/таблицы) уходит в конец.
+    files.sort(key=lambda p: (-_fn_count(p), p.stat().st_size))
     items, errors, artifacts, suppressed, misattributed = [], 0, 0, 0, 0
     illegal = 0  # #768: вход нарушил простую аннотацию -> не трофей
     for p in files[:max_files]:

@@ -9826,6 +9826,36 @@ def _clike_stmt_start(body: str, pos: int) -> int:
     return j + 1
 
 
+def _split_top_level_or(cond: str) -> list[str]:
+    """Дизъюнкты условия по `||` ВЕРХНЕГО уровня (скобки не в счёт).
+
+    ДЕФЕКТ #771 (ИЗМЕРЕНО на `kurbo::BezPath::get_seg`):
+        if (ix == 0 || ix >= self.0.len()) { return None; }
+    Второй дизъюнкт (`self.0.len()`) непереводим в SMT, и прежний код выбрасывал
+    условие ЦЕЛИКОМ — вместе с переводимым `ix == 0`. Но из `if (A || B) return`
+    ЗВУЧИМО следует и `!A`, и `!B`: взять только переводимые — это подмножество
+    знания, а не догадка.
+    """
+    out, depth, cur = [], 0, []
+    i = 0
+    while i < len(cond):
+        ch = cond[i]
+        if ch == "(":
+            depth += 1
+        elif ch == ")":
+            depth -= 1
+        if depth == 0 and cond[i:i + 2] == "||":
+            out.append("".join(cur).strip())
+            cur = []
+            i += 2
+            continue
+        cur.append(ch)
+        i += 1
+    if cur:
+        out.append("".join(cur).strip())
+    return [d for d in out if d]
+
+
 def _clike_early_return_conds_at(pos: int, body: str, names: set[str],
                                  env_names: set[str] | None = None) -> list[str]:
     """Отрицания условий РАННИХ ВЫХОДОВ верхнего уровня перед `pos` (#681).
@@ -9856,15 +9886,21 @@ def _clike_early_return_conds_at(pos: int, body: str, names: set[str],
         return out
     known = set(names) | set(env_names or ())
     head = body[:pos]
+    # ДЕФЕКТ #771 (ИЗМЕРЕНО на `kurbo::BezPath::get_seg`): в RUST условие пишется
+    # БЕЗ скобок — `if ix == 0 || ix >= self.0.len() { return None; }`, — а шаблон
+    # требовал `if (`. Поэтому для Rust ранние выходы не находились ВООБЩЕ, и
+    # `self.0[ix - 1]` обвинялся в отрицательном индексе. Две формы условия:
+    # C-стиль `if (…)` и Rust-стиль `if … {`.
     pat = re.compile(
-        r"\bif\s*\((?P<cond>[^;{}]{1,160})\)\s*(?P<brace>\{)?\s*(?:return|goto)\b")
+        r"\bif\s*(?:\((?P<cond_p>[^;{}]{1,160})\)"
+        r"|(?P<cond_b>[^;{}]{1,160}?))\s*(?P<brace>\{)?\s*(?:return|goto)\b")
     for m in pat.finditer(head):
         # ТОЛЬКО верхний уровень функции: иначе выход условен по внешнему `if`.
         if head[:m.start()].count("{") - head[:m.start()].count("}") > 1:
             continue
-        cond = m.group("cond").strip()
+        cond = (m.group("cond_p") or m.group("cond_b") or "").strip()
         idents = set(re.findall(r"[A-Za-z_]\w*", cond))
-        if not idents or any(i not in known for i in idents):
+        if not idents:
             continue
         tail = head[m.end():]
         if m.group("brace"):
@@ -9882,12 +9918,25 @@ def _clike_early_return_conds_at(pos: int, body: str, names: set[str],
         if any(re.search(rf"(?<![=!<>])\b{re.escape(nm)}\s*=(?!=)", tail)
                for nm in idents):
             continue                     # переназначение сняло гарантию
-        try:
-            smt = expr_smt(clike_to_python(_unwrap_zig_builtins(cond)))
-        except (Unsupported, NoReturn, SyntaxError, KeyError):
-            continue
-        if smt and "__" not in smt:
-            out.append(f"(not {smt})")
+        # #771: гард берётся ПО ДИЗЪЮНКТАМ. Непереводимый дизъюнкт (`self.0.len()`)
+        # не отменяет переводимый (`ix == 0`) — из `if (A || B) return` следует `!A`.
+        for disj in _split_top_level_or(cond):
+            d_idents = set(re.findall(r"[A-Za-z_]\w*", disj))
+            if not d_idents or any(i not in known for i in d_idents):
+                continue
+            try:
+                # ДЕФЕКТ #771: `expr_smt` требует `env`, а вызов его НЕ передавал —
+                # TypeError не входил в перехват и улетал в широкий `except` выше.
+                # То есть весь механизм ранних выходов (#681) был МЁРТВ: гарды не
+                # находились ни в C, ни в Rust. Пустой `env` = имена остаются
+                # свободными символами параметров (так же их строит `_smt_sat_guarded`).
+                # ЕДИНАЯ точка конвейера (#471b/#471c): тот же перевод, что у
+                # условий `while`/`else`, — иначе гарды считались бы по-разному.
+                smt = _clike_cond_text_to_smt(disj, _CURRENT_LANG)
+            except (Unsupported, NoReturn, SyntaxError, KeyError):
+                continue
+            if smt and "__" not in smt:
+                out.append(f"(not {smt})")
     return out
 
 
@@ -11107,6 +11156,42 @@ def _reachability_tag(src: str, fn: str, suffix: str) -> str:
     return "  [LATENT / CALLER-CONST: " + ", ".join(sorted(consts)) + "]"
 
 
+def _divisor_is_float(d: str, body: str, sig_line: str, lang: str) -> str:
+    """Причина, по которой делитель — ВЕЩЕСТВЕННЫЙ (значит паники нет), или "".
+
+    ДЕФЕКТ #771 (ИЗМЕРЕНО 2026-12-21 на волне по Rust):
+      * `image-rs/image` `src/imageops/sample.rs`: `height as f32 / new_height as f32`
+        — делитель `new_height` объявлен `u32`, поэтому проверка сигнатуры (#472)
+        молчала, и приходило ЛОЖНОЕ «возможно деление на ноль: new_height == 0»;
+      * `linebender/kurbo` `src/common.rs`: `fn rem_euclid(self, rhs: Self) -> Self`
+        в макросе для `f32`/`f64` — тип `Self` в сигнатуре не назван, и `self % rhs`
+        тоже обвинялось.
+    В IEEE-754 деление на 0.0 даёт `inf`/`NaN`, а `% 0.0` — `NaN`: ПАНИКИ НЕТ.
+    Python-ветка сюда не попадает (там `1.0 / 0.0` — настоящий `ZeroDivisionError`).
+    """
+    if lang not in ("c", "rust", "rs", "zig"):   # в разборе язык зовётся "rust"
+        return ""
+    de = re.escape(d)
+    # (1) Rust: явное приведение делителя — `rhs as f32`, `(x as f64)`.
+    if re.search(rf"\b{de}\s+as\s+(?:f32|f64)\b", body):
+        return (f"делитель `{d}` приведён к вещественному (`as f32/f64`): "
+                f"в IEEE-754 это inf/NaN, а не падение (#771)")
+    # (2) C: каст делителя — `(double)x`, `(float)x`, `(long double)x`.
+    if re.search(rf"\(\s*(?:const\s+)?(?:float|double|long\s+double)\s*\*?\s*\)\s*{de}\b", body):
+        return (f"делитель `{d}` приведён к вещественному кастом `(double)`/`(float)`: "
+                f"в IEEE-754 это inf/NaN, а не падение (#771)")
+    # (3) Zig: `@as(f32, x)` / `@floatFromInt(x)`.
+    if re.search(rf"@(?:as\s*\(\s*(?:f32|f64)\s*,\s*{de}\b|floatFromInt\s*\(\s*{de}\b)", body):
+        return (f"делитель `{d}` переведён в вещественное (`@as(f32, …)`/"
+                f"`@floatFromInt`): в IEEE-754 это inf/NaN, а не падение (#771)")
+    # (4) Тип `Self` в сигнатуре: конкретный тип не назван (макрос/дженерик),
+    #     float-семантика ВОЗМОЖНА -> не обвиняем (называем причину).
+    if re.search(rf"\b{de}\s*:\s*Self\b", sig_line):
+        return (f"делитель `{d}` имеет тип `Self`: конкретный тип не назван "
+                f"(макрос/дженерик), вещественная семантика возможна (#771)")
+    return ""
+
+
 def _divisor_makes_empty_range(body: str, pos: int, d: str) -> bool:
     """`d == 0` делает диапазон итерации ПУСТЫМ -> тело не выполняется.
 
@@ -12236,6 +12321,14 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
                     if _why not in skip_why:
                         skip_why.append(_why)
                 continue
+            # ДЕФЕКТ #771: ВЕЩЕСТВЕННЫЙ делитель = НЕ паника (inf/NaN). Проверка
+            # стоит ДО решателя: незачем спрашивать Z3 о том, что не является
+            # крашем. Причина называется всегда (иначе молчание читается как «код чист»).
+            _why771 = _divisor_is_float(d, body, _sig, lang)
+            if _why771:
+                if skip_why is not None and _why771 not in skip_why:
+                    skip_why.append(_why771)
+                continue
             try:
                 # ДЕФЕКТ #318: условия берутся ПО ПОЗИЦИИ делителя.
                 _pos_d = dm.start()
@@ -12442,9 +12535,19 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
                 # ИЗМЕРЕНО: замена на `(>= p 0)` для параметров НЕ покрывала
                 # случай, когда индекс — ЛОКАЛЬНАЯ, производная от них
                 # (эталонный бинарный поиск, контроль #617).
+                # ДЕФЕКТ #771 (ИЗМЕРЕНО на `linebender/kurbo`, `BezPath::get_seg`):
+                # правило НЕ учитывало РАННИЕ ВЫХОДЫ, хотя правило деления их учитывает
+                # с #681. Код:
+                #     if (ix == 0 || ix >= self.0.len()) { return None; }
+                #     let last = self.0[ix - 1];
+                # то есть `ix == 0` НЕ ДОСТИГАЕТ индексации, и `ix - 1 < 0` невозможно
+                # для `usize`. Без этого добавления приходило ЛОЖНОЕ обвинение.
+                _early_neg = _clike_early_return_conds_at(
+                    im.start(), body, set(re.findall(r"[A-Za-z_]\w*", idx_raw)), set(params))
                 sat_neg = _smt_sat_guarded(kernc, params,
                                            (_path_bounds or path_conds)
                                            + _clike_conds_at(im.start(), if_blocks, body)
+                                           + _early_neg
                                            + [f"(< {idxs} 0)"], skip_why)
             except Exception as _kern_e_4052:  # noqa: BLE001
                 _replay_soft(_kern_e_4052, "kern_contracts.py:4052")

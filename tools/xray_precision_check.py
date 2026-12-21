@@ -76,8 +76,11 @@ EXT = Path.home() / ".cache" / "kern" / "repos" / "QuixBugs" / "correct_python_p
 # ДЕФЕКТ #770: +1 — `loop_index_write` (БЛИЗНЕЦ к precision_clean/count_guard.c):
 # `buf[i] = x` при `i <= max_size` — настоящая запись за границу. Правило
 # теперь требует ИНДЕКСАЦИИ, и этот близнец доказывает, что оно не ослепло.
-EXPECTED_BUGGY = 38
-REQUIRED_FOUND = ("fill_capacity",
+# ДЕФЕКТ #771: +1 — `prev_unguarded` (БАГОВЫЙ близнец к precision_clean/guard_index.rs):
+# `xs[ix - 1]` БЕЗ раннего выхода. Доказывает, что оживление гардов (#681)
+# не ослепило правило отрицательного индекса.
+EXPECTED_BUGGY = 39
+REQUIRED_FOUND = ("fill_capacity", "prev_unguarded",
                   "div_unguarded", "idx_unguarded_literal", "mod_unguarded",
                   "div_unguarded_rs", "mod_unguarded_rs",
                   "const_num_div_rs", "const_num_mod_rs",

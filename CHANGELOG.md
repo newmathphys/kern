@@ -79,9 +79,28 @@ Every number below is produced by a command in the repository — see
   стережёт `selftest_reason_named`. `microsoft/markitdown` отбрасывался как
   `not_a_library` (манифест только в корне, а он в `packages/markitdown/`) — теперь
   `_manifest_below` (глубина ≤ 3), проверено `True`.
-- **Названная граница охоты:** отбор файлов ночи берёт амальгаму `mimalloc/src/static.c`
-  (`checked 0/0`, одни `#include`) и не доходит до `src/alloc/*.c`; приоритизация
-  «файлы с обилием функций» остаётся в бэклоге.
+- **Охотник сканировал `benches/` вместо `src/`, а правила били по float и не видели ранних
+  выходов — этим и объясняются все прошлые нули (#771).** (A) `files.sort(key=size)` +
+  `files[:max-files]` брал САМЫЕ МАЛЕНЬКИЕ файлы: на `kurbo` первые 12 из 51 — `benches/`
+  (0.6–2.5 КБ), а `bezpath.rs` (84 КБ) и `common.rs` (41 КБ) не достигались; на `mimalloc` —
+  амальгама `src/static.c` (`checked 0/0`). Теперь отсеиваются `benches`/`fuzz`/`build.rs`,
+  сортировка — по **плотности функций**; измерено: kurbo → `bezpath.rs` (149 функций),
+  image → `dynimage.rs` (180), mimalloc → `page.h` (102). (B) Вещественный делитель не
+  падает: `height as f32 / new_height as f32` и `self % rhs` при `Self = f32/f64` давали
+  3 ЛОЖНЫХ «деление на ноль» — в IEEE-754 это `inf`/`NaN`. Добавлен `_divisor_is_float`
+  (`as f32/f64`, `(double)`, `@as(f32,…)`/`@floatFromInt`, тип `Self`) с НАЗВАННОЙ причиной;
+  Python-ветка не тронута (`1.0/0.0` там — настоящий `ZeroDivisionError`). (C) Механизм
+  ранних выходов (#681) был МЁРТВ: `expr_smt` вызывался без обязательного `env` (TypeError
+  улетал в широкий `except`), а шаблон требовал `if (…)`, хотя в Rust скобок нет. Теперь
+  `env` передаётся, обе формы понимаются, дизъюнкты берутся по отдельности (из
+  `if (A || B) return` звучимо следует `!A` и `!B`). Измерено: `bezpath.rs` 1 → **0**,
+  `common.rs` 2 → **0**, `sample.rs` 1 → **0**. Близнецы: `precision_clean/float_div.rs`,
+  `precision_clean/guard_index.rs` (молчат) и `precision_buggy/prev_unguarded.rs`,
+  `precision_buggy/loop_index_write.c` (ловятся); полнота 38 → **39**, защищённый код 0.
+  Волна на новом отборе: kurbo/image/mimalloc — **0 находок** (прежние ложные исчезли).
+  Граница названа: ветка `.rs` у охотника идёт только через три проверенных закона.
+  (Прежняя граница «отбор берёт амальгаму `static.c` и не доходит до `src/alloc/*.c`»
+  закрыта этим же заходом — см. пункт (A).)
 - **Побочная находка: `make real-cases-check` красный на main и НЕ входит в `ci.sh`.**
   Три строки матрицы без обеих половин (`--heal` печатает «статус НЕ T» вместо
   ожидаемого `T (1,0)`; у `--loops` нет обязательства «at init»). Это **не** регресс
