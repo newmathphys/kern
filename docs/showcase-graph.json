@@ -1275,9 +1275,9 @@
   },
   {
    "id": "verifier/dag_check.zig",
-   "loc": 7290,
+   "loc": 7367,
    "pub_fn": 5,
-   "tests": 148,
+   "tests": 149,
    "kern_annotations": 0,
    "imports_out": 1,
    "claims": [
