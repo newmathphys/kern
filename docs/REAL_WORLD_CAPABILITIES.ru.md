@@ -80,7 +80,7 @@ python3 tools/real_cases_check.py --selftest
 ## Факты реестра, с которыми эта страница согласована
 
 <!-- fact:core_tests -->644 тестов ядра · <!-- fact:next_tests -->53 тестов next ·
-<!-- fact:catalog -->675 каталог · <!-- fact:check_targets -->232 CHECK ·
+<!-- fact:catalog -->676 каталог · <!-- fact:check_targets -->232 CHECK ·
 <!-- fact:canfail_cases -->279 кейса can-fail · <!-- fact:anchors -->232 якорей ·
 <!-- fact:registry_targets -->323 целей реестра ·
 <!-- fact:meta_targets -->68 мета · <!-- fact:lean_theorems -->147 теоремы Lean ·
