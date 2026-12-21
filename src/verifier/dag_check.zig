@@ -184,6 +184,24 @@ pub const DagCheck = struct {
     pub var unproven_buf: [512]Unproven = undefined;
     pub var unproven_n: usize = 0;
 
+    /// БЕЗОПАСНЫЙ доступ к аргументам узла (#769/в).
+    ///
+    /// ЗАЧЕМ. `pool.intern` в ЛЮБОМ вызове (в т.ч. рекурсивном) может
+    /// РЕАЛЛОЦИРОВАТЬ `pool.args`. Срез, взятый `argSlice` ДО такого вызова,
+    /// после реаллокации висячий, и следующее чтение отдаёт `undefined`
+    /// (заливка 0xAA -> `index 2863311530`). Именно так родилась паника на
+    /// Z3 5.4.1: там пруф длиннее, и реаллокация случалась, а на 5.3.1 — нет.
+    /// ФИКС, применённый в `substDefs`, обобщён в эти два метода: через вызов
+    /// переносится ТОЛЬКО индекс, а `.items` пере-читается в момент чтения.
+    fn argLen(self: *const DagCheck, id: NodeId) u32 {
+        return self.pool.node(id).arg_len;
+    }
+
+    fn argAt(self: *const DagCheck, id: NodeId, k: u32) NodeId {
+        const nd = self.pool.node(id);
+        return self.pool.args.items[@as(usize, nd.arg_start) + @as(usize, k)];
+    }
+
     fn substDefs(self: *DagCheck, node: NodeId, memo: *std.AutoHashMap(NodeId, NodeId)) anyerror!NodeId {
         if (self.defs.get(node)) |d| return d;
         if (memo.get(node)) |m| return m;
@@ -296,8 +314,8 @@ pub const DagCheck = struct {
             dbgPrint("[al={d} own={s}]", .{ nd.arg_len, self.pool.nameOf(id) });
         }
         if (depth == 0) return;
-        const ar = self.pool.argSlice(id);
-        if (ar.len == 0) return;
+        const alen = self.argLen(id);
+        if (alen == 0) return;
         // ЛИМИТ ДЕТЕЙ: раньше было жёстко 3, и длинные клаузы УСЕКАЛИСЬ (`…+N`) —
         // шаг 38 IEEE-754 сравнивался по обрезанному тексту. Теперь `KERN_DAG_MAXCH`.
         const maxch: usize = blk: {
@@ -307,10 +325,12 @@ pub const DagCheck = struct {
             break :blk 3;
         };
         dbgPrint("(", .{});
-        for (ar, 0..) |a, i| {
+        var i: u32 = 0;
+        while (i < alen) : (i += 1) {
+            const a = self.argAt(id, i);
             if (i > 0) dbgPrint(" ", .{});
             if (i >= maxch) {
-                dbgPrint("…+{d}", .{ar.len - maxch});
+                dbgPrint("…+{d}", .{alen - maxch});
                 break;
             }
             self.dumpNode(a, depth - 1);
@@ -341,7 +361,10 @@ pub const DagCheck = struct {
         const gop = try out.getOrPut(key);
         if (!gop.found_existing) gop.value_ptr.* = 0;
         gop.value_ptr.* += 1;
-        for (self.pool.argSlice(id)) |a| try self.opCensus(a, out);
+        // #769/в: индекс вместо среза — рекурсия может синтезировать узлы.
+        const ncensus = self.argLen(id);
+        var kc: u32 = 0;
+        while (kc < ncensus) : (kc += 1) try self.opCensus(self.argAt(id, kc), out);
     }
 
     /// ШАГ 0 вехи mini_sat: РАЗМЕР DAG (уникальные NodeId, не дерево) и проверка,
@@ -374,7 +397,10 @@ pub const DagCheck = struct {
             },
             else => {},
         }
-        for (self.pool.argSlice(id)) |c| try self.dagStat(c, seen, st);
+        // #769/в: индекс вместо среза — рекурсия `dagStat` может синтезировать узлы.
+        const nstat = self.argLen(id);
+        var ks: u32 = 0;
+        while (ks < nstat) : (ks += 1) try self.dagStat(self.argAt(id, ks), seen, st);
     }
 
     pub fn premOf(self: *const DagCheck, id: StepId) []const StepId {
@@ -688,10 +714,14 @@ pub const DagCheck = struct {
             },
             // (= c1 c2) от БУЛЕВЫХ констант: вычисляется (шаг QF_S 27: `(= false (= false true))`).
             .eq => {
-                const ar = self.pool.argSlice(id);
-                if (ar.len != 2) return id;
-                const a2 = try self.foldBool(ar[0]);
-                const b2 = try self.foldBool(ar[1]);
+                // #769/в: оба аргумента читаются ДО рекурсии. `foldBool` внутри
+                // СИНТЕЗИРУЕТ узлы (`pool.neg`/`intern`) -> `pool.args` может
+                // реаллоцироваться, и `ar[1]`, прочитанный ПОСЛЕ, был бы `undefined`.
+                if (self.argLen(id) != 2) return id;
+                const e0 = self.argAt(id, 0);
+                const e1 = self.argAt(id, 1);
+                const a2 = try self.foldBool(e0);
+                const b2 = try self.foldBool(e1);
                 const at = a2 == c_true;
                 const af = a2 == c_false;
                 const bt = b2 == c_true;
@@ -705,8 +735,11 @@ pub const DagCheck = struct {
                 const neutral = if (is_and) c_true else c_false;
                 var keep = std.array_list.Managed(NodeId).init(self.alloc);
                 defer keep.deinit();
-                for (self.pool.argSlice(id)) |a| {
-                    const f = try self.foldBool(a);
+                // #769/в: индекс вместо среза — `foldBool` синтезирует узлы.
+                const nargs = self.argLen(id);
+                var ka: u32 = 0;
+                while (ka < nargs) : (ka += 1) {
+                    const f = try self.foldBool(self.argAt(id, ka));
                     if (f == absorbing) return absorbing;
                     if (f == neutral) continue;
                     try keep.append(f);
@@ -7229,6 +7262,50 @@ test "A2 (#762): повреждённый args -> integrityViolation назыв�
     try testing.expect(why != null);
     try testing.expect(std.mem.indexOf(u8, why.?, "повреждённый граф") != null);
     try testing.expect(std.mem.indexOf(u8, why.?, "ссылка вне диапазона узлов") != null);
+}
+
+test "#769/в: argAt/argLen совпадают с argSlice (инвариант доступа к аргументам)" {
+    // ЗАЧЕМ ЭТОТ ТЕСТ И ЧЕГО ОН НЕ ДЕЛАЕТ.
+    //
+    // Дефект-первопричина (паника `index 2863311530` = 0xAAAAAAAA на Z3 5.4.1):
+    // `const ar = pool.argSlice(node)` держали через рекурсию, которая СИНТЕЗИРУЕТ
+    // узлы; `pool.args` реаллоцировался, и срез становился висячим. Лечение —
+    // через вызов переносить ТОЛЬКО индекс, а `.items` пере-читать в момент
+    // чтения (`argAt`/`argLen`). Здесь проверяется, что эти два доступа
+    // ЭКВИВАЛЕНТНЫ прежнему на валидном графе, — то есть замена не изменила
+    // семантику. САМ ВИСЯЧИЙ СРЕЗ тест не воспроизводит.
+    //
+    // ПОЧЕМУ НЕ ВОСПРОИЗВОДИТ (ИЗМЕРЕНО, две попытки):
+    //   * `testing.allocator`  — освобождённый блок переиспользуется, чтение
+    //     отдаёт валидные данные -> тест проходит И НА БАГЕ (вакуумный);
+    //   * `page_allocator` + args на 4.4 КБ (многопейджевый) + `shrinkAndFree`
+    //     — рост списка идёт через remap НА МЕСТЕ, указатель не меняется ->
+    //     тест снова проходит на баге.
+    // Поэтому эмпирический сторож этого класса — не unit-тест, а гейты на
+    // реальных пруфах: `proof-tamper` (40 подделок / 0 принято) и полный набор
+    // под z3 5.4.1 (`proven-regressions` 41/0).
+    var pool = DagPool.init(testing.allocator);
+    defer pool.deinit();
+    const text = "(and p (or q (and r s)) t)";
+    pool.text = text;
+    var ids: [5]NodeId = undefined;
+    const letters = [_][]const u8{ "p", "q", "r", "s", "t" };
+    for (letters, 0..) |nm, i| {
+        const at = std.mem.indexOf(u8, text, nm).?;
+        ids[i] = try pool.atomByName(text[at .. at + 1]);
+    }
+    const inner = try pool.intern(.and_, &.{ ids[2], ids[3] });
+    const mid = try pool.intern(.or_, &.{ ids[1], inner });
+    const root = try pool.intern(.and_, &.{ ids[0], mid, ids[4] });
+    var dc = DagCheck.init(testing.allocator, &pool);
+    defer dc.deinit();
+    for ([_]NodeId{ root, mid, inner }) |nid| {
+        const sl = pool.argSlice(nid);
+        try testing.expectEqual(@as(u32, @intCast(sl.len)), dc.argLen(nid));
+        for (sl, 0..) |want, k| {
+            try testing.expectEqual(want, dc.argAt(nid, @intCast(k)));
+        }
+    }
 }
 
 test "A2 (#762): битые смещения имени/аргументов ловятся отдельными причинами" {
