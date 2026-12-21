@@ -1,6 +1,6 @@
 # KERN: a cybernetic loop with machine evidence
 
-> **Facts (EN/RU, synced by `make sync`):** core <!-- fact:core_tests -->644 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->675 · CHECK <!-- fact:check_targets -->231 · cases <!-- fact:canfail_cases -->278 · anchors <!-- fact:anchors -->231 · registry <!-- fact:registry_targets -->322 · META <!-- fact:meta_targets -->68 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff.
+> **Facts (EN/RU, synced by `make sync`):** core <!-- fact:core_tests -->644 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->675 · CHECK <!-- fact:check_targets -->232 · cases <!-- fact:canfail_cases -->279 · anchors <!-- fact:anchors -->231 · registry <!-- fact:registry_targets -->323 · META <!-- fact:meta_targets -->68 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff.
 
 > This document describes **only what exists in the code**. Every claim comes with a
 > file you can open and a number you can re-check with a command. No invented

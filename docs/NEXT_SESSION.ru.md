@@ -51,14 +51,14 @@ pip-пакет `ziglang` 0.13 и сборка падает на `root_module`; �
 > ровно тем коммитом, который его добавляет (его уже правили дважды). Источник
 > истины — `git log -1` и `docs/STATUS.ru.md`, а не эта строка.
 
-> **Факты (EN/RU, синхронизируются `make sync`):** core <!-- fact:core_tests -->644 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->675 · CHECK <!-- fact:check_targets -->231 · cases <!-- fact:canfail_cases -->278 · anchors <!-- fact:anchors -->231 · registry <!-- fact:registry_targets -->322 · META <!-- fact:meta_targets -->68 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff
+> **Факты (EN/RU, синхронизируются `make sync`):** core <!-- fact:core_tests -->644 · next <!-- fact:next_tests -->53 · catalog <!-- fact:catalog -->675 · CHECK <!-- fact:check_targets -->232 · cases <!-- fact:canfail_cases -->279 · anchors <!-- fact:anchors -->231 · registry <!-- fact:registry_targets -->323 · META <!-- fact:meta_targets -->68 · Lean <!-- fact:lean_theorems -->147 · QuixBugs <!-- fact:quixbugs.smt -->6/40 SMT + <!-- fact:quixbugs.differential -->40/40 diff
 
 ## Где мы сейчас
 
 | Проверка | Значение |
 |:--|:--|
 | Ветка / дерево | `main` = `d98953c`, чистое |
-| Реестр | <!-- fact:registry_targets -->322 цел · **<!-- fact:check_targets -->231/<!-- fact:check_targets -->231 CHECK** · <!-- fact:canfail_cases -->278 невакуумных кейсов |
+| Реестр | <!-- fact:registry_targets -->323 цел · **<!-- fact:check_targets -->232/<!-- fact:check_targets -->232 CHECK** · <!-- fact:canfail_cases -->279 невакуумных кейсов |
 | Релиз | `v2.8.0` опубликован (4 ассета, `artifact-check` согласован, `seal` валиден) |
 | Открытых технических дефектов | **0** (`#672` закрыт — зажим индекса стал локальным) |
 

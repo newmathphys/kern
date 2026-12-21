@@ -1,6 +1,6 @@
 {
  "schema": "kern.evidence-index/1",
- "generated_at": "2026-12-20T09:30:45Z",
+ "generated_at": "2026-12-21T15:00:25Z",
  "generator": "tools/gen_evidence_index.py",
  "sources": {
   "registry": "tools/registry.py",
@@ -9,14 +9,14 @@
   "evidence_dir": "docs/evidence/"
  },
  "counts": {
-  "targets": 322,
-  "check_targets": 231,
-  "guarded": 231,
+  "targets": 323,
+  "check_targets": 232,
+  "guarded": 232,
   "unguarded": 0,
   "with_evidence": 81,
   "evidence_files": 153,
-  "canfail_cases": 278,
-  "cases_linked": 273,
+  "canfail_cases": 279,
+  "cases_linked": 274,
   "stale_class_entries": 1
  },
  "unguarded_targets": [],
@@ -1385,6 +1385,19 @@
    ],
    "witness": [
     "edge-cases"
+   ],
+   "evidence": [],
+   "status": "guarded"
+  },
+  {
+   "target": "en-surface-check",
+   "class": "CHECK",
+   "spec": "docs/CONTRACT.md#4-goals-and-their-classification",
+   "cases": [
+    "en-surface-check"
+   ],
+   "witness": [
+    "en-surface-check"
    ],
    "evidence": [],
    "status": "guarded"

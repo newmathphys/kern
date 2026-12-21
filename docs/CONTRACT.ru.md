@@ -1,6 +1,6 @@
 # KERN — контракт проекта (СГЕНЕРИРОВАНО, не редактировать)
 
-Сгенерировано `tools/gen_contract.py` в 2026-12-20T09:30:45Z из источников, перечисленных ниже. Каждое число и каждое имя
+Сгенерировано `tools/gen_contract.py` в 2026-12-21T15:00:26Z из источников, перечисленных ниже. Каждое число и каждое имя
 здесь прочитаны из репозитория; вручную не написано ничего. Правите источники — запускаете
 `make contract`; CI запускает `make contract-check`, который падает на расхождении.
 
@@ -27,10 +27,10 @@
 | `core_tests` | 644 |
 | `next_tests` | 53 |
 | `catalog` | 675 |
-| `check_targets` | 231 |
-| `canfail_cases` | 278 |
+| `check_targets` | 232 |
+| `canfail_cases` | 279 |
 | `mutation_sites` | 1871 |
-| `registry_targets` | 322 |
+| `registry_targets` | 323 |
 | `cross_arch_passed` | 443 |
 | `anchors` | 231 |
 
@@ -48,7 +48,7 @@
 ## 4. Цели и их классификация (`tools/registry.py`)
 
 | `BUILD` | 14 |
-| `CHECK` | 232 |
+| `CHECK` | 233 |
 | `EXTERNAL` | 5 |
 | `MEASURE` | 4 |
 | `META` | 68 |
@@ -59,7 +59,7 @@
 
 ## 5. Записи о возможностях
 
-В `docs/CAPABILITY_STATUS.md` сейчас **910** строк таблицы. Тот файл — повествование,
+В `docs/CAPABILITY_STATUS.md` сейчас **911** строк таблицы. Тот файл — повествование,
 этот контракт — машинный вид того же.
 
 ## 6. Что можно перепроверить (квитанции)
@@ -97,8 +97,8 @@
 
 | Источник | sha256 |
 |---|---|
-| `docs/facts.json` | `44bdc6e764abfd35` |
-| `docs/CAPABILITY_STATUS.md` | `9de3833ec4d2c9ce` |
+| `docs/facts.json` | `dbc9c9ad2b548fb2` |
+| `docs/CAPABILITY_STATUS.md` | `b614eac57058b0e1` |
 | `formal/certification/KNOWN_LIMITATIONS.md` | `9f08347bdab41dfd` |
 | `docs/evidence/` | `—` |
 | `src/` | `—` |

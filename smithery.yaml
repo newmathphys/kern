@@ -2,9 +2,9 @@
 # Licensed under the GNU AGPL-3.0-or-later.
 # Commercial use requires a license from the copyright holder. See LICENSE.
 #
-# Конфигурация авто-запуска для каталога Smithery.ai (smithery.yaml).
-# Читается краулером Smithery; инструменты и схемы берутся из `server.json`
-# (сгенерирован из examples/kern_mcp_server.py: tools/list).
+# Auto-launch configuration for the Smithery.ai catalog (smithery.yaml).
+# Read by the Smithery crawler; tools and schemas come from `server.json`
+# (generated from examples/kern_mcp_server.py: tools/list).
 version: "2.10.0"
 name: kern
 displayName: "KERN — zero-trust verification gateway"
@@ -16,9 +16,9 @@ description: >-
 repository: "https://github.com/newmathphys/kern"
 homepage: "https://newmathphys.github.io/kern/"
 license: "AGPL-3.0-or-later"
-# АППЛАЕНС, А НЕ pip-ПАКЕТ (v2.10.0): в распакованном архиве уже лежат `kerna`
-# (onefile со своим Python), `zig-out/bin/kernc` и `.venv/bin/z3`. Поэтому тип
-# рантайма — `binary`, а команда указывает на бинарь в каталоге распаковки.
+# AN APPLIANCE, NOT A pip PACKAGE (v2.10.0): the unpacked archive already ships `kerna`
+# (a onefile bundle with its own Python), `zig-out/bin/kernc` and `.venv/bin/z3`. So the
+# runtime type is `binary`, and the command points at the binary inside the unpacked tree.
 runtime: binary
 startCommand:
   type: stdio
@@ -33,6 +33,6 @@ startCommand:
     additionalProperties: false
   commandFunction: |-
     (config) => ({ command: (config.kern_dir || ".") + "/kerna", args: ["mcp"] })
-  # DEV-ЗАПАСНОЙ ПУТЬ (только при клонированном репозитории):
+  # DEV FALLBACK (only with a cloned repository):
   #   python3 examples/kern_mcp_server.py
-  # Основной путь — архив: https://github.com/newmathphys/kern/releases/latest
+  # The primary path is the release archive: https://github.com/newmathphys/kern/releases/latest

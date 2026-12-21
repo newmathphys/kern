@@ -126,6 +126,7 @@ CLASS = {
     "charter-check": "CHECK",            # шаг E: законы устава доказаны + сверены с ядром
     "evidence-freshness": "CHECK",       # шаг F3 (#333): лог не отстал от дерева
     "temp-isolation-check": "CHECK",     # шаг N2: /tmp изолирован, замок не тронут
+    "en-surface-check": "CHECK",         # #769: проза EN-поверхностей без кириллицы
     "flake-check": "CHECK",             # F2: цель с разными вердиктами = B(1,1)
     "lang-semantics-check": "CHECK",    # шаг I: таблица семантики полна
     "arith-semantics-check": "CHECK",
@@ -480,6 +481,7 @@ CASE_TARGET = {
     "charter-law-break": "charter-check",
     "freshness-stale": "evidence-freshness",
     "temp-isolation": "temp-isolation-check",
+    "en-surface-check": "en-surface-check",
     "flake": "flake-check",
     "lang-semantics": "lang-semantics-check",
     "arith-semantics": "arith-semantics-check",

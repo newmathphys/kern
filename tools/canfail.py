@@ -363,6 +363,8 @@ class Fault:
 
 
 FAULTABLE = [
+    # #769: кейс `en-surface-check` дописывает прозу в манифест маркетплейса.
+    "smithery.yaml",
     # #B4: кейс `mcp-all-tools` правит ДИСПЕТЧЕР `kerna_main` (убирает флаг из
     # EXTRACTOR_FLAGS) — файл обязан быть в списке, иначе подсадка осталась бы
     # в дереве (класс #48/#225).
@@ -4537,6 +4539,22 @@ def case_dag_budget():
     return "make dag-budget-check"
 
 
+def case_en_surface():
+    """#769: храповик кириллицы обязан ПОКРАСНЕТЬ на утечке в публичную прозу.
+
+    ЛОМАЕМ: дописываем русский комментарий в манифест маркетплейса. Гейт
+    `en-surface-check` считает ПРОЗУ (дословный вывод CLI замаскирован), поэтому
+    такая строка — именно та утечка, ради которой гейт создан.
+    """
+    patch(
+        "smithery.yaml",
+        "# Read by the Smithery crawler; tools and schemas come from `server.json`",
+        "# Read by the Smithery crawler; tools and schemas come from `server.json`\n"
+        "# ЛОМАЕМ: русская проза в англоязычном манифесте",
+    )
+    return "make en-surface-check"
+
+
 def case_loop_check():
     """ПУНКТ 20. ЛОМАЕМ: вердикт SAT объявляем UNSAT -> нарушение инварианта и
     незавершающийся цикл перестают ловиться -> цель обязана покраснеть.
@@ -5440,6 +5458,7 @@ CASES = [
     ("homeostatic-heal-check", "Гомеостаз: F -> патч -> T",         case_homeostatic_heal_check),
     ("proven-regressions-check", "Регрессии: длина/ветви/lockstep",   case_proven_regressions_check),
     ("dag-budget-check", "DAG #345: бюджет останавливает и называет",  case_dag_budget),
+    ("en-surface-check", "#769: кириллица в прозе EN-витрины",      case_en_surface),
     ("opt-diff-check", "OPT: Debug == RS == Small",              case_opt_diff_check),
     ("concolic-check", "CONCOLIC: живые запуски + Z3",            case_concolic_check),
     ("translation-val-check", "TV: asm -O2 == spec",                    case_translation_val_check),

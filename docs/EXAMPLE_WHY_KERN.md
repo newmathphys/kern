@@ -148,10 +148,10 @@ subset. It is a **scalpel plus a turnstile**:
 | Core tests | <!-- fact:core_tests -->644 |
 | Next tests | <!-- fact:next_tests -->53 |
 | Test catalog | <!-- fact:catalog -->675 |
-| CHECK targets | <!-- fact:check_targets -->231 |
-| can-fail cases | <!-- fact:canfail_cases -->278 |
+| CHECK targets | <!-- fact:check_targets -->232 |
+| can-fail cases | <!-- fact:canfail_cases -->279 |
 | Literal anchors | <!-- fact:anchors -->231 |
-| Registry targets | <!-- fact:registry_targets -->322 |
+| Registry targets | <!-- fact:registry_targets -->323 |
 | Lean theorems | <!-- fact:lean_theorems -->147 |
 | QuixBugs (SMT) | <!-- fact:quixbugs.smt -->6 |
 | QuixBugs (differential) | <!-- fact:quixbugs.differential -->40 |

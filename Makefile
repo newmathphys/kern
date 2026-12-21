@@ -1356,6 +1356,12 @@ evidence-freshness-selftest:
 temp-isolation-check:
 	@"$(PYTHON)" tools/temp_isolation_check.py
 
+# #769: ХРАПОВИК кириллицы на ПУБЛИЧНЫХ EN-поверхностях (smithery.yaml,
+# docs/index.html, README): проза обязана быть без кириллицы, дословный
+# вывод CLI маскируется (переводить его нельзя — это была бы ложь).
+en-surface-check:
+	@"$(PYTHON)" tools/en_surface_check.py
+
 temp-isolation-selftest:
 	@"$(PYTHON)" tools/temp_isolation_check.py --selftest
 

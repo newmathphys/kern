@@ -172,10 +172,10 @@ Rule for tomorrow: no new languages/theories and no «improvements» before T1�
 - core tests <!-- fact:core_tests -->644
 - next tests <!-- fact:next_tests -->53
 - catalog <!-- fact:catalog -->675
-- CHECK targets <!-- fact:check_targets -->231
-- can-fail cases <!-- fact:canfail_cases -->278
+- CHECK targets <!-- fact:check_targets -->232
+- can-fail cases <!-- fact:canfail_cases -->279
 - anchors <!-- fact:anchors -->231
-- registry targets <!-- fact:registry_targets -->322
+- registry targets <!-- fact:registry_targets -->323
 - META targets <!-- fact:meta_targets -->68
 - Lean theorems <!-- fact:lean_theorems -->147
 - QuixBugs SMT <!-- fact:quixbugs.smt -->6

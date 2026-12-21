@@ -93,9 +93,9 @@ kernel cross-check to notice.
 ## 6. Facts referenced by this document
 
 <!-- fact:core_tests -->644 core tests · <!-- fact:next_tests -->53 next ·
-<!-- fact:catalog -->675 catalog · <!-- fact:check_targets -->231 CHECK ·
-<!-- fact:canfail_cases -->278 can-fail cases · <!-- fact:anchors -->231 anchors ·
-<!-- fact:registry_targets -->322 targets · <!-- fact:meta_targets -->68 META ·
+<!-- fact:catalog -->675 catalog · <!-- fact:check_targets -->232 CHECK ·
+<!-- fact:canfail_cases -->279 can-fail cases · <!-- fact:anchors -->231 anchors ·
+<!-- fact:registry_targets -->323 targets · <!-- fact:meta_targets -->68 META ·
 <!-- fact:lean_theorems -->147 Lean theorems ·
 QuixBugs <!-- fact:quixbugs.smt -->6/40 formal SMT ·
 <!-- fact:quixbugs.differential -->40/40 live differential.
