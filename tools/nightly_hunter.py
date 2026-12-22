@@ -329,7 +329,13 @@ def confirm_c(path: Path, finding: dict, work: Path) -> tuple:
         return "SMT_CANDIDATE", "not self-contained (" + why + ")"
     rc, out = _run([str(exe)], timeout=20)
     if rc != 0 and ("runtime error" in out or rc < 0):
-        return "RUNTIME_CONFIRMED", (out.strip().splitlines() or ["signal %d" % rc])[0][:120]
+        # ДЕФЕКТ #771 (ИЗМЕРЕНО): путь в диагностике UBSan обрезался ВМЕСТЕ с хвостом
+        # сообщения, и `hero_path.log` зависел от ДЛИНЫ `TMPDIR` (с длинным TMPDIR
+        # оставалось `…: runtime error: signe`). Лог свидетельства обязан быть
+        # независим от окружения: сначала нормализуем абсолютные пути, потом режем.
+        _line = (out.strip().splitlines() or ["signal %d" % rc])[0]
+        _line = re.sub(r"(?:/[\w.\-]+){2,}", "<tmp>", _line)
+        return "RUNTIME_CONFIRMED", _line[:120]
     return "SMT_CANDIDATE", "no runtime failure on the counterexample"
 
 
