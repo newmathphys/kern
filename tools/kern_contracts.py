@@ -11607,6 +11607,9 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
         _fn_spans.append((_a3, _b3, _tab3))
     for name, params, body, _ln, ranges, reqs, ptrs in funcs:
         total += 1
+        # #773: `_ln` ПЕРЕЗАПИСЫВАЕТСЯ ниже (`for _ln, _lr in _clike_local_ranges`),
+        # поэтому базовая строка функции фиксируется отдельно и сразу.
+        _fn_ln = _ln if isinstance(_ln, int) else 0
         _body = body or ""
         # а) параметр индексируется напрямую: `arr[l]`
         _idx_params = {p for p in params
@@ -12379,9 +12382,15 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
                         "диапазон пуст и тело не выполняется "
                         "(проверено rustc: neighbours(rows, 0) -> [] без паники)")
                     continue
+                # ДЕФЕКТ #773: без НОМЕРА СТРОКИ находка была нечитаема для
+                # `live_replay.parse_findings` (его регулярка требует `строка N`),
+                # поэтому охотник по Rust/C эти находки НЕ ВИДЕЛ вовсе — «0 находок»
+                # по Rust-целям читалось как «код чист». Строка добавляется в КОНЦЕ
+                # скобками: начало сообщения не меняется, якоря can-fail целы.
+                _dl = _fn_ln + body[:dm.start()].count(chr(10))
                 found.append(f"[CRASH PATH] {name}: " + kern_lang.t(
-                    f"возможно деление на ноль: {d} == 0",
-                    f"possible division by zero: {d} == 0"))
+                    f"возможно деление на ноль: {d} == 0 (строка {_dl})",
+                    f"possible division by zero: {d} == 0 (line {_dl})"))
 
         # ===== B2: [BOUNDS PATH] и [OVERFLOW PATH] для C-like =====
         # ПОЧЕМУ ИМЕННО ТАК (и почему так узко). На неразмеченном C/C++ полный

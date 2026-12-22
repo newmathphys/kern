@@ -66,6 +66,11 @@ SKIP_SEGMENTS |= {"benches", "bench_results", "fuzz", "fuzzing"}
 # публичного API он не касается. Каталоги исследовательских/отладочных
 # инструментов отсеиваются целиком.
 SKIP_SEGMENTS |= {"research", "misctools", "dev-tools", "devtools", "maintainers"}
+# ДЕФЕКТ #773 (ИЗМЕРЕНО на `wez/wezterm`): репозиторий ВЕНДОРИТ зависимости
+# (`deps/cairo/cairo/src/cairo.c`), и по плотности функций первым сканировался
+# ЧУЖОЙ код — находка в нём не принадлежит цели (в upstream уйдёт не туда).
+# `vendor`/`third_party` в списке были, `deps`/`external`/`subprojects` — нет.
+SKIP_SEGMENTS |= {"deps", "external", "subprojects", "node_modules"}
 LIB_MANIFESTS = ("pyproject.toml", "setup.py", "setup.cfg", "Cargo.toml",
                  "build.zig", "CMakeLists.txt", "Makefile", "meson.build")
 
@@ -554,6 +559,24 @@ def hunt_repo(repo: str, work_root: Path, max_files: int = 40) -> dict:
                               "line": f["line"], "fn": f["fn"], "detail": detail,
                               "model": f.get("model") or {}})
         elif p.suffix == ".rs":
+            # ДЕФЕКТ #773 (ИЗМЕРЕНО на `linebender/kurbo` и `image-rs/image`):
+            # ветка `.rs` судила ТОЛЬКО три закона law_hunter, а находки `--xray`
+            # (деление на ноль, границы, переполнения) МОЛЧА ВЫБРАСЫВАЛИСЬ —
+            # поэтому «0 находок» по Rust-целям читалось как «код чист», хотя
+            # детекторы срабатывали. Теперь они идут тем же путём, что C:
+            # физическое подтверждение `rustc -C overflow-checks=on` на значениях
+            # контрпримера (`confirm_rust`), иначе SMT_CANDIDATE с причиной.
+            _rwork = work_root / repo.replace("/", "__") / "w"
+            for f in findings:
+                if not is_public(f["fn"]):
+                    items.append({"level": "PRIVATE_HELPER", "file": str(
+                        p.relative_to(dest)), "line": f["line"], "fn": f["fn"],
+                        "detail": "internal helper", "model": f.get("model") or {}})
+                    continue
+                level, detail = confirm_rust(p, f, _rwork / "rs")
+                items.append({"level": level, "file": str(p.relative_to(dest)),
+                              "line": f["line"], "fn": f["fn"], "detail": detail,
+                              "model": f.get("model") or {}})
             # ТРИ ПРОВЕРЕННЫХ КЛАССА (окно №38): eq-hash, eq-ord, ord-non-total
             # живут в law_hunter и уже дали влитые фиксы в Zed и Woxi. Именно
             # они, а не Python-деление, приносят готовое к отправке.
@@ -999,7 +1022,29 @@ def selftest() -> int:
           ("OK" if ok else "FAIL", _hdr, _decl))
     bad += 0 if ok else 1
 
-    print("[NIGHTLY-HUNTER-SELFTEST] точек 19 | провалов: %d" % bad)
+    # --- ДЕФЕКТ #773: `--xray` ДЛЯ RUST (ДВУСТОРОННЕ) ---
+    # Публичная функция с делением -> идёт в подтверждение (не выбрасывается);
+    # приватный хелпер -> PRIVATE_HELPER (публичного API не касается).
+    with tempfile.TemporaryDirectory(prefix="kern_rs_") as rd:
+        rroot = Path(rd)
+        rsrc = (
+            "pub fn ratio(a: i64, b: i64) -> i64 { a / b }\n"
+            "fn _helper(a: i64, b: i64) -> i64 { a / b }\n"
+        )
+        (rroot / "lib.rs").write_text(rsrc, encoding="utf-8")
+        _fs = [f for f in _scan_file(rroot / "lib.rs") if f["kind"] == "div0"]
+        _pub = [f for f in _fs if f["fn"] == "ratio"]
+        _prv = [f for f in _fs if f["fn"] == "_helper"]
+        _lev_pub = confirm_rust(rroot / "lib.rs", _pub[0], rroot / "w")[0] if _pub else "-"
+        _lev_prv = ("PRIVATE_HELPER" if _prv and not is_public(_prv[0]["fn"])
+                    else confirm_rust(rroot / "lib.rs", _prv[0], rroot / "w")[0] if _prv else "-")
+        ok = bool(_pub) and bool(_prv) and _lev_prv == "PRIVATE_HELPER" and _lev_pub in (
+            "RUNTIME_CONFIRMED", "SMT_CANDIDATE")
+        print("[%s] #773 rust xray: публичная -> %s · приватная -> %s" %
+              ("OK" if ok else "FAIL", _lev_pub, _lev_prv))
+        bad += 0 if ok else 1
+
+    print("[NIGHTLY-HUNTER-SELFTEST] точек 20 | провалов: %d" % bad)
     ok = True
     return 0 if bad == 0 else 1
 

@@ -43,6 +43,12 @@ LINE_BOUNDS_BARE = re.compile(
     r"^\s*\[BOUNDS PATH\]\s+(\w+):\s+`(.*?)`\s+\((?:строка|line)\s+(\d+)\)\s+—\s+(.*)$")
 LINE_BOUNDS = re.compile(
     r"^(.*?):\s*\[BOUNDS PATH\]\s+(\w+):\s+`(.*?)`\s+\((?:строка|line)\s+(\d+)\)\s+—\s+(.*)$")
+# ДЕФЕКТ #773: номер строки может стоять В КОНЦЕ сообщения — `… (строка N)`.
+# Так его отдаёт C-like путь, не меняя начало сообщения (якоря can-fail целы).
+# Без этого правила `--xray` по Rust давали находки, которых парсер не видел:
+# охотник считал «0 находок», хотя детекторы срабатывали.
+LINE_CRASH_TAIL = re.compile(
+    r"^\s*\[(CRASH|BOUNDS) PATH\]\s+(\w+):\s+(.*?)\s*\((?:строка|line)\s+(\d+)\)\s*$")
 MODEL = re.compile(r"([A-Za-z_][A-Za-z_0-9]*)\s*=\s*(-?\d+)")
 
 
@@ -67,9 +73,15 @@ def parse_findings(text: str, default_path: str = "") -> list:
                 else:
                     mb = LINE_CRASH_BARE.match(raw)
                     if not mb:
-                        continue
-                    cls, fn, line, text = mb.groups()
-                    path = default_path
+                        # #773: строка в конце — `[CRASH PATH] fn: текст (строка N)`.
+                        mt = LINE_CRASH_TAIL.match(raw)
+                        if not mt:
+                            continue
+                        cls, fn, text, line = mt.groups()
+                        path = default_path
+                    else:
+                        cls, fn, line, text = mb.groups()
+                        path = default_path
         if cls == "BOUNDS":
             kind = "bounds"
         elif "деление на ноль" in text or "division by zero" in text:
