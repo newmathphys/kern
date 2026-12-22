@@ -59,6 +59,13 @@ SKIP_SEGMENTS |= {"bin", "ci", "dev", "hack", "contrib", "vendor", "third_party"
 # библиотеку (`kurbo/src/bezpath.rs` 84 КБ, `common.rs` 41 КБ не достигались).
 SKIP_NAMES = ("conftest.py", "build.rs", "setup.py")
 SKIP_SEGMENTS |= {"benches", "bench_results", "fuzz", "fuzzing"}
+# ДЕФЕКТ #772 (ИЗМЕРЕНО 2026-12-21 на прогоне C/Zig): из 3 кандидатов ВСЕ ТРИ
+# пришли из служебных скриптов — `google/brotli` `research/brotlidump.py` (2) и
+# `oven-sh/bun` `misctools/lldb/lldb_webkit.py`. Это тот же урок, что `bin/`
+# (#38) и swc#12815: подача такого «бага» в upstream — готовый отказ, потому что
+# публичного API он не касается. Каталоги исследовательских/отладочных
+# инструментов отсеиваются целиком.
+SKIP_SEGMENTS |= {"research", "misctools", "dev-tools", "devtools", "maintainers"}
 LIB_MANIFESTS = ("pyproject.toml", "setup.py", "setup.cfg", "Cargo.toml",
                  "build.zig", "CMakeLists.txt", "Makefile", "meson.build")
 
@@ -71,6 +78,38 @@ def is_public_path(path: Path) -> bool:
     if nm in SKIP_NAMES or nm.startswith("test_") or "_test." in nm:
         return False
     return True
+
+
+def _header_only_lib(root: Path) -> bool:
+    """Header-only библиотека (класс `nothings/stb`) — БЕЗ файла сборки.
+
+    ДЕФЕКТ #772 (ИЗМЕРЕНО на `nothings/stb`): замок «манифест в корне» отбросил
+    легитимную цель как `not_a_library` — у single-header библиотек манифеста НЕТ
+    вовсе (в корне только `*.h`, README и доки). ИЗМЕРЕНО на живом клоне:
+    19 файлов с ОПРЕДЕЛЕНИЯМИ функций (`stb_image.h` 278 КБ — 214 функций,
+    `stb_truetype.h` 209 КБ — 151).
+
+    Условия (не «на глаз»):
+      * ≥3 заголовка В КОРНЕ, в каждом есть ОПРЕДЕЛЕНИЕ функции (`{`, не `;`);
+      * суммарный объём ≥ `MIN_SRC_BYTES` (тот же замок «настоящий код»);
+      * есть README.
+    Списки/awesome/leetcode отсекаются отдельно (имя) и по объёму кода —
+    в `awesome-*` нет заголовков с телами функций.
+    """
+    if not any((root / n).exists() for n in ("README.md", "README", "README.txt")):
+        return False
+    total, with_bodies = 0, 0
+    for h in sorted(root.glob("*.h")):
+        try:
+            if h.stat().st_size > MAX_FILE_BYTES:
+                continue
+            text = h.read_text(encoding="utf-8", errors="replace")
+        except OSError:
+            continue
+        total += len(text.encode("utf-8", "replace"))
+        if _C_FN_RE.search(text):
+            with_bodies += 1
+    return with_bodies >= 3 and total >= MIN_SRC_BYTES
 
 
 def is_library(root: Path) -> bool:
@@ -94,7 +133,9 @@ def is_library(root: Path) -> bool:
     if not has_manifest:
         has_manifest = _manifest_below(root)
     if not has_manifest:
-        return False
+        # ДЕФЕКТ #772: single-header библиотеки манифеста не имеют — судим по
+        # заголовкам с ОПРЕДЕЛЕНИЯМИ функций (см. `_header_only_lib`).
+        return _header_only_lib(root)
     src = [p for p in root.rglob("*")
            if p.suffix in SRC_EXT + (".h", ".hpp") and p.is_file()
            and not ({x.lower() for x in p.parts} & SKIP_SEGMENTS)]
@@ -925,7 +966,40 @@ def selftest() -> int:
           % ("OK" if ok else "FAIL", _a[0], _b[0], _c[0], _e[0], _d[0]))
     bad += 0 if ok else 1
 
-    print("[NIGHTLY-HUNTER-SELFTEST] точек 17 | провалов: %d" % bad)
+    # --- ДЕФЕКТ #772: ОТСЕВ СЛУЖЕБНЫХ КАТАЛОГОВ (ДВУСТОРОННЕ) ---
+    # ИЗМЕРЕНО: все 3 кандидата прогона C/Zig пришли из `research/` и `misctools/`.
+    _res = is_public_path(Path("research/brotlidump.py"))
+    _mis = is_public_path(Path("misctools/lldb/lldb_webkit.py"))
+    _src = is_public_path(Path("src/c/dec/decode.c"))
+    ok = (not _res) and (not _mis) and _src
+    print("[%s] #772 отсев: research=%s misctools=%s src=%s" %
+          ("OK" if ok else "FAIL", not _res, not _mis, _src))
+    bad += 0 if ok else 1
+
+    # --- ДЕФЕКТ #772: HEADER-ONLY БИБЛИОТЕКА (ДВУСТОРОННЕ) ---
+    # «stb-класс»: заголовки с ОПРЕДЕЛЕНИЯМИ -> библиотека; заголовок только с
+    # прототипами (`;`) -> НЕ библиотека (иначе любой список с одним .h пройдёт).
+    with tempfile.TemporaryDirectory(prefix="kern_hdr_") as hd:
+        hroot = Path(hd)
+        (hroot / "README.md").write_text("single-header libs\n", encoding="utf-8")
+        for i in range(3):
+            hbody = "int api_%d(int x) { return x + %d; }\n" % (i, i)
+            hbody += "/* " + "x" * 12000 + " */\n"
+            (hroot / ("lib%d.h" % i)).write_text(hbody, encoding="utf-8")
+        _hdr = is_library(hroot)
+        # Второй корень: README + ОДИН заголовок с одними ПРОТОТИПАМИ (список).
+        droot = hroot / "decl_only"
+        droot.mkdir()
+        (droot / "README.md").write_text("docs only\n", encoding="utf-8")
+        dbody = "void f(void);\nvoid g(int);\n" + "/* " + "y" * 40000 + " */\n"
+        (droot / "only.h").write_text(dbody, encoding="utf-8")
+        _decl = is_library(droot)
+    ok = _hdr and not _decl
+    print("[%s] #772 header-only: stb-класс=%s прототипы-только=%s" %
+          ("OK" if ok else "FAIL", _hdr, _decl))
+    bad += 0 if ok else 1
+
+    print("[NIGHTLY-HUNTER-SELFTEST] точек 19 | провалов: %d" % bad)
     ok = True
     return 0 if bad == 0 else 1
 

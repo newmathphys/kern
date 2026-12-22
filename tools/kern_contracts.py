@@ -11448,6 +11448,13 @@ def cmd_xray_none(path: str, kernc) -> int:
     Мини-CFG (решётка состояний, сужение на уровне выражений, слияние
     живых ветвей) живёт в отдельном модуле; здесь только проводка SMT.
     """
+    # ДЕФЕКТ #772: та же честность, что у `--xray`. ИЗМЕРЕНО: на отсутствующем
+    # файле `--xray-none` печатал ТРЕЙСБЕК `FileNotFoundError` — падение вместо
+    # названного отказа, и «анализа не было» снова читалось как результат.
+    if not Path(path).exists():
+        print(f"[!] target_missing: {path} — цели нет, анализа НЕ было "
+              f"(это N, а не «находок 0»)")
+        return 2
     import xray_none
 
     rc, lines = xray_none.run(
@@ -13380,6 +13387,18 @@ def cmd_xray(path: str, kernc, show_all: bool = False, json_mode: bool = False,
     на другом языке) был обязан ПАРСИТЬ ТЕКСТ регулярками — то есть повторять
     класс дефекта «отчёт говорит не то, что произошло» уже у себя.
     """
+    # ДЕФЕКТ #772 (ИЗМЕРЕНО на `--xray /nonexistent/x.zig`): несуществующая цель
+    # давала «внутренняя ошибка» + `checked 0 / 0`, `findings 0` и **rc=0** — то
+    # есть «кода нет» читалось как «код чист». Это класс #499: отчёт обязан
+    # отличать «анализа НЕ БЫЛО» от «находок 0» — и возвращать rc=2.
+    if not Path(path).exists():
+        _why = f"target_missing: {path} — цели нет, анализа НЕ было (это N, а не «находок 0»)"
+        if json_mode:
+            print(json.dumps(_xray_json_refusal(path, _why),
+                             ensure_ascii=False, indent=2))
+        else:
+            print(f"[!] {_why}")
+        return 2
     if json_mode:
         _payload: list[dict] = []
         _buf = io.StringIO()

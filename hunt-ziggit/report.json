@@ -1,0 +1,10 @@
+{
+ "targets": 5,
+ "counts": {},
+ "type_artifacts": 0,
+ "suppressed_caller_contract": 0,
+ "misattributed": 0,
+ "illegal_input": 0,
+ "errors": 0,
+ "items": []
+}
