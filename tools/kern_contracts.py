@@ -9378,11 +9378,22 @@ def _clike_param_ranges(praw: str) -> dict:
                 continue
             name, ty = toks[-1], " ".join(toks[:-1])
         name = name.lstrip("*&")
+        _ty_raw = ty
         ty = ty.replace("const", " ").replace("mut", " ").replace("*", " ")
         ty = ty.replace("&", " ").strip().lower()
         key = _c_type_key(ty) if ty else None
         if key and key in _CLIKE_RANGES:
             out[name] = _clamp_range(_CLIKE_RANGES[key])
+        # ДЕФЕКТ #774 (ИЗМЕРЕНО на `http.zig`: httpz.zig `checked 1 / 37`, а
+        # `s.len - 1` не проверялось вовсе): длина СРЕЗА (`[]const u8`, `&[T]`,
+        # `[]byte`) — это usize и она ВСЕГДА >= 0. Моделируем её отдельным
+        # целочисленным символом `<name>__len` — ровно в том плоском виде, какой
+        # даёт `_flatten_fields("s.len") -> "s__len"`. Без этого условия на длину
+        # не символизируются, и функция уходила в «нет ЦЕЛОЧИСЛЕННЫХ параметров».
+        # ВЕРХНЯЯ граница конечна (2^31-1), чтобы SMT-запросы оставались дешёвыми;
+        # для поиска ПЕРЕПОЛНЕНИЯ/недобора важна нижняя граница 0.
+        if name and re.search(r"\[\]|&\s*\[", _ty_raw):
+            out[f"kern_len_{name}"] = (0, 2**31 - 1)
     return out
 
 
@@ -9536,6 +9547,15 @@ def _clike_functions(path: Path):
                 pname = re.sub(r"[^0-9A-Za-z_]", "", nm[-1])
                 if pname and pname not in _C_KEYWORDS:
                     params.append(pname)
+                    # ДЕФЕКТ #774: у СРЕЗА есть длина, и она всегда >= 0.
+                    # Объявляем её отдельным символом `<name>__len` (плоское имя,
+                    # как у `s.len`), иначе SMT его не знает и `s.len - 1` не
+                    # проверить. Только Zig/Rust: в C массив — это указатель без
+                    # длины, там длина приходит параметром.
+                    if path.suffix in {".zig", ".rs"} and re.search(r"\[\]|&\s*\[", part):
+                        # имя — КОНВЕНЦИЯ `len(arr)` -> `kern_len_arr`: её уже
+                        # знает правило границ (иначе длина среза для него невидима).
+                        params.append("kern_len_" + pname)
         # тело: от строки объявления до баланса скобок
         depth = 0
         started = False
@@ -10879,7 +10899,16 @@ def _clike_overflow_findings(name: str, params, body: str, ranges: dict,
         if any(w in raw_expr for w in _WRAP_MARKERS):
             continue
         if "->" in raw_expr or re.search(r"\w\.\w", raw_expr):
-            continue        # поле структуры — тип/значение неизвестны
+            # ДЕФЕКТ #774 (ИЗМЕРЕНО: `s.len - 1` в Zig не проверялось вовсе —
+            # выражение отбрасывалось как «поле структуры»). Поле разрешено
+            # ТОЛЬКО если оно объявлено известным символом в `var_ranges` —
+            # так приходит длина среза (`s.len` -> `s__len` из
+            # `_clike_param_ranges`), и её границы [0, 2^31-1] известны.
+            _flat = _flatten_fields(raw_expr)
+            _fld = set(re.findall(r"[A-Za-z_]\w*__\w+", _flat))
+            if not _fld or not _fld <= set(var_ranges):
+                continue    # поле структуры — тип/значение неизвестны
+            raw_expr = _flat
         try:
             tree = ast.parse(clike_to_python(_unwrap_zig_builtins(raw_expr)),
                              mode="eval").body
@@ -11607,6 +11636,14 @@ def _xray_clike_file(path: Path, kernc) -> tuple[int, int, int, list[str], dict[
         _fn_spans.append((_a3, _b3, _tab3))
     for name, params, body, _ln, ranges, reqs, ptrs in funcs:
         total += 1
+        # ДЕФЕКТ #774: `s.len` у СРЕЗА — это длина, символ `kern_len_s`
+        # (та же конвенция, что `len(arr)`). Переписываем ДО всех правил:
+        # иначе `s.len > 0` не символизируется, а `s[s.len - 1]` уходило
+        # в «поле структуры» и не проверялось вовсе.
+        if lang in ("zig", "rust"):
+            for _pn in [q for q in params if q.startswith("kern_len_")]:
+                _base = _pn[len("kern_len_"):]
+                body = re.sub(rf"\b{re.escape(_base)}\.len\b", _pn, body)
         # #773: `_ln` ПЕРЕЗАПИСЫВАЕТСЯ ниже (`for _ln, _lr in _clike_local_ranges`),
         # поэтому базовая строка функции фиксируется отдельно и сразу.
         _fn_ln = _ln if isinstance(_ln, int) else 0

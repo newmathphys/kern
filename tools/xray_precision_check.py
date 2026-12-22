@@ -79,8 +79,13 @@ EXT = Path.home() / ".cache" / "kern" / "repos" / "QuixBugs" / "correct_python_p
 # ДЕФЕКТ #771: +1 — `prev_unguarded` (БАГОВЫЙ близнец к precision_clean/guard_index.rs):
 # `xs[ix - 1]` БЕЗ раннего выхода. Доказывает, что оживление гардов (#681)
 # не ослепило правило отрицательного индекса.
-EXPECTED_BUGGY = 39
-REQUIRED_FOUND = ("fill_capacity", "prev_unguarded",
+# ДЕФЕКТ #774: +1 к прежним 39 — `last_unguarded` (Zig, `s[s.len - 1]` без гарда):
+# длина СРЕЗА моделируется как `kern_len_s >= 0` (конвенция `len(arr)`), поэтому
+# недобор `s.len - 1` при пустом срезе ловится. КОНТРОЛЬ В ОБРАТНУЮ СТОРОНУ —
+# `precision_clean/zig_slice_guarded.zig`: тот же код под `if (s.len > 0)` и под
+# ранним выходом `if (s.len == 0) return` обязан молчать.
+EXPECTED_BUGGY = 40
+REQUIRED_FOUND = ("fill_capacity", "prev_unguarded", "last_unguarded",
                   "div_unguarded", "idx_unguarded_literal", "mod_unguarded",
                   "div_unguarded_rs", "mod_unguarded_rs",
                   "const_num_div_rs", "const_num_mod_rs",
