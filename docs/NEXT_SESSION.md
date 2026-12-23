@@ -2315,3 +2315,55 @@ ID_DBG/UR_STATS) либо внутри тестов-замеров (KERN_DAG_CHE
     `[OK] ЗВУЧНОСТЬ … trusted: 0 подтверждён адверсариально` (RC=0);
     остался один именованный пропуск — QF_S (sanitizer), честно назван.
     IEEE-754 baseline теперь ЗЕЛЁНЫЙ (его 5 подделок тоже отработали: 30 -> 35).
+
+## Plan after v2.11.0 (2026-12-23, measured, not a wish)
+
+`main` = `585f0590`, clean tree, tag `v2.11.0` on `2ca6cb45`. Release v2.11.0 is
+published (GitHub Release: 6 assets, body = `RELEASE_NOTES_v2.11.0.md`).
+`KERN CI` in GitHub Actions is GREEN for the first time since 2026-12-19: the
+redness was not in the code but in the ORDER of stages (`#775`: `hunt-gates`,
+`charter-check`, `en-surface-check` ran ABOVE `zig build`; on a cold runner
+`zig-out/bin/*` does not exist yet; locally it was masked by leftovers of a
+previous build).
+
+### P1. `make real-cases-check` — RED, 14/17, anatomy 4/6 (not part of `ci.sh`)
+
+Measured 2026-12-23 (`python3 tools/real_cases_check.py`):
+
+1. **"loops: Floyd-Hoare (4 obligations)" — 3/4 presented.** The engine does emit
+   `LOOP INVARIANT VIOLATED at init` (`tools/kern_contracts.py`, label in
+   `cmd_loops`), but `examples/loops.py` has NO fixture that triggers it:
+   `count_up_bad_inv` breaks the invariant on consecution, not at entry.
+   Cheap fix: a 4th function `count_up_bad_init` with invariant `i >= 1` at `i = 0`.
+2. **"AMM commission (anti-arbitrage)" — the good half is not proven:**
+   `fee_threshold: no_arbitrage REFUTED — [COUNTEREXAMPLE] a1 = 100, a2 = 1`.
+   Name the cause (the contract in `examples/arbitrage_demo.py` or the preset) —
+   do not tune it to pass.
+3. **"path traversal `../` (QF_S)"** — `PROOF PARTIAL`: the `th-lemma` step is
+   NAMED trusted, so `trusted: 0` is never reached; narrow it or state the border.
+4. **Anatomy: `4 --heal T (1,0)` FAIL + `5 diff-equiv DIVERGED` FAIL (consequence).**
+   `--heal` on `audits/real_cases/heal_victim.py` honestly refuses:
+   "after the patch the contract is STILL violated (1) — status is NOT T; original
+   untouched" (`ensures result == a // b` at `b = 0`). Either change the victim to
+   one the healer really turns into T, or rewrite the expectation — never call a
+   refusal a success.
+
+### P2. `confirm_rust` does not confirm `impl` blocks
+
+`self` → `non-scalar parameter`: trait impls (`impl Div<u8> for Pixel`) stay skips.
+
+### P3. Zig model: `self`, struct fields, error unions
+
+Only `s.len` is modelled as `kern_len_s` (`#774`); `self`, struct fields and error
+unions are still a barrier (`httpz.zig` coverage 2/37).
+
+### P4. Hunter: 24 trophies (measured honest zeros) — only after P2/P3
+
+### Closed in this session
+
+* `#775` — cloud CI red since 2026-12-20 because of stage order; the build was moved
+  ABOVE the gates (`transfer-check`/`contract-check` stay above the build by design,
+  see `#673`); gate name "37" now matches the fact (41).
+* `readme-link` — a `canfail` case was vacuous because of an orphan fence in README
+  (the link fell INSIDE a code block, so the gate never checked it).
+* Full contour: 118/118, `canfail` 279/279, VACUOUS 0, RC=0.
