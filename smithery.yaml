@@ -5,7 +5,7 @@
 # Auto-launch configuration for the Smithery.ai catalog (smithery.yaml).
 # Read by the Smithery crawler; tools and schemas come from `server.json`
 # (generated from examples/kern_mcp_server.py: tools/list).
-version: "2.10.0"
+version: "2.11.0"
 name: kern
 displayName: "KERN — zero-trust verification gateway"
 description: >-
@@ -16,7 +16,7 @@ description: >-
 repository: "https://github.com/newmathphys/kern"
 homepage: "https://newmathphys.github.io/kern/"
 license: "AGPL-3.0-or-later"
-# AN APPLIANCE, NOT A pip PACKAGE (v2.10.0): the unpacked archive already ships `kerna`
+# AN APPLIANCE, NOT A pip PACKAGE (v2.11.0): the unpacked archive already ships `kerna`
 # (a onefile bundle with its own Python), `zig-out/bin/kernc` and `.venv/bin/z3`. So the
 # runtime type is `binary`, and the command points at the binary inside the unpacked tree.
 runtime: binary
@@ -28,7 +28,7 @@ startCommand:
       kern_dir:
         type: string
         description: >-
-          Absolute path to the unpacked kerna-dist-v2.10.0 directory (the one
+          Absolute path to the unpacked kerna-dist-v2.11.0 directory (the one
           that contains `kerna`, `zig-out/bin/kernc` and `.venv/bin/z3`).
     additionalProperties: false
   commandFunction: |-

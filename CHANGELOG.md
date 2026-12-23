@@ -5,7 +5,11 @@ this project uses [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
 Every number below is produced by a command in the repository — see
 [`docs/METRICS.md`](docs/METRICS.md) and [`docs/evidence/`](docs/evidence/).
-## [Unreleased] — после v2.10.0 — чистка у корня, инвариант графа, бюджет DAG
+## [Unreleased]
+
+_Ничего не накоплено: очередной выпуск — v2.11.0 ниже._
+
+## [2.11.0] — 2026-12-21 — z3-solver 5.4.1.0, `--lang en` на выводе ядра, охотник с legality-gate
 ### Гейты и честность отчёта
 
 - **Утечки `/tmp` закрыты у корня (#761).** За одну сессию в `/tmp` (tmpfs = ОЗУ)
