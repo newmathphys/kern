@@ -631,7 +631,6 @@ The WASM module exports JOIN_K (Belnap lattice), the admission check, the
 touching the internal allocator arena. That is 7 `kern_wasm_*` functions plus the
 two wasm-internal names `memory` / `__stack_pointer`, i.e. 9 export entries in total. `proof_check` re-checks proofs
 from memory only; the solver bridge is deliberately outside the module.
-```
 
 ---
 
